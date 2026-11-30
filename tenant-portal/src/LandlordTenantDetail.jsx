@@ -319,8 +319,9 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
     });
     setSaving(false);
     if (error) { setFormError(error.message); return; }
-    // Immediately materialise tenant_charges so charges appear in the ledger now.
-    supabase.rpc("a2_generate_charges").then(({ error: genErr }) => {
+    // Generate all charges through end_date (or 10 years out) so the full schedule posts immediately.
+    const genAsOf = form.end_date || new Date(new Date().setFullYear(new Date().getFullYear()+10)).toISOString().slice(0,10);
+    supabase.rpc("a2_generate_charges", { p_as_of: genAsOf }).then(({ error: genErr }) => {
       if (genErr) console.error("[addCharge] a2_generate_charges:", genErr.message);
     });
     setForm({ category:"Rent",amount:"",start_date:"",end_date:"" });

@@ -152,7 +152,9 @@ export default function Receivables({ tenants, onChanged }) {
   async function runAction(fn, title) {
     setBusy(true); setResults(null);
     // Late fees always use today's New York date on the server; the caller can't choose it.
-    const { data, error } = fn === "a2_assess_late_fees" ? await supabase.rpc(fn) : await supabase.rpc(fn, { p_as_of: today });
+    // For generate_charges, pass a far-future date so all months through each schedule's end_date are posted immediately.
+    const genAsOf = new Date(new Date().setFullYear(new Date().getFullYear()+10)).toISOString().slice(0,10);
+    const { data, error } = fn === "a2_assess_late_fees" ? await supabase.rpc(fn) : await supabase.rpc(fn, { p_as_of: genAsOf });
     setBusy(false);
     if (error) { setResults({ title, error: error.message, rows: [] }); return; }
     setResults({ title, rows: data || [] });

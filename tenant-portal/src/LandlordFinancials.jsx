@@ -204,7 +204,9 @@ function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
       end_date:   form.end_date||null,
     });
     if (err) { setError(err.message); setSaving(false); return; }
-    supabase.rpc("a2_generate_charges").then(({ error: genErr }) => {
+    // Pass end_date (or 10 years out) so all months through lease end are posted immediately.
+    const genAsOf = form.end_date || new Date(new Date().setFullYear(new Date().getFullYear()+10)).toISOString().slice(0,10);
+    supabase.rpc("a2_generate_charges", { p_as_of: genAsOf }).then(({ error: genErr }) => {
       if (genErr) console.error("[addCharge] a2_generate_charges:", genErr.message);
     });
     setSaving(false);
