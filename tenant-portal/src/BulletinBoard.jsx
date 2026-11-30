@@ -80,7 +80,12 @@ function CommentThread({ post, tenant }) {
   return (
     <div style={{ marginTop:16, borderTop:`1px solid ${C.border}`, paddingTop:14 }}>
       {loading ? (
-        <div style={{ fontSize:12, color:C.textMuted }}>Loading comments…</div>
+        <div style={{ display:"flex",flexDirection:"column",gap:8 }}>
+          <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+          {[1,2].map(i=>(
+            <div key={i} style={{ height:28,borderRadius:6,background:C.raised,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.1}s` }}/>
+          ))}
+        </div>
       ) : (
         <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
           {comments.map(c => (
@@ -310,7 +315,11 @@ export default function BulletinBoard() {
 
         {/* Posts */}
         {fetching ? (
-          <div style={{ textAlign:"center", padding:"60px 0", color:C.textMuted, fontSize:13 }}>Loading posts…</div>
+          <div style={{ display:"flex",flexDirection:"column",gap:12,padding:"16px 0" }}>
+            {[1,2,3].map(i=>(
+              <div key={i} style={{ height:90,borderRadius:12,background:C.surface,border:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}/>
+            ))}
+          </div>
         ) : filtered.length === 0 ? (
           <div style={{ textAlign:"center", padding:"60px 0" }}>
             <div style={{ fontSize:32, marginBottom:12 }}>📋</div>

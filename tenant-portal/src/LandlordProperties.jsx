@@ -307,7 +307,12 @@ export default function LandlordProperties() {
 
         {/* Property cards */}
         {loading?(
-          <div style={{ color:C.textSub,fontSize:13 }}>Loading properties…</div>
+          <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(260px,1fr))",gap:16 }}>
+            <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+            {[1,2,3].map(i=>(
+              <div key={i} style={{ height:120,borderRadius:10,background:C.surface,border:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.1}s` }}/>
+            ))}
+          </div>
         ):properties.length===0?(
           <div style={{ textAlign:"center",padding:48,color:C.textSub,fontSize:13,border:`1px dashed ${C.border}`,borderRadius:10 }}>
             No properties yet. Click "+ Add property" to get started.

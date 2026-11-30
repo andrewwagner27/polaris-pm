@@ -564,7 +564,21 @@ export default function LandlordMaintenance() {
               </div>
             </div>
 
-            {loading && <div style={{ textAlign: "center", padding: 40, color: C.textSub, fontSize: 13 }}>Loading tickets…</div>}
+            {loading && (
+              <>
+                <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+                {[1,2,3,4].map(i=>(
+                  <div key={i} style={{ display:"flex",alignItems:"center",gap:12,padding:"14px 16px",borderBottom:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}>
+                    <div style={{ width:36,height:36,borderRadius:8,background:C.raised,flexShrink:0 }}/>
+                    <div style={{ flex:1 }}>
+                      <div style={{ height:13,width:"50%",borderRadius:4,background:C.raised,marginBottom:6 }}/>
+                      <div style={{ height:11,width:"30%",borderRadius:4,background:C.raised }}/>
+                    </div>
+                    <div style={{ height:22,width:70,borderRadius:20,background:C.raised }}/>
+                  </div>
+                ))}
+              </>
+            )}
             {!loading && filtered.length === 0 && (
               <div style={{ textAlign: "center", padding: 32, color: C.textSub, fontSize: 14, border: `1px dashed ${C.border}`, borderRadius: 12 }}>
                 {tickets.length === 0 ? `No maintenance requests${isAll ? "" : " for this property"} yet.` : "No tickets match these filters."}

@@ -289,7 +289,14 @@ export default function LandlordReports() {
           })}
         </div>
 
-        {loading && <div style={{ color: C.textSub, fontSize: 13, textAlign: "center", padding: 40 }}>Loading data…</div>}
+        {loading && (
+          <>
+            <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+            {[1,2,3].map(i=>(
+              <div key={i} style={{ height:48,borderRadius:8,background:C.surface,border:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,marginBottom:10,animationDelay:`${i*.08}s` }}/>
+            ))}
+          </>
+        )}
 
         {!loading && (
           <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>

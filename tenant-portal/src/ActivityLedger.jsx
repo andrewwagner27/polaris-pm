@@ -133,7 +133,17 @@ export default function ActivityLedger() {
               </div>
               <div>
               {fetching ? (
-                <div style={{ padding:"20px",textAlign:"center",color:C.textMuted,fontSize:14 }}>Loading ledger…</div>
+                <div style={{ padding:"8px 0" }}>
+                  <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+                  {[1,2,3,4].map(i=>(
+                    <div key={i} style={{ display:"flex",gap:12,padding:"10px 16px",borderBottom:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}>
+                      <div style={{ height:12,width:"15%",borderRadius:4,background:C.raised }}/>
+                      <div style={{ height:12,flex:1,borderRadius:4,background:C.raised }}/>
+                      <div style={{ height:12,width:"12%",borderRadius:4,background:C.raised }}/>
+                      <div style={{ height:12,width:"12%",borderRadius:4,background:C.raised }}/>
+                    </div>
+                  ))}
+                </div>
               ) : entries.length === 0 ? (
                 <div style={{ padding:"20px",textAlign:"center",color:C.textMuted,fontSize:14 }}>No posted activity yet.</div>
               ) : entries.map((e) => {
@@ -171,7 +181,15 @@ export default function ActivityLedger() {
               </div>
               <div>
               {fetching || !records ? (
-                <div style={{ padding:"20px",textAlign:"center",color:C.textMuted,fontSize:14 }}>Loading payment records…</div>
+                <div style={{ padding:"8px 0" }}>
+                  {[1,2,3].map(i=>(
+                    <div key={i} style={{ display:"flex",gap:12,padding:"10px 16px",borderBottom:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}>
+                      <div style={{ height:12,width:"15%",borderRadius:4,background:C.raised }}/>
+                      <div style={{ height:12,flex:1,borderRadius:4,background:C.raised }}/>
+                      <div style={{ height:12,width:"12%",borderRadius:4,background:C.raised }}/>
+                    </div>
+                  ))}
+                </div>
               ) : records.error ? (
                 <div role="status" style={{ padding:"20px",textAlign:"center",color:C.textSub,fontSize:14 }}>We couldn't load your payment records. Refresh the page, or contact management.</div>
               ) : records.rows.length === 0 ? (

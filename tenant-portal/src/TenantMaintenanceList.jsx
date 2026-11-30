@@ -102,7 +102,14 @@ export default function TenantMaintenanceList() {
           ))}
         </div>
 
-        {loading && <div style={{ textAlign: "center", padding: 24, color: C.textSub, fontSize: 13 }}>Loading requests…</div>}
+        {loading && (
+          <>
+            <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+            {[1,2,3].map(i=>(
+              <div key={i} style={{ height:72,borderRadius:12,background:C.surface,border:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,marginBottom:10,animationDelay:`${i*.08}s` }}/>
+            ))}
+          </>
+        )}
 
         {error && <p role="alert">Couldn’t load requests. <button onClick={fetchTickets}>Try again</button></p>}
         {!loading && !error && filtered.length === 0 && (

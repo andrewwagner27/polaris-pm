@@ -227,7 +227,12 @@ export default function MessagingScreen() {
         <div className="m-chat-body">
         <div ref={historyRef} onScroll={onHistoryScroll} className="m-chat-history" role="log" aria-label="Conversation" tabIndex={0} style={{ padding:"16px 16px 8px", gap:4 }}>
           {loading && (
-            <div style={{ textAlign:"center", color:C.textSub, fontSize:13, marginTop:40 }}>Loading messages…</div>
+            <div style={{ display:"flex",flexDirection:"column",gap:10,padding:"16px 0" }}>
+              <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+              {[80,55,70,45,65].map((w,i)=>(
+                <div key={i} style={{ alignSelf:i%2===0?"flex-start":"flex-end",height:36,width:`${w}%`,maxWidth:280,borderRadius:12,background:C.raised,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}/>
+              ))}
+            </div>
           )}
           {!loading && !tenantId && (
             <div style={{ textAlign:"center", color:C.textSub, fontSize:13, marginTop:40 }}>
