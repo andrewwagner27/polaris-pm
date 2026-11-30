@@ -382,7 +382,7 @@ export default function LandlordProperties() {
       {/* Detail panel */}
       {prop&&(
         <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:100,display:"flex",justifyContent:"flex-end" }} onClick={()=>setSelected(null)}>
-          <div style={{ width:540,background:C.surface,height:"100vh",overflowY:"auto",borderLeft:`1px solid ${C.border}` }} onClick={e=>e.stopPropagation()}>
+          <div style={{ width:"min(640px, 100vw)",background:C.surface,height:"100vh",overflowY:"auto",borderLeft:`1px solid ${C.border}` }} onClick={e=>e.stopPropagation()}>
 
             <div style={{ padding:"20px 24px 16px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"flex-start",justifyContent:"space-between" }}>
               <div>
@@ -446,7 +446,7 @@ export default function LandlordProperties() {
                     <table style={{ width:"100%",borderCollapse:"collapse" }}>
                       <thead>
                         <tr>
-                          {["Unit","Tenant","Rent","Status"].map(h=>(
+                          {["Unit","Tenant","Rent"].map(h=>(
                             <th key={h} style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"9px 12px",textAlign:"left",borderBottom:`1px solid ${C.border}`,background:C.raised }}>{h}</th>
                           ))}
                         </tr>
@@ -457,7 +457,6 @@ export default function LandlordProperties() {
                             <td style={{ fontSize:13,padding:"11px 12px",borderBottom:`1px solid ${C.border}`,color:C.text,fontWeight:600 }}>{u.unit}</td>
                             <td style={{ fontSize:13,padding:"11px 12px",borderBottom:`1px solid ${C.border}`,color:C.textSub }}>{u.tenant}</td>
                             <td style={{ fontSize:13,padding:"11px 12px",borderBottom:`1px solid ${C.border}`,color:C.text,fontWeight:600 }}>${(u.rent||0).toLocaleString()}</td>
-                            <td style={{ fontSize:13,padding:"11px 12px",borderBottom:`1px solid ${C.border}` }}><Badge status={u.status}/></td>
                           </tr>
                         ))}
                       </tbody>
