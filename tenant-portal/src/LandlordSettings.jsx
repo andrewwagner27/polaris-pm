@@ -337,7 +337,10 @@ export default function LandlordSettings() {
   const [stripeStatusMsg,    setStripeStatusMsg]    = useState("");
   const [landlordId,         setLandlordId]         = useState(null);
 
-  // Load landlord Stripe status on mount
+  // Live integration status (fetched from /api/integrations-status)
+  const [integStatus, setIntegStatus] = useState({ twilio: false, resend: true, stripe: false, plaid: false, quickbooks: false });
+
+  // Load landlord Stripe status + integration status on mount
   useEffect(() => {
     async function loadStripeStatus() {
       const { data: { user } } = await supabase.auth.getUser();
@@ -353,7 +356,18 @@ export default function LandlordSettings() {
         setStripeOnboarded(data.stripe_onboarded || false);
       }
     }
+    async function loadIntegStatus() {
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const res = await fetch("/api/integrations-status", {
+          headers: { Authorization: `Bearer ${session.access_token}` },
+        });
+        if (res.ok) setIntegStatus(await res.json());
+      } catch { /* non-fatal */ }
+    }
     loadStripeStatus();
+    loadIntegStatus();
   }, []);
 
   // Handle Stripe redirect back after onboarding — verify directly with Stripe
@@ -615,10 +629,10 @@ export default function LandlordSettings() {
                 <Card>
                   <CardHeader title="Other integrations" />
                   {[
-                    { name: "Plaid",      sub: "Bank account verification for ACH payments", connected: false, color: C.green },
-                    { name: "Resend",     sub: "Email notifications and receipts",           connected: true,  color: C.gold  },
-                    { name: "Twilio",     sub: "SMS notifications to tenants",               connected: false, color: C.amber },
-                    { name: "QuickBooks", sub: "Sync income and expenses to QBO",            connected: false, color: C.textSub },
+                    { name: "Plaid",      sub: "Bank account verification for ACH payments", connected: integStatus.plaid,      color: C.green },
+                    { name: "Resend",     sub: "Email notifications and receipts",           connected: integStatus.resend,     color: C.gold  },
+                    { name: "Twilio",     sub: "SMS notifications to landlord",              connected: integStatus.twilio,     color: C.amber },
+                    { name: "QuickBooks", sub: "Sync income and expenses to QBO",            connected: integStatus.quickbooks, color: C.textSub },
                   ].map((integ, i, arr) => (
                     <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: i === arr.length - 1 ? "none" : `1px solid ${C.border}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>

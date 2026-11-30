@@ -1,6 +1,7 @@
 import { rejectIfIsolated } from "./_lib/deployEnv.js";
 import { supabaseAdmin as supabase } from "./_lib/auth.js";
 import { sendEmailReliably } from "./_lib/email.js";
+import { sendSms, smsBody } from "./_lib/sms.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 
 export default async function handler(req, res) {
@@ -35,7 +36,8 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "Failed to load tenants" });
   }
 
-  const results = { sent: 0, skipped: 0, errors: 0 };
+  const results = { sent: 0, skipped: 0, errors: 0, sms_sent: 0 };
+  const lateTenants = [];
 
   for (const tenant of tenants || []) {
     try {
@@ -81,9 +83,24 @@ export default async function handler(req, res) {
       });
 
       results.sent++;
+      lateTenants.push({ name: tenant.name, dollars });
     } catch (err) {
       console.error(`[late-rent-reminder] error for tenant ${tenant.id}:`, err.message);
       results.errors++;
+    }
+  }
+
+  // One landlord SMS summarising all late tenants (avoid one SMS per tenant).
+  if (lateTenants.length) {
+    const names = lateTenants.map((t) => `${t.name || "Tenant"} ($${t.dollars})`).join(", ");
+    const body = smsBody([
+      "[Modus] Late rent reminder sent",
+      lateTenants.length === 1 ? names : `${lateTenants.length} tenants: ${names}`,
+    ]);
+    const smsResult = await sendSms({ body, env: process.env });
+    if (smsResult.ok) results.sms_sent = 1;
+    else if (smsResult.reason !== "disabled" && smsResult.reason !== "disabled_preview") {
+      console.error("[late-rent-reminder] SMS failed:", smsResult.reason, smsResult.error || "");
     }
   }
 
