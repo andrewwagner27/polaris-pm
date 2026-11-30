@@ -769,7 +769,18 @@ export default function LandlordTenantDetail() {
     setTimeout(()=>setNoteSaved(false),2000);
   }
 
-  if (loading && !tenant) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Loading tenant…</div></LandlordLayout>;
+  if (loading && !tenant) return (
+    <LandlordLayout>
+      <style>{`@keyframes m-shimmer{0%{opacity:.3}50%{opacity:.6}100%{opacity:.3}}`}</style>
+      <div className="m-page" style={{ maxWidth:900 }}>
+        <div style={{ height:28,width:220,borderRadius:6,background:C.surface,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:10 }}/>
+        <div style={{ height:14,width:140,borderRadius:4,background:C.surface,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:32,animationDelay:".1s" }}/>
+        {[1,2,3,4].map(i=>(
+          <div key={i} style={{ height:60,borderRadius:10,background:C.surface,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:12,animationDelay:`${i*.1}s` }}/>
+        ))}
+      </div>
+    </LandlordLayout>
+  );
   if (!tenant) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Tenant not found.</div></LandlordLayout>;
 
   const initials      = (tenant.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();

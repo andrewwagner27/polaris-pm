@@ -519,7 +519,21 @@ export default function LandlordTenants() {
         )}
 
         <div style={{ marginTop:14 }}>
-          {loading && <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading tenants…</div>}
+          {loading && (
+            <>
+              <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
+              {[1,2,3,4,5].map(i=>(
+                <div key={i} style={{ display:"flex",alignItems:"center",gap:12,padding:"12px 16px",borderBottom:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,animationDelay:`${i*.08}s` }}>
+                  <div style={{ width:36,height:36,borderRadius:"50%",background:C.raised,flexShrink:0 }}/>
+                  <div style={{ flex:1 }}>
+                    <div style={{ height:13,width:"40%",borderRadius:4,background:C.raised,marginBottom:6 }}/>
+                    <div style={{ height:11,width:"25%",borderRadius:4,background:C.raised }}/>
+                  </div>
+                  <div style={{ height:13,width:60,borderRadius:4,background:C.raised }}/>
+                </div>
+              ))}
+            </>
+          )}
           {!loading && sorted.length===0 && <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:14,border:`1px dashed ${C.border}`,borderRadius:12 }}>{emptyText}</div>}
 
           {/* Phones: readable record cards */}

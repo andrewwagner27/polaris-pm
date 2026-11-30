@@ -57,7 +57,8 @@ function ProtectedTenantRoute({ children }) {
     });
   }, []);
 
-  if (status === "loading") return null;
+  // Show the portal's background colour immediately — avoids a black flash before the auth check resolves.
+  if (status === "loading") return <div style={{ minHeight:"100vh", background:"#F5F3EE" }}/>;
   if (status === "unauth")  return <Navigate to="/login" replace/>;
   if (status === "landlord") return <Navigate to="/landlord" replace/>;
   return children;

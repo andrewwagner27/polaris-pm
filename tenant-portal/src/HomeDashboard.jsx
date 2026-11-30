@@ -222,9 +222,16 @@ export default function HomeDashboard() {
   }
 
   if (loading) return (
-    <div style={{ display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:C.bg,color:C.textSub,fontFamily:"var(--m-font)",fontSize:14 }}>
-      Loading your portal…
-    </div>
+    <TenantLayout>
+      <style>{`@keyframes m-shimmer{0%{opacity:.35}50%{opacity:.65}100%{opacity:.35}}`}</style>
+      <div style={{ padding:"24px 16px", maxWidth:600, margin:"0 auto" }}>
+        <div style={{ height:28,width:"55%",borderRadius:8,background:C.border,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:8 }}/>
+        <div style={{ height:16,width:"35%",borderRadius:4,background:C.border,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:28,animationDelay:".1s" }}/>
+        {[90,70,80,60].map((w,i)=>(
+          <div key={i} style={{ height:72,width:"100%",borderRadius:12,background:C.surface,border:`1px solid ${C.border}`,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:12,animationDelay:`${.1+i*.08}s` }}/>
+        ))}
+      </div>
+    </TenantLayout>
   );
 
   const firstName       = (tenant?.name || "Tenant").split(" ")[0];
