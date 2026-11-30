@@ -682,6 +682,7 @@ export default function LandlordTenantDetail() {
   const [archiving,    setArchiving]    = useState(false);
   const [showRecordPmt,setShowRecordPmt]= useState(false);
   const [balances,     setBalances]     = useState({ mode:"loading", byTenant:new Map() });
+  const [coTenants,    setCoTenants]    = useState([]);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -697,6 +698,16 @@ export default function LandlordTenantDetail() {
     ]);
     setUnit(unitData||null);
     setProperty(unitData?.properties||null);
+    // Fetch all tenants on the same unit for the co-tenant sidebar
+    if (tenantData.unit_id) {
+      const { data:unitTenants } = await supabase
+        .from("tenants")
+        .select("id, name, email, phone, user_id, invite_sent_at, stripe_customer_id, autopay_enabled, archived")
+        .eq("unit_id", tenantData.unit_id)
+        .eq("archived", false)
+        .order("name");
+      setCoTenants(unitTenants || []);
+    }
     setPayments(paymentsData||[]);
     const { data:refundsData } = await supabase.from("payment_refunds").select("*");   // not there before A2: treated as none
     setRefunded(refundsByPayment(refundsData));
@@ -870,6 +881,60 @@ export default function LandlordTenantDetail() {
 
         {/* ── Overview ── */}
         {activeTab==="Overview"&&(
+          <>
+          {/* Co-tenant sidebar — shown when multiple tenants share this unit */}
+          {coTenants.length > 1 && (
+            <div style={{ marginBottom:16 }}>
+              <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:8,textTransform:"uppercase",letterSpacing:"0.06em" }}>
+                Tenants on this unit ({coTenants.length})
+              </div>
+              <div style={{ display:"flex",gap:10,flexWrap:"wrap" }}>
+                {coTenants.map(ct => {
+                  const isCurrent = ct.id === id;
+                  const isReg = !!ct.user_id;
+                  const isInv = !isReg && !!ct.invite_sent_at;
+                  return (
+                    <button
+                      key={ct.id}
+                      type="button"
+                      onClick={()=>!isCurrent && navigate(`/landlord/tenants/${ct.id}`)}
+                      style={{
+                        background: isCurrent ? C.raised : C.surface,
+                        border: `1px solid ${isCurrent ? C.gold : C.border}`,
+                        borderRadius: 10,
+                        padding: "10px 14px",
+                        textAlign: "left",
+                        cursor: isCurrent ? "default" : "pointer",
+                        minWidth: 180,
+                        flex: "1 1 180px",
+                        maxWidth: 280,
+                      }}
+                    >
+                      <div style={{ fontSize:13,fontWeight:600,color:isCurrent?C.gold:C.text,marginBottom:4 }}>
+                        {ct.name}{isCurrent && <span style={{ fontSize:10,color:C.textSub,fontWeight:400,marginLeft:6 }}>(you're here)</span>}
+                      </div>
+                      {ct.email && <div style={{ fontSize:11,color:C.textSub,marginBottom:2 }}>✉ {ct.email}</div>}
+                      {ct.phone && <div style={{ fontSize:11,color:C.textSub,marginBottom:6 }}>☎ {ct.phone}</div>}
+                      <div style={{ display:"flex",gap:5,flexWrap:"wrap" }}>
+                        {isReg
+                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
+                          : isInv
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite sent</span>
+                            : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>Not invited</span>
+                        }
+                        {ct.autopay_enabled
+                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Autopay</span>
+                          : ct.stripe_customer_id
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✓ Bank added</span>
+                            : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ No bank</span>
+                        }
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <div style={{ display:"grid",gridTemplateColumns:isMobile?"1fr":"1fr 1fr",gap:12 }}>
             <InfoCard title="Balance">
               <div data-testid="tenant-balance" style={{ fontFamily:"var(--m-font)",fontSize:balanceView.amountText?28:20,fontWeight:600,color:toneColor,marginBottom:4 }}>
@@ -921,6 +986,7 @@ export default function LandlordTenantDetail() {
               <InsuranceCard tenant={tenant}/>
             </div>
           </div>
+          </>
         )}
 
         {/* ── Ledger ── */}

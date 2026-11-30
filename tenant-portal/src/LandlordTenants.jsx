@@ -377,8 +377,35 @@ export default function LandlordTenants() {
     };
   });
 
-  // Each tenant gets their own row — no grouping
-  function groupByUnit(list) { return list; }
+  // Group co-tenants on the same unit into one lease row (one row per unit)
+  function groupByUnit(list) {
+    const map = new Map();
+    for (const t of list) {
+      const key = t.unit_id || t.id;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key).push(t);
+    }
+    return Array.from(map.values()).map(members => {
+      const rep   = members[0];
+      const names = members.map(m => m.name).filter(Boolean);
+      const displayName = names.length <= 2
+        ? names.join(", ")
+        : `${names[0]}, ${names[1]} + ${names.length - 2} other${names.length - 2 > 1 ? "s" : ""}`;
+      const allRegistered = members.every(m => m.isRegistered);
+      const anyInvitedOrReg = members.some(m => m.isInvited || m.isRegistered);
+      return {
+        ...rep,
+        _members: members,
+        name:         displayName,
+        isRegistered: allRegistered,
+        isInvited:    !allRegistered && anyInvitedOrReg,
+        isEndingSoon: members.some(m => m.isEndingSoon),
+        isNewMoveIn:  members.some(m => m.isNewMoveIn),
+        isLate:       members.some(m => m.isLate),
+        balance:      members.reduce((s, m) => s + (m.balance ?? 0), 0),
+      };
+    });
+  }
 
   const activeGroups   = groupByUnit(enriched.filter(t=>!t.archived));
   const archivedGroups = groupByUnit(enriched.filter(t=>t.archived));
