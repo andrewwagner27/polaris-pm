@@ -180,6 +180,9 @@ function AddRecurringChargeModal({ tenants, onClose, onSaved }) {
       end_date:   form.end_date||null,
     });
     if (err) { setError(err.message); setSaving(false); return; }
+    supabase.rpc("a2_generate_charges").then(({ error: genErr }) => {
+      if (genErr) console.error("[addCharge] a2_generate_charges:", genErr.message);
+    });
     setSaving(false);
     onSaved();
   }

@@ -309,6 +309,10 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
     });
     setSaving(false);
     if (error) { setFormError(error.message); return; }
+    // Immediately materialise tenant_charges so charges appear in the ledger now.
+    supabase.rpc("a2_generate_charges").then(({ error: genErr }) => {
+      if (genErr) console.error("[addCharge] a2_generate_charges:", genErr.message);
+    });
     setForm({ category:"Rent",amount:"",start_date:"",end_date:"" });
     setShowAdd(false);
     fetchCharges();
@@ -831,7 +835,12 @@ export default function LandlordTenantDetail() {
                   ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite Sent</span>
                   : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
               }
-              <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>Autopay not available yet</span>
+              {tenant.autopay_enabled
+                ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Autopay on</span>
+                : tenant.stripe_customer_id
+                  ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>Bank linked</span>
+                  : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>No bank linked</span>
+              }
               {/* Lease countdown */}
               {daysLeft!==null&&daysLeft>0&&daysLeft<=90&&(
                 <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.13)",color:C.amber,border:"1px solid rgba(240,164,48,0.2)" }}>⚠ Lease: {daysLeft}d</span>
