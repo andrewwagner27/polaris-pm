@@ -315,6 +315,7 @@ function TenantDrawer({ t, balancesMode, onClose }) {
 export default function LandlordTenants() {
   const width    = useWindowWidth();
   const isMobile = width < 768;
+  const navigate = useNavigate();
   const { selectedPropertyId, selectedName, isAll } = usePropertyScope();
   const { data, loading: loadingAny, error, reload: fetchAll } = useScopedLoad("tenants", loadTenants);
   const loading = loadingAny && !data;
