@@ -330,7 +330,7 @@ export default function LandlordTenants() {
   const [openFor,    setOpenFor]    = useState(null);    // { id, scope }
   const openId = openFor?.scope === selectedPropertyId ? openFor.id : null;
   const openerRef = useRef(null);
-  const openTenant = (id) => { openerRef.current = document.activeElement; setOpenFor({ id, scope: selectedPropertyId }); };
+  const openTenant = (id) => { navigate(`/landlord/tenants/${id}`); };
   const closeTenant = () => { setOpenFor(null); const el = openerRef.current; if (el?.isConnected) setTimeout(() => el.focus(), 0); };
 
   const [todayDate] = useState(() => new Date());   // one clock per visit: lease countdowns don't shift mid-render
