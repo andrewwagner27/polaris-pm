@@ -377,35 +377,8 @@ export default function LandlordTenants() {
     };
   });
 
-  // Group co-tenants on the same unit into one lease row
-  function groupByUnit(list) {
-    const map = new Map();
-    for (const t of list) {
-      const key = t.unit_id || t.id;
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(t);
-    }
-    return Array.from(map.values()).map(members => {
-      const rep   = members[0];
-      const names = members.map(m => m.name).filter(Boolean);
-      const displayName = names.length <= 2
-        ? names.join(", ")
-        : `${names[0]}, ${names[1]} + ${names.length - 2} other${names.length - 2 > 1 ? "s" : ""}`;
-      const allRegistered = members.every(m => m.isRegistered);
-      const anyInvitedOrReg = members.some(m => m.isInvited || m.isRegistered);
-      return {
-        ...rep,
-        _members: members,
-        name:         displayName,
-        isRegistered: allRegistered,
-        isInvited:    !allRegistered && anyInvitedOrReg,
-        isEndingSoon: members.some(m => m.isEndingSoon),
-        isNewMoveIn:  members.some(m => m.isNewMoveIn),
-        isLate:       members.some(m => m.isLate),
-        balance:      members.reduce((s, m) => s + (m.balance ?? 0), 0),
-      };
-    });
-  }
+  // Each tenant gets their own row — no grouping
+  function groupByUnit(list) { return list; }
 
   const activeGroups   = groupByUnit(enriched.filter(t=>!t.archived));
   const archivedGroups = groupByUnit(enriched.filter(t=>t.archived));
@@ -521,19 +494,10 @@ export default function LandlordTenants() {
           {!loading && isMobile && sorted.map(t => {
             const b = balanceText(t);
             return (
-              <div key={t.id} className="t-card" role="row" style={{ cursor: t._members && t._members.length > 1 ? "default" : "pointer" }} onClick={t._members && t._members.length > 1 ? undefined : ()=>openTenant(t.id)} aria-haspopup="dialog">
+              <button key={t.id} type="button" className="t-card" onClick={()=>openTenant(t.id)} aria-haspopup="dialog">
                 <span style={{ display:"flex",justifyContent:"space-between",gap:12,alignItems:"flex-start" }}>
                   <span style={{ minWidth:0 }}>
-                    {t._members && t._members.length > 1
-                      ? <span style={{ display:"flex",flexWrap:"wrap",gap:"2px 6px",fontSize:15,fontWeight:600 }}>
-                          {t._members.map((m,i)=>(
-                            <button key={m.id} type="button" onClick={(e)=>{ e.stopPropagation(); openTenant(m.id); }} style={{ background:"none",border:"none",padding:0,font:"inherit",fontSize:15,fontWeight:600,color:C.text,cursor:"pointer",textAlign:"left" }}>
-                              {m.name}{i < t._members.length - 1 ? "," : ""}
-                            </button>
-                          ))}
-                        </span>
-                      : <span style={{ display:"block",fontSize:15,fontWeight:600,overflowWrap:"anywhere" }}>{t.name}</span>
-                    }
+                    <span style={{ display:"block",fontSize:15,fontWeight:600,overflowWrap:"anywhere" }}>{t.name}</span>
                     <span style={{ display:"block",fontSize:12,color:C.textSub,marginTop:2 }}>{isAll?`${t.property} · `:""}Unit {t.unit}{t.rent?` · $${Number(t.rent).toLocaleString("en-US")}/mo`:""}</span>
                   </span>
                   <span style={{ fontSize:13,fontWeight:600,whiteSpace:"nowrap",color:b.v.tone==="red"?C.red:b.v.tone==="green"?C.green:C.textSub }}>{b.text}</span>
@@ -544,7 +508,7 @@ export default function LandlordTenants() {
                   {t.eviction_watch&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Eviction watch</span>}
                   <span style={{ fontSize:12,color:t.daysLeft!=null&&t.daysLeft<=90?C.amber:C.textSub }}>{t.daysLeft==null?"No lease end date":t.daysLeft<=0?"Lease ended":`Lease ends in ${t.daysLeft} d`}</span>
                 </span>
-              </div>
+              </button>
             );
           })}
 
@@ -572,21 +536,12 @@ export default function LandlordTenants() {
                   {sorted.map(t=>{
                     const b = balanceText(t);
                     return (
-                      <tr key={t.id} className="m-row" onClick={t._members && t._members.length > 1 ? undefined : ()=>openTenant(t.id)} style={{ cursor: t._members && t._members.length > 1 ? "default" : "pointer" }}>
+                      <tr key={t.id} className="m-row" onClick={()=>openTenant(t.id)}>
                         <td style={{ padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}>
                           <div style={{ display:"flex",alignItems:"center",gap:12 }}>
                             <div aria-hidden="true" style={{ width:36,height:36,borderRadius:"50%",background:`${t.accentColor}22`,border:`1px solid ${t.accentColor}55`,color:t.accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:600,flexShrink:0 }}>{t.initials}</div>
                             <div style={{ minWidth:0 }}>
-                              {t._members && t._members.length > 1
-                                ? <div style={{ display:"flex",flexWrap:"wrap",gap:"2px 6px" }}>
-                                    {t._members.map((m,i) => (
-                                      <button key={m.id} type="button" onClick={(e)=>{ e.stopPropagation(); openTenant(m.id); }} style={{ background:"none",border:"none",padding:0,font:"inherit",fontSize:14,fontWeight:600,color:C.text,cursor:"pointer",textAlign:"left" }}>
-                                        {m.name}{i < t._members.length - 1 ? "," : ""}
-                                      </button>
-                                    ))}
-                                  </div>
-                                : <button type="button" onClick={(e)=>{ e.stopPropagation(); openTenant(t.id); }} style={{ background:"none",border:"none",padding:0,font:"inherit",fontSize:14,fontWeight:600,color:C.text,cursor:"pointer",textAlign:"left" }}>{t.name}</button>
-                              }
+                              <span style={{ fontSize:14,fontWeight:600 }}>{t.name}</span>
                               <div style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:4 }}>
                                 {portalBadge(t)}
                                 {t.isLate&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Balance due</span>}
