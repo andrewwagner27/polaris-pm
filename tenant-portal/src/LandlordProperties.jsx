@@ -381,7 +381,7 @@ export default function LandlordProperties() {
 
       {/* Detail panel */}
       {prop&&(
-        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:100,display:"flex",justifyContent:"flex-end" }} onClick={()=>setSelected(null)}>
+        <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.6)",zIndex:200,display:"flex",justifyContent:"flex-end" }} onClick={()=>setSelected(null)}>
           <div style={{ width:"min(640px, 100vw)",background:C.surface,height:"100vh",overflowY:"auto",borderLeft:`1px solid ${C.border}` }} onClick={e=>e.stopPropagation()}>
 
             <div style={{ padding:"20px 24px 16px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"flex-start",justifyContent:"space-between" }}>
