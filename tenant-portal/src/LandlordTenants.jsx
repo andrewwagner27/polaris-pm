@@ -331,7 +331,11 @@ export default function LandlordTenants() {
   const [openFor,    setOpenFor]    = useState(null);    // { id, scope }
   const openId = openFor?.scope === selectedPropertyId ? openFor.id : null;
   const openerRef = useRef(null);
-  const openTenant = (id) => { navigate(`/landlord/tenants/${id}`); };
+  const openTenant = (id) => {
+    // Pass whatever we already have so the detail page can render instantly
+    const row = enriched.find(t => t.id === id);
+    navigate(`/landlord/tenants/${id}`, { state: { prefetch: row ?? null } });
+  };
   const closeTenant = () => { setOpenFor(null); const el = openerRef.current; if (el?.isConnected) setTimeout(() => el.focus(), 0); };
 
   const [todayDate] = useState(() => new Date());   // one clock per visit: lease countdowns don't shift mid-render

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
@@ -659,10 +659,13 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
 export default function LandlordTenantDetail() {
   const { id }   = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const width    = useWindowWidth();
   const isMobile = width < 768;
 
-  const [tenant,       setTenant]       = useState(null);
+  // Seed from list-row data passed via navigate state so the page renders instantly
+  const prefetch = location.state?.prefetch ?? null;
+  const [tenant,       setTenant]       = useState(prefetch);
   const [unit,         setUnit]         = useState(null);
   const [property,     setProperty]     = useState(null);
   const [payments,     setPayments]     = useState([]);
@@ -748,7 +751,7 @@ export default function LandlordTenantDetail() {
     setTimeout(()=>setNoteSaved(false),2000);
   }
 
-  if (loading) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Loading tenant…</div></LandlordLayout>;
+  if (loading && !tenant) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Loading tenant…</div></LandlordLayout>;
   if (!tenant) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Tenant not found.</div></LandlordLayout>;
 
   const initials      = (tenant.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
