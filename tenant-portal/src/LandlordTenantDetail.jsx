@@ -98,12 +98,12 @@ function FieldLabel({ children }) {
   return <label style={{ fontSize:12,fontWeight:600,color:C.textSub,display:"block",marginBottom:5 }}>{children}</label>;
 }
 
-function Input({ value, onChange, placeholder, type="text" }) {
+function Input({ value, onChange, placeholder, type="text", style: extraStyle }) {
   const [focused, setFocused] = useState(false);
   return (
     <input type={type} value={value} onChange={onChange} placeholder={placeholder}
       onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
-      style={{ width:"100%",padding:"10px 12px",fontSize:13,border:`1px solid ${focused?C.gold:C.border}`,borderRadius:7,background:C.raised,color:C.text,outline:"none",boxSizing:"border-box",fontFamily:"var(--m-font)",boxShadow:focused?"0 0 0 3px rgba(201,169,110,0.08)":"none",transition:"border-color 0.15s" }}
+      style={{ width:"100%",padding:"10px 12px",fontSize:13,border:`1px solid ${focused?C.gold:C.border}`,borderRadius:7,background:C.raised,color:C.text,outline:"none",boxSizing:"border-box",fontFamily:"var(--m-font)",boxShadow:focused?"0 0 0 3px rgba(201,169,110,0.08)":"none",transition:"border-color 0.15s",...extraStyle }}
     />
   );
 }
@@ -573,7 +573,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
           <FieldLabel>Security Deposit</FieldLabel>
           <div style={{ position:"relative" }}>
             <span style={{ position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",color:C.textSub,fontSize:13,pointerEvents:"none" }}>$</span>
-            <Input type="number" value={form.security_deposit} onChange={e=>update("security_deposit",e.target.value)} style={{ paddingLeft:24 }} placeholder="0.00"/>
+            <Input type="text" inputMode="decimal" value={form.security_deposit} onChange={e=>update("security_deposit",e.target.value)} style={{ paddingLeft:26 }} placeholder="0.00"/>
           </div>
         </div>
 
