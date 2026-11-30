@@ -161,19 +161,43 @@ function RecordPaymentModal({ tenants, initialTenant, onClose, onSaved }) {
   );
 }
 
+// Groups tenants by unit for unit-level charge selection.
+// Returns [{ unit, tenants, primary, label }] sorted by unit number.
+function buildUnitGroups(tenants, units) {
+  const unitMap = {};
+  units.forEach(u => { unitMap[u.id] = u; });
+  const groups = {};
+  tenants.forEach(t => {
+    if (!t.unit_id) return;
+    if (!groups[t.unit_id]) groups[t.unit_id] = { unit: unitMap[t.unit_id] || { id: t.unit_id }, tenants: [] };
+    groups[t.unit_id].tenants.push(t);
+  });
+  return Object.values(groups).map(g => {
+    const sorted = [...g.tenants].sort((a,b) => (a.name||"").localeCompare(b.name||""));
+    const unitNum = g.unit?.unit_number || "?";
+    const names = sorted.map(t => t.name).join(" & ");
+    return { unit: g.unit, tenants: sorted, primary: sorted[0], label: `Unit ${unitNum} · ${names}` };
+  }).sort((a,b) => {
+    const na = parseInt(a.unit?.unit_number||"999",10);
+    const nb = parseInt(b.unit?.unit_number||"999",10);
+    return isNaN(na)||isNaN(nb) ? String(a.unit?.unit_number||"").localeCompare(String(b.unit?.unit_number||"")) : na-nb;
+  });
+}
+
 // ─── Add Recurring Charge Modal ────────────────────────────────────────────
-function AddRecurringChargeModal({ tenants, onClose, onSaved }) {
-  const [form, setForm]     = useState({ tenant_id:"", category:"Rent", amount:"", start_date:"", end_date:"" });
+function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
+  const [form, setForm]     = useState({ unit_id:"", category:"Rent", amount:"", start_date:"", end_date:"" });
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState("");
   const update = (k,v) => setForm(f=>({...f,[k]:v}));
 
   async function submit() {
-    if (!form.tenant_id) { setError("Select a tenant."); return; }
+    const group = unitGroups.find(g => g.unit?.id === form.unit_id);
+    if (!group?.primary) { setError("Select a unit."); return; }
     if (!form.amount || isNaN(parseFloat(form.amount))) { setError("Enter a valid amount."); return; }
     setSaving(true); setError("");
     const { error:err } = await supabase.from("recurring_charges").insert({
-      tenant_id:  form.tenant_id,
+      tenant_id:  group.primary.id,
       category:   form.category,
       amount:     parseFloat(form.amount),
       start_date: form.start_date||null,
@@ -197,10 +221,10 @@ function AddRecurringChargeModal({ tenants, onClose, onSaved }) {
         <div style={{ padding:"18px 24px" }}>
           {error&&<div style={{ background:"rgba(224,85,85,0.1)",color:C.red,fontSize:12,padding:"10px 12px",borderRadius:7,marginBottom:14,border:`1px solid rgba(224,85,85,0.2)` }}>{error}</div>}
           <div style={{ marginBottom:12 }}>
-            <FieldLabel>Tenant *</FieldLabel>
-            <Select value={form.tenant_id} onChange={e=>update("tenant_id",e.target.value)}>
-              <option value="">Select tenant…</option>
-              {tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+            <FieldLabel>Unit / Lease *</FieldLabel>
+            <Select value={form.unit_id} onChange={e=>update("unit_id",e.target.value)}>
+              <option value="">Select unit…</option>
+              {unitGroups.map(g=><option key={g.unit?.id} value={g.unit?.id}>{g.label}</option>)}
             </Select>
           </div>
           <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:12 }}>
@@ -245,8 +269,7 @@ function AddRecurringChargeModal({ tenants, onClose, onSaved }) {
 }
 
 // ─── Recurring Charges Tab ─────────────────────────────────────────────────
-function RecurringChargesTab({ charges, tenantMap, onRefresh }) {
-  // All fetched charges are active (no status column in DB yet)
+function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) {
   const activeCharges = charges;
 
   async function deleteCharge(id) {
@@ -258,8 +281,24 @@ function RecurringChargesTab({ charges, tenantMap, onRefresh }) {
   const totalMonthly = activeCharges.reduce((s,c)=>s+parseFloat(c.amount||0),0);
   const [showAdd, setShowAdd] = useState(false);
 
-  // Build tenant list from tenantMap for the modal
-  const tenantList = Object.values(tenantMap);
+  const unitGroups = buildUnitGroups(Object.values(tenantMap), units||[]);
+
+  // Derive a display label for each charge: "Unit N · Tenant A & Tenant B"
+  const unitMap = {};
+  (units||[]).forEach(u => { unitMap[u.id] = u; });
+  const unitTenantNames = {};
+  Object.values(tenantMap).forEach(t => {
+    if (!t.unit_id) return;
+    if (!unitTenantNames[t.unit_id]) unitTenantNames[t.unit_id] = [];
+    unitTenantNames[t.unit_id].push(t.name);
+  });
+  const chargeUnitLabel = (c) => {
+    const tenant = tenantMap[c.tenant_id];
+    if (!tenant?.unit_id) return tenant?.name || "—";
+    const unit = unitMap[tenant.unit_id];
+    const names = (unitTenantNames[tenant.unit_id]||[tenant.name]).sort().join(" & ");
+    return `Unit ${unit?.unit_number||"?"} · ${names}`;
+  };
 
   return (
     <div>
@@ -281,18 +320,17 @@ function RecurringChargesTab({ charges, tenantMap, onRefresh }) {
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
               <tr style={{ background:C.raised }}>
-                <TH>Tenant</TH><TH>Category</TH><TH>Amount</TH><TH>Start → End</TH><TH>Actions</TH>
+                <TH>Unit / Lease</TH><TH>Category</TH><TH>Amount</TH><TH>Start → End</TH><TH>Actions</TH>
               </tr>
             </thead>
             <tbody>
               {activeCharges.map(c=>{
-                const tenant = tenantMap[c.tenant_id];
                 return (
                   <tr key={c.id}
                     style={{ transition:"background 0.1s" }}
                     onMouseOver={e=>e.currentTarget.style.background=C.raised}
                     onMouseOut={e=>e.currentTarget.style.background="transparent"}>
-                    <TD bold label="Tenant">{tenant?.name||"—"}</TD>
+                    <TD bold label="Unit / Lease">{chargeUnitLabel(c)}</TD>
                     <TD bold label="Category">{c.category}</TD>
                     <TD bold label="Amount">{fmt(c.amount)}/mo</TD>
                     <TD label="Period">
@@ -318,7 +356,7 @@ function RecurringChargesTab({ charges, tenantMap, onRefresh }) {
 
       {showAdd&&(
         <AddRecurringChargeModal
-          tenants={tenantList}
+          unitGroups={unitGroups}
           onClose={()=>setShowAdd(false)}
           onSaved={()=>{ setShowAdd(false); onRefresh(); }}
         />
@@ -841,7 +879,7 @@ export default function LandlordFinancials() {
         ):activeTab==="expenses"?(
           <ExpensesTab expenses={expenses} properties={properties} units={units} onRefresh={fetchAll}/>
         ):(
-          <RecurringChargesTab charges={filteredCharges} tenantMap={tenantMap} onRefresh={fetchAll}/>
+          <RecurringChargesTab charges={filteredCharges} tenantMap={tenantMap} units={units} tenants={tenants} onRefresh={fetchAll}/>
         )}
         {recordFor&&(
           <RecordPaymentModal tenants={tenants} initialTenant={recordFor} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>

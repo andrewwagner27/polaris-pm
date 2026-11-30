@@ -287,11 +287,21 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
 
   const fetchCharges = useCallback(async () => {
     setLoading(true);
-    // recurring_charges.tenant_id references tenants(id) — tenantId IS tenants.id
+    // Fetch charges for all tenants in this unit so co-tenant lease charges appear on every profile.
+    if (unit?.id) {
+      const { data: coTenants } = await supabase.from("tenants").select("id").eq("unit_id", unit.id).eq("archived", false);
+      const ids = (coTenants||[]).map(t => t.id);
+      if (ids.length > 0) {
+        const { data } = await supabase.from("recurring_charges").select("*, tenants(id,name)").in("tenant_id", ids).order("created_at",{ascending:false});
+        setCharges(data||[]);
+        setLoading(false);
+        return;
+      }
+    }
     const { data } = await supabase.from("recurring_charges").select("*").eq("tenant_id",tenantId).order("created_at",{ascending:false});
     setCharges(data||[]);
     setLoading(false);
-  },[tenantId]);
+  },[tenantId, unit?.id]);
 
   useEffect(() => { fetchCharges(); },[fetchCharges]);
 
@@ -396,11 +406,19 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
               </tr>
             </thead>
             <tbody>
-              {charges.map(c=>(
+              {charges.map(c=>{
+                const isCoTenantCharge = c.tenant_id !== tenantId;
+                const chargeHolder = c.tenants?.name || null;
+                return (
                 <tr key={c.id} style={{ transition:"background 0.1s" }}
                   onMouseOver={e=>e.currentTarget.style.background=C.raised}
                   onMouseOut={e=>e.currentTarget.style.background="transparent"}>
-                  <TD bold>{c.category}</TD>
+                  <TD bold>
+                    {c.category}
+                    {isCoTenantCharge&&chargeHolder&&(
+                      <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>Lease charge · {chargeHolder}</div>
+                    )}
+                  </TD>
                   <TD bold>${parseFloat(c.amount||0).toLocaleString("en-US",{minimumFractionDigits:2})}/mo</TD>
                   <TD>
                     <span style={{ fontSize:11 }}>
@@ -419,7 +437,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
                     </div>
                   </TD>
                 </tr>
-              ))}
+              );})}
             </tbody>
           </table>
         )}
