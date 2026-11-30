@@ -159,9 +159,9 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
         </div>
       )}
 
-      <button onClick={onContinue} disabled={loading}
-        style={{ width:"100%",padding:"12px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:loading?0.7:1 }}>
-        {bankLinked || linkStep === "linked" ? "Continue →" : "Skip for now →"}
+      <button onClick={onContinue} disabled={loading || (!bankLinked && linkStep !== "linked")}
+        style={{ width:"100%",padding:"12px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:(!bankLinked && linkStep !== "linked")?"not-allowed":"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:(loading||(!bankLinked&&linkStep!=="linked"))?0.5:1 }}>
+        Continue →
       </button>
     </>
   );
