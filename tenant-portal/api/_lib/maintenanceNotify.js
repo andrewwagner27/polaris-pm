@@ -20,9 +20,24 @@ import { contactsFromEnv, formatContacts } from "./emergencyContacts.js";
 import { managementRecipients } from "./recipients.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
+import { sendSms, sendTenantSms, normalizePhone } from "./sms.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
 import { ownerTopic, specialistFor } from "./ownerRouting.js";
+
+// Fire-and-forget landlord SMS; never throws, logs only real errors (not "disabled").
+async function landlordSms(body, env) {
+  const r = await sendSms({ body: smsBody([body]), env });
+  if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview") console.error("[notify] landlord SMS failed:", r.reason, r.error || "");
+}
+
+// Fire-and-forget tenant SMS to a normalised phone from tenants.phone.
+async function tenantSms(rawPhone, body, env) {
+  const phone = normalizePhone(rawPhone);
+  if (!phone) return;
+  const r = await sendTenantSms({ to: phone, body: smsBody([body]), env });
+  if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview" && r.reason !== "invalid_phone") console.error("[notify] tenant SMS failed:", r.reason, r.error || "");
+}
 
 export const NOTE_AUTHOR = "Modus notifications";
 const CREATED_NOTE = "Management emailed about this new request";
@@ -55,7 +70,7 @@ export async function trustedNotes(db, ticketId) {
 async function loadTicket(db, ticketId) {
   ticketId = requireUuid(ticketId, "ticket_id");
   const { data, error } = await db.from("maintenance_requests")
-    .select("*, tenants(id, name, email, user_id), units(unit_number, property_id, properties(name))")
+    .select("*, tenants(id, name, email, phone, user_id), units(unit_number, property_id, properties(name))")
     .eq("id", ticketId).maybeSingle();
   if (error) throw new NotifyError(500, "Could not load the ticket");
   if (!data) throw new NotifyError(404, "Ticket not found");
@@ -144,6 +159,14 @@ export async function maintenanceCreated({ db, send, sms = sendEmergencySms, env
       ? await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `maintenance-created:${t.id}`, label, retryDelayMs,
           email: T.maintenanceCreatedEmail({ ticket: ticketView(t), emergency, priority, topic, specialist, noProvider }), successNote: `${CREATED_NOTE} (${to.recipients.length} recipient${to.recipients.length === 1 ? "" : "s"}).` })
       : { status: "failed", error: to.code };
+
+    // Non-emergency tickets: SMS landlord. Emergencies already use the emergency SMS path below.
+    if (!emergency && result.status !== "duplicate") {
+      const v = ticketView(t);
+      const where = [v.propertyName, v.unitNumber && `Unit ${v.unitNumber}`].filter(Boolean).join(" ");
+      const prefix = priority ? "[Modus] Priority ticket" : "[Modus] New ticket";
+      await landlordSms(`${prefix}: ${v.title}${where ? ` — ${where}` : ""} — ${v.tenantName || "Tenant"}. View: ${APP_URL}/landlord/maintenance`, env);
+    }
   }
 
   // Emergency SMS: at most one attempt per ticket. The "sending" note is written BEFORE Twilio is called;
@@ -179,8 +202,15 @@ export async function tenantComment({ db, send, env, caller, body, retryDelayMs 
   const label = "tenant reply";
   const to = await toManagement({ db, env, ticketId: t.id, label });
   if (!to.ok) return { status: "failed", error: to.code };
-  return deliver({ db, send, ticketId: t.id, to: to.recipients, key: `tenant-comment:${c.id}`, label, retryDelayMs,
+  const result = await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `tenant-comment:${c.id}`, label, retryDelayMs,
     email: T.tenantReplyEmail({ ticket: ticketView(t), tenantName: t.tenants?.name, commentBody: c.body }) });
+  // SMS only for urgent/emergency tickets — routine back-and-forth is email only.
+  const pr = String(t.priority || "").toLowerCase();
+  if (result.status !== "duplicate" && (t.is_emergency || pr === "urgent" || pr === "emergency")) {
+    const v = ticketView(t);
+    await landlordSms(`[Modus] Reply on ${pr === "urgent" || pr === "emergency" ? "urgent" : "emergency"} ticket: ${v.title} — ${v.tenantName || "Tenant"}. View: ${APP_URL}/landlord/maintenance`, env);
+  }
+  return result;
 }
 
 // A tenant completed their move-in walkthrough.
@@ -213,24 +243,35 @@ async function loadComment(db, commentId, ticketId) {
 
 function requireLandlord(caller) { if (!isLandlord(caller)) throw new NotifyError(403, "Landlord access required"); }
 
-export async function ticketStatus({ db, send, caller, body, retryDelayMs }) {
+export async function ticketStatus({ db, send, env, caller, body, retryDelayMs }) {
   requireLandlord(caller);
   const t = await loadTicket(db, body?.ticket_id);
   const email = t.tenants?.email;
   if (!isValidEmail(email)) return { status: "skipped", reason: "tenant has no valid email" };
-  return deliver({ db, send, ticketId: t.id, to: [email], key: `ticket-status:${t.id}:${t.status}:${t.updated_at || ""}`, label: "status update to tenant", retryDelayMs,
+  const result = await deliver({ db, send, ticketId: t.id, to: [email], key: `ticket-status:${t.id}:${t.status}:${t.updated_at || ""}`, label: "status update to tenant", retryDelayMs,
     email: T.ticketStatusEmail({ tenantName: t.tenants?.name, ticketTitle: t.title, status: t.status, ticketId: t.id }) });
+  // SMS tenant only for meaningful status changes they should act on.
+  const s = String(t.status || "").toLowerCase();
+  if (result.status !== "duplicate" && (s === "in_progress" || s === "resolved")) {
+    const label = s === "in_progress" ? "In Progress" : "Resolved";
+    await tenantSms(t.tenants?.phone, `[Modus] Your ticket "${t.title}" is now ${label}. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
+  }
+  return result;
 }
 
-export async function landlordComment({ db, send, caller, body, retryDelayMs }) {
+export async function landlordComment({ db, send, env, caller, body, retryDelayMs }) {
   requireLandlord(caller);
   const t = await loadTicket(db, body?.ticket_id);
   const c = await loadComment(db, body?.comment_id, t.id);
   if (c.visible_to_tenant !== true) throw new NotifyError(409, "Comment is not visible to the tenant");
   const email = t.tenants?.email;
   if (!isValidEmail(email)) return { status: "skipped", reason: "tenant has no valid email" };
-  return deliver({ db, send, ticketId: t.id, to: [email], key: `landlord-comment:${c.id}`, label: "message to tenant", retryDelayMs,
+  const result = await deliver({ db, send, ticketId: t.id, to: [email], key: `landlord-comment:${c.id}`, label: "message to tenant", retryDelayMs,
     email: T.landlordCommentEmail({ tenantName: t.tenants?.name, ticketTitle: t.title, commentBody: c.body, ticketId: t.id }) });
+  if (result.status !== "duplicate") {
+    await tenantSms(t.tenants?.phone, `[Modus] New message on your ticket "${t.title}". View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
+  }
+  return result;
 }
 
 export async function vendorEmailFor(db, t) {

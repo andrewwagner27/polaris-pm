@@ -27,6 +27,7 @@ import { notifyStatusLabel as sharedNotifyStatusLabel, isEscalationRow } from ".
 import { managementRecipients as sharedRecipients } from "./recipients.js";
 import { sendEmailReliably } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
+import { sendSms } from "./sms.js";
 import { noticeTag } from "./ownerRouting.js";
 
 export const APP_URL = SHARED_APP_URL;
@@ -255,13 +256,18 @@ export async function notifyEscalation({ db, send, sms = sendEmergencySms, log, 
     }
 
     if (previous?.sms) notify.sms = previous.sms;   // keep the earlier SMS record on a replay
+    const where = [tenant?.units?.properties?.name, tenant?.units?.unit_number && `Unit ${tenant.units.unit_number}`].filter(Boolean).join(" ");
     if (emergency) {
-      const where = [tenant?.units?.properties?.name, tenant?.units?.unit_number && `Unit ${tenant.units.unit_number}`].filter(Boolean).join(" ");
       const body = smsBody(["[Modus] EMERGENCY", classification?.emergency_kind ? String(classification.emergency_kind).replace(/_/g, " ") : null, where, tenant?.name, classification?.intent_summary, `${APP_URL}/landlord/agent`]);
       // Record the email outcome first so the SMS claim merges onto it.
       await recordOutcome(db, log, notify);
       const smsResult = await claimAndSendSms({ db, log, messageId, sms, body, env, now });
       if (smsResult.status !== "duplicate") notify.sms = smsResult;
+    } else if (!previous?.sms) {
+      // Non-emergency escalation: landlord SMS, fire once (idempotency via previous?.sms replay guard).
+      const body = smsBody(["[Modus] Tenant escalation", where, tenant?.name, `Needs your attention: ${APP_URL}/landlord/agent`]);
+      const r = await sendSms({ body, env });
+      notify.sms = { ...r, at: now() };
     }
 
     await recordOutcome(db, log, notify);

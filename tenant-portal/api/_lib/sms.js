@@ -1,6 +1,7 @@
 // api/_lib/sms.js
-// General-purpose Twilio SMS helper for landlord notifications.
-// Sends to LANDLORD_PHONE only — the destination is never caller-supplied.
+// General-purpose Twilio SMS helper.
+// sendSms() — landlord-only (LANDLORD_PHONE); destination never caller-supplied.
+// sendTenantSms() — sends to a specific tenant phone (from their own tenants.phone record).
 //
 // ENV (all required):
 //   TWILIO_ACCOUNT_SID
@@ -62,39 +63,60 @@ export function smsBody(parts, max = 480) {
   return s.length > max ? s.slice(0, max - 1) + "…" : s;
 }
 
-// Send one SMS to LANDLORD_PHONE. Never throws.
-export async function sendSms({ body, env = process?.env ?? {}, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  const cfg = smsConfig(env);
-  if (!cfg.enabled) return { ok: false, reason: cfg.reason, ...(cfg.missing ? { missing: cfg.missing } : {}) };
-
+// Low-level: send one SMS to `to` (E.164). Requires creds already validated. Never throws.
+async function twilioSend({ sid, auth, from, to, body, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const text = String(body || "").slice(0, MAX_BODY_CHARS);
   if (!text) return { ok: false, reason: "empty_body" };
-
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetchImpl(
-      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(cfg.sid)}/Messages.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          "Authorization": "Basic " + Buffer.from(`${cfg.sid}:${cfg.auth}`).toString("base64"),
+          "Authorization": "Basic " + Buffer.from(`${sid}:${auth}`).toString("base64"),
         },
-        body: new URLSearchParams({ To: cfg.to, From: cfg.from, Body: text }),
+        body: new URLSearchParams({ To: to, From: from, Body: text }),
         signal: controller.signal,
       },
     );
     let data = null;
     try { data = await res.json(); } catch { data = null; }
-    if (!res.ok) {
-      return { ok: false, reason: "twilio_error", http_status: res.status, error: String(data?.message || `HTTP ${res.status}`).slice(0, 200) };
-    }
+    if (!res.ok) return { ok: false, reason: "twilio_error", http_status: res.status, error: String(data?.message || `HTTP ${res.status}`).slice(0, 200) };
     return { ok: true, sid: data?.sid ?? null, status: data?.status ?? null };
   } catch (err) {
-    const error = err?.name === "AbortError" ? `timed out after ${timeoutMs} ms` : String(err?.message || err).slice(0, 200);
-    return { ok: false, reason: "network_error", error };
+    return { ok: false, reason: "network_error", error: err?.name === "AbortError" ? `timed out after ${timeoutMs} ms` : String(err?.message || err).slice(0, 200) };
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Send one SMS to LANDLORD_PHONE. Never throws.
+export async function sendSms({ body, env = process?.env ?? {}, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const cfg = smsConfig(env);
+  if (!cfg.enabled) return { ok: false, reason: cfg.reason, ...(cfg.missing ? { missing: cfg.missing } : {}) };
+  return twilioSend({ ...cfg, body, fetchImpl, timeoutMs });
+}
+
+// Send one SMS to a specific tenant phone number (from tenants.phone).
+// `to` must be E.164; if it isn't this returns { ok: false, reason: "invalid_phone" } immediately.
+// SMS_ENABLED must still be "true" — same kill-switch as sendSms.
+export async function sendTenantSms({ to, body, env = process?.env ?? {}, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+  const cfg = smsConfig(env);
+  if (!cfg.enabled) return { ok: false, reason: cfg.reason, ...(cfg.missing ? { missing: cfg.missing } : {}) };
+  const phone = String(to || "").trim();
+  if (!E164.test(phone)) return { ok: false, reason: "invalid_phone" };
+  return twilioSend({ sid: cfg.sid, auth: cfg.auth, from: cfg.from, to: phone, body, fetchImpl, timeoutMs });
+}
+
+// Normalise a user-entered phone (strip spaces/dashes/parens) to E.164 US if possible.
+// Returns null when the number can't be normalised.
+export function normalizePhone(raw) {
+  if (!raw) return null;
+  const digits = String(raw).replace(/\D/g, "");
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits[0] === "1") return `+${digits}`;
+  return null;
 }
