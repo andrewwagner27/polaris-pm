@@ -3,8 +3,8 @@ import { useNavigate } from "react-router-dom";
 import aboutRowhouses from "./assets/about-rowhouses.webp";
 import residentScreenshot from "./assets/demo-resident-home.webp";
 
-// Marketing page. Product visuals are CSS mockups of the real Modus screens with illustrative sample data (no
-// screenshots of real tenants, no invented customers or metrics). About and FAQ describe online payments only
+// Marketing page. The owner preview uses sample data and the resident visual uses the approved demo asset.
+// About and FAQ describe online payments only
 // where enabled. The homepage makes no availability claim (tests/landing-claims.test.mjs).
 const INK = "#0E1116", INK2 = "#161A21", INK3 = "#1E232C", LINE = "#262B33";
 const IVORY = "#F5F3EE", WHITE = "#FFFFFF", PAPER_LINE = "#E7E2D8";
@@ -41,132 +41,6 @@ const ICONS = {
 };
 
 // ── Product mockups (decorative; the real screens are behind sign-in) ─────────────────────────────────────
-function Tag({ kind }) {
-  const s = kind === "Urgent" ? { c: "#F2A3A3", b: "rgba(240,112,112,0.14)" }
-    : kind === "Decision" ? { c: GOLD, b: "rgba(199,168,108,0.14)" } : { c: "#9DC6F2", b: "rgba(106,174,240,0.14)" };
-  return <span className="lp-tag" style={{ color: s.c, background: s.b }}>{kind}</span>;
-}
-
-function DashboardPreview({ status }) {
-  return (
-    <div className="mx-dashboard">
-      <div className="mx-dashboard-head"><Wordmark/><span>Owner dashboard</span></div>
-      <div className="mx-dashboard-body">
-        <span className="mx-kicker">Portfolio overview</span>
-        <div className="mx-glance">
-          <div><strong>11 / 12</strong><span>Units occupied</span></div>
-          <div><strong>{status === "Resolved" ? "4" : "5"}</strong><span>Open repairs</span></div>
-        </div>
-        <PortalFeed status={status} title="Kitchen sink leak"/>
-      </div>
-    </div>
-  );
-}
-
-function DecisionMock() {
-  return (
-    <div className="lp-window lp-window-tight" aria-hidden="true">
-      <div className="lp-window-bar"><i/><i/><i/><span>Maintenance</span><span className="lp-scope">Clifton Manor ▾</span></div>
-      <div className="lp-main" style={{ padding: 22 }}>
-        <div className="lp-chips"><span className="on">Needs you · 3</span><span>In progress · 1</span><span>Resolved</span></div>
-        <div className="lp-ticket">
-          <div className="lp-ticket-head"><Tag kind="Decision"/><span className="lp-muted">Unit 2 · Plumbing</span></div>
-          <div className="lp-ticket-title">Kitchen faucet drips constantly</div>
-          <div className="lp-quote">
-            <div><span className="lp-muted">Quote from</span><b>Handyman Contractor Services</b></div>
-            <div className="lp-amount">$185</div>
-          </div>
-          <div className="lp-steps">
-            {["Reported", "Contractor assigned", "Quote received", "Approved", "Completed"].map((s, i) => (
-              <span key={s} className={i < 3 ? "done" : i === 3 ? "next" : ""}>{s}</span>
-            ))}
-          </div>
-          <div className="lp-ticket-actions"><span className="lp-act primary">Approve quote</span><span className="lp-act">Ask a question</span></div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function PhoneMock() {
-  return (
-    <div className="lp-phone" aria-hidden="true">
-      <div className="lp-phone-notch"/>
-      <div className="lp-phone-screen">
-        <div className="lp-home-card">
-          <span className="lp-home-badge">Your home</span>
-          <Icon d={ICONS.building} size={30} color={GOLD_DEEP}/>
-          <div className="lp-home-unit">Unit 2</div>
-          <div className="lp-home-prop">Clifton Manor</div>
-        </div>
-        <div className="lp-p-card">
-          <div className="lp-p-label">Maintenance</div>
-          <div className="lp-p-title">Kitchen faucet</div>
-          <div className="lp-p-status"><i/>Contractor scheduled for Thursday</div>
-        </div>
-        <div className="lp-p-card">
-          <div className="lp-p-label">Messages</div>
-          <div className="lp-bubble">Guest parking is in the visitor spaces near the north entrance.</div>
-        </div>
-        <div className="lp-p-card lp-p-row">
-          <div><div className="lp-p-label">Lease</div><div className="lp-p-title">Through Aug 2027</div></div>
-          <span className="lp-p-link">Documents</span>
-        </div>
-        <div className="lp-p-nav">{["Home", "Maint.", "Messages", "Account"].map((n, i) => <span key={n} className={i === 0 ? "on" : ""}>{n}</span>)}</div>
-      </div>
-    </div>
-  );
-}
-
-const TOUR_STEPS = [
-  { role: "Resident portal", title: "Report a dripping faucet", status: "Draft", detail: "Unit 2 · Kitchen · Photo attached", action: "Submit sample request" },
-  { role: "Manager dashboard", title: "Review the contractor quote", status: "Quote ready", detail: "Faucet repair · Contractor quote $185", action: "Approve sample quote" },
-  { role: "Resident portal", title: "See when the repair is scheduled", status: "Scheduled", detail: "Kitchen faucet · Thursday, 10 am–12 pm", action: "Restart walkthrough" },
-];
-
-function MaintenanceTour() {
-  const [step, setStep] = useState(0);
-  const current = TOUR_STEPS[step];
-
-  return (
-    <section id="maintenance-tour" tabIndex={-1} aria-labelledby="maintenance-tour-title" className="lp-light lp-white lp-tour">
-      <div className="lp-wrap">
-        <div className="lp-tour-heading">
-          <h2 id="maintenance-tour-title">Try the maintenance walkthrough</h2>
-          <p>Follow one repair through the resident and manager views. This demo uses sample data.</p>
-        </div>
-        <div className="lp-tour-shell">
-          <ol className="lp-tour-steps" aria-label="Walkthrough steps">
-            {["Report an issue", "Approve a quote", "See the schedule"].map((label, index) => (
-              <li key={label}>
-                <button type="button" aria-current={step === index ? "step" : undefined} onClick={() => setStep(index)}>
-                  <span>{index + 1}</span>{label}
-                </button>
-              </li>
-            ))}
-          </ol>
-          <div className="lp-tour-panel">
-            <div className="lp-tour-context" aria-live="polite" aria-atomic="true">
-              <div className="lp-tour-meta"><span>{current.role}</span><span>{current.status}</span></div>
-              <h3>{current.title}</h3>
-              <p>{current.detail}</p>
-              {step === 0 && <blockquote>“The kitchen faucet keeps dripping even when it’s fully closed.”</blockquote>}
-              {step === 1 && <blockquote>Replace the worn faucet cartridge and test for leaks.</blockquote>}
-              {step === 2 && <blockquote>Management added a repair window to the request.</blockquote>}
-            </div>
-            <button type="button" className="lp-btn lp-btn-gold" onClick={() => setStep((step + 1) % TOUR_STEPS.length)}>{current.action}</button>
-            {step > 0 && (
-              <div className="lp-tour-preview">
-                {step === 1 ? <DecisionMock/> : <PhoneMock/>}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
 const PUBLIC_PAGES = [
   { key: "about", label: "About Us" },
   { key: "faq", label: "FAQ" },
@@ -277,123 +151,98 @@ function ModusFaq() {
   );
 }
 
-const VIEWS = ["Owner Command Center", "Resident Home Portal", "Side-by-Side Sync"];
-const STATUSES = {
-  New: "Your kitchen sink leak was reported. Management is reviewing the request.",
-  Scheduled: "Your repair is scheduled. Check the request for appointment details.",
-  Resolved: "Your repair is marked resolved. Let management know if the leak returns.",
-};
-const SAMPLE_FINANCIALS = {
-  "All Properties": [28400, 10360],
-  "12-Unit Multifamily": [14800, 5260],
-};
-const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+const WALKTHROUGH = [
+  { label: "Spot what needs action", title: "Start with what needs you.", body: "A repair needs a reply. A rent payment is still processing. See which item calls for action before opening the details.", visual: "overview" },
+  { label: "Open the details", title: "See the request and its history.", body: "Open the kitchen sink request to see what the resident reported and what management shared next.", visual: "request" },
+  { label: "See the resident view", title: "Give residents a place to follow up.", body: "The resident sees the scheduled repair window. They can return to the portal to check progress or message management.", visual: "resident" },
+];
+const REPAIR_UPDATE = "A plumber is scheduled for Thursday, 10 am–noon.";
 
-function ChoiceBar({ label, options, value, onChange }) {
+function OwnerOverview() {
   return (
-    <div className="mx-choices" role="group" aria-label={label}>
-      {options.map(option => (
-        <button type="button" key={option} aria-pressed={value === option} onClick={() => onChange(option)}>
-          {option}
-        </button>
-      ))}
+    <div className="mx-dashboard">
+      <div className="mx-dashboard-head"><Wordmark/><span>Sample portfolio</span></div>
+      <div className="mx-dashboard-body">
+        <p className="mx-kicker">Owner overview</p>
+        <h3>Needs your attention</h3>
+        <div className="mx-preview-row"><div><strong>Kitchen sink leak</strong><small>Unit 04 · Owner reply needed</small></div><span>Repair</span></div>
+        <div className="mx-preview-row"><div><strong>Rent payment processing</strong><small>Unit 07 · Check payment status</small></div><span>Pending</span></div>
+        <div className="mx-glance"><div><strong>11 / 12</strong><span>Units occupied</span></div><div><strong>5</strong><span>Open repairs</span></div></div>
+      </div>
     </div>
   );
 }
 
-function PortalFeed({ resident = false, status, title }) {
+function PortfolioWalkthrough() {
+  const [step, setStep] = useState(0);
   return (
-    <div className={resident ? "mx-panel mx-resident" : "mx-panel mx-owner"}>
-      <span className="mx-label">{resident ? "Resident portal" : "Owner dashboard"}</span>
-      <strong>{title}</strong>
-      {resident ? <div className="mx-notice">{Object.entries(STATUSES).map(([key, message]) => <p key={key} className={key === status ? undefined : "mx-notice-measure"} aria-hidden={key === status ? undefined : true}>{message}</p>)}</div> : <p>Unit 04 · Maintenance queue</p>}
-      <span className="mx-status">{status}</span>
-    </div>
+    <section className="mx-platform" id="maintenance-tour" tabIndex={-1} aria-labelledby="maintenance-tour-title">
+      <div className="lp-wrap">
+        <h2 id="maintenance-tour-title">From the alert to the details.</h2>
+        <p className="mx-section-intro">Three steps from a sample portfolio.</p>
+        <div className="mx-walkthrough">
+          <div className="mx-walkthrough-stage" aria-live="polite">
+            {WALKTHROUGH.map((item, index) => (
+              <article className="mx-walkthrough-slide" key={item.visual} data-active={index === step} aria-hidden={index !== step}>
+                <div><span className="mx-kicker">{item.label}</span><h3>{item.title}</h3><p>{item.body}</p></div>
+                {item.visual === "overview" && <OwnerOverview/>}
+                {item.visual === "request" && <div className="mx-dashboard mx-request"><h3>Unit 04 · Kitchen sink leak</h3><p><strong>Resident report</strong><br/>Water pools under the sink whenever we run the tap.</p><p><strong>Management update</strong><br/>{REPAIR_UPDATE}</p></div>}
+                {item.visual === "resident" && <div className="mx-resident-step"><img className="mx-walkthrough-image" src={residentScreenshot} width="600" height="346" alt="Modus Resident Home with repair and messaging shortcuts"/><p><strong>Sample repair update</strong><br/>{REPAIR_UPDATE}</p></div>}
+              </article>
+            ))}
+          </div>
+          <div className="mx-walkthrough-controls">
+            <button type="button" aria-disabled={step === 0} onClick={() => setStep(Math.max(0, step - 1))}>Back</button>
+            <span role="status">Step {step + 1} of {WALKTHROUGH.length}</span>
+            <button type="button" aria-disabled={step === WALKTHROUGH.length - 1} onClick={() => setStep(Math.min(WALKTHROUGH.length - 1, step + 1))}>Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
 function FlagshipHome() {
-  const [view, setView] = useState(VIEWS[0]);
-  const [status, setStatus] = useState("New");
-  const [property, setProperty] = useState("All Properties");
-  const [income, expenses] = SAMPLE_FINANCIALS[property];
-  function startDemo(event) {
-    event.preventDefault();
-    setView(VIEWS[2]);
-    document.getElementById("product-preview")?.focus({ preventScroll: true });
-  }
-
   return (
     <>
       <section className="mx-hero">
         <div className="lp-wrap mx-hero-inner">
           <div>
-            <h1>Run your rentals with a clear view of what’s happening.</h1>
-            <p>See what needs attention across your rentals. Give residents one place to report repairs and follow updates.</p>
+            <h1>See what needs your attention across your rentals.</h1>
+            <p>Open any item for the details, or step back to see how your portfolio is doing. Keep payments, repairs, and resident communication in one place.</p>
             <div className="lp-cta">
               <a className="lp-btn lp-btn-gold" href="#request-access">Request Access</a>
-              <a className="lp-btn lp-btn-quiet" href="#product-preview" onClick={startDemo}>Try Interactive Demo <span aria-hidden="true">↗</span></a>
+              <a className="lp-btn lp-btn-quiet" href="#maintenance-tour">See how it works <span aria-hidden="true">↓</span></a>
             </div>
           </div>
-          <div className="mx-showcase" id="product-preview" tabIndex={-1}>
-            <ChoiceBar label="Product preview" options={VIEWS} value={view} onChange={setView}/>
-            <div className={"mx-stage" + (view === VIEWS[2] ? " mx-sync" : "")}>
-              {view !== VIEWS[1] && <DashboardPreview status={status}/>}
-              {view !== VIEWS[0] && <div className="mx-phone">
-                <img src={residentScreenshot} alt="Modus resident home with repair and messaging shortcuts and rent details"/>
-                <PortalFeed resident status={status} title="Kitchen sink leak"/>
-              </div>}
-            </div>
-            <ChoiceBar label="Update the sample repair" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
-            <p className="mx-caption">Interactive demo · Sample data</p>
-          </div>
+          <figure className="mx-static-preview">
+            <OwnerOverview/>
+            <img src={residentScreenshot} width="600" height="346" alt="Modus Resident Home with repair and messaging shortcuts"/>
+            <figcaption>Illustrative owner overview · Modus resident screen</figcaption>
+          </figure>
         </div>
       </section>
-      <section className="mx-platform" id="platform" aria-labelledby="mx-platform-title">
+      <PortfolioWalkthrough/>
+      <section className="mx-platform mx-platform-summary" id="platform" aria-labelledby="mx-platform-title">
         <div className="lp-wrap">
-          <h2 id="mx-platform-title">From the property to the portfolio.</h2>
-          <p className="mx-section-intro">Explore three workflows with a sample portfolio.</p>
+          <h2 id="mx-platform-title">The rest of your portfolio is right there.</h2>
           <div className="mx-bento">
-            <article className="mx-tile mx-wide">
-              <div><h3>Connected Owner &amp; Resident Experience</h3><p>Update a repair and see what each side sees.</p></div>
-              <div className="mx-feed-pair">
-                <PortalFeed resident status={status} title="Kitchen sink leak"/>
-                <PortalFeed status={status} title="Kitchen sink leak"/>
-              </div>
-              <ChoiceBar label="Preview connected updates" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
-            </article>
-            <article className="mx-tile">
-              <h3>Portfolio Performance &amp; NOI</h3>
-              <ChoiceBar label="Filter sample financials by property" options={Object.keys(SAMPLE_FINANCIALS)} value={property} onChange={setProperty}/>
-              <dl className="mx-financials" aria-live="polite">
-                <div><dt>Rental Income</dt><dd>{money.format(income)}</dd></div>
-                <div><dt>Operating Expenses</dt><dd>{money.format(expenses)}</dd></div>
-                <div><dt>Net Operating Income</dt><dd>{money.format(income - expenses)}</dd></div>
-              </dl>
-            </article>
-            <article className="mx-tile">
-              <h3>Maintenance Triage &amp; Follow-Through</h3>
-              <p><strong>Unit 04 · Kitchen Sink Leak</strong></p>
-              <ChoiceBar label="Set sample maintenance status" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
-              <PortalFeed resident status={status} title="Resident notification preview"/>
-            </article>
+            <article className="mx-tile"><h3>Rent and balances</h3><p>See what’s paid, pending, or still due. Open a lease ledger when you need the payment history.</p></article>
+            <article className="mx-tile"><h3>Property overview</h3><p>Review occupancy, open repairs, and upcoming lease expirations across your rentals.</p></article>
+            <article className="mx-tile"><h3>Resident operations</h3><p>Keep maintenance requests, resident messages, and lease documents together.</p></article>
           </div>
-          <p className="mx-announcement" role="status">{status}: {STATUSES[status]}</p>
         </div>
       </section>
-      <MaintenanceTour/>
       <section className="mx-pilot" id="request-access" aria-labelledby="mx-pilot-title">
         <div className="lp-wrap mx-pilot-grid">
-          <div>
-            <h2 id="mx-pilot-title">Early Access &amp; Founding Operator Pilot</h2>
-            <p>Start with one property and work directly with Modus on setup. We’ll walk through per-unit pricing and any applicable fees before you decide.</p>
-          </div>
+          <div><h2 id="mx-pilot-title">Early Access &amp; Founding Operator Pilot</h2><p>Start with one property and work directly with Modus on setup. We’ll walk through per-unit pricing and any applicable fees before you decide.</p></div>
           <ContactModus pilot/>
         </div>
       </section>
     </>
   );
 }
+
 
 function ContactModus({ pilot = false }) {
   const [sending, setSending] = useState(false);
@@ -856,4 +705,36 @@ const CSS = `
 .mx-showcase>.mx-choices:first-child button{font-size:11px}
 @media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:44px;gap:30px}.mx-hero h1{max-width:18ch}.mx-showcase{width:min(100%,580px)}}
 @media(max-width:470px){.mx-hero h1{font-size:clamp(32px,9vw,43px)}.mx-stage,.mx-stage.mx-sync{block-size:440px}.mx-stage.mx-sync{grid-template-columns:1fr;gap:8px;align-content:center}.mx-sync .mx-dashboard{max-width:280px}.mx-sync .mx-phone{max-width:225px}.mx-sync .mx-dashboard-head{display:none}.mx-sync .mx-dashboard-body{padding:7px}.mx-sync .mx-glance{margin:4px 0 6px}.mx-sync .mx-glance>div{padding:5px}.mx-sync .mx-phone img{max-height:105px}.mx-showcase>.mx-choices:first-child button{padding-inline:7px}}
+
+.mx-static-preview{margin:0;display:grid;grid-template-columns:1fr;justify-items:end;padding-bottom:4px}
+.mx-static-preview .mx-dashboard{width:100%}
+.mx-static-preview>img{width:min(54%,265px);height:auto;margin:-12px 12px 0 0;z-index:1;border:4px solid #1C2129;border-radius:10px;box-shadow:0 8px 20px #0005}
+.mx-static-preview figcaption{font-size:11px;color:#B7BBC4;margin-top:8px}
+.mx-hero-inner{padding-block:clamp(44px,6vw,82px)}
+.mx-dashboard h3{font-size:19px;letter-spacing:-.025em;margin:2px 0 10px}
+.mx-dashboard .mx-kicker{color:#C9A968;margin:0;font-weight:650}
+.mx-preview-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px;border-top:1px solid #ffffff18;font-size:13px}
+.mx-preview-row strong,.mx-preview-row small{display:block}
+.mx-preview-row small{margin-top:3px;color:#B7BBC4}
+.mx-preview-row>span{font-size:11px;color:#C9A968;white-space:nowrap}
+.mx-walkthrough{border:1px solid #E7E2D8;border-radius:14px;background:white;overflow:hidden;margin-top:24px}
+.mx-walkthrough-stage{display:grid}
+.mx-walkthrough-slide{grid-area:1/1;min-width:0;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:24px;padding:clamp(18px,3vw,36px)}
+.mx-walkthrough-slide[data-active=false]{visibility:hidden}
+.mx-walkthrough-slide>.mx-dashboard{color:#F5F2EB;justify-self:center}
+.mx-walkthrough-slide>div:first-child>p{line-height:1.55;color:#52525B}
+.mx-walkthrough-slide>div:first-child>.mx-kicker{color:#7A5C12}
+.mx-walkthrough-slide h3{font-size:clamp(21px,3vw,30px);line-height:1.12;margin-top:8px}
+.mx-walkthrough-image{display:block;width:min(100%,440px);height:auto;justify-self:center;border:1px solid #E7E2D8;border-radius:8px}
+.mx-resident-step{width:min(100%,440px);justify-self:center}
+.mx-resident-step p{margin:8px 0 0;padding:10px 12px;background:#F5F3EE;border:1px solid #E7E2D8;border-radius:8px;font-size:14px;line-height:1.45}
+.mx-request{padding:16px}
+.mx-request p{font-size:14px;line-height:1.5;color:#B7BBC4}
+.mx-walkthrough-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid #E7E2D8}
+.mx-walkthrough-controls button{min-height:44px;min-width:80px;font:inherit;background:#1E352B;color:white;border:1px solid #1E352B;border-radius:7px;cursor:pointer}
+.mx-walkthrough-controls button[aria-disabled=true]{background:#F5F3EE;color:#52525B;border-color:#E7E2D8;cursor:default}
+.mx-platform-summary .mx-bento{grid-template-columns:repeat(3,minmax(0,1fr))}
+#maintenance-tour:focus:not(:focus-visible){outline:none}
+@media(max-width:640px){.mx-walkthrough-slide,.mx-platform-summary .mx-bento{grid-template-columns:1fr}.mx-walkthrough-slide{gap:12px}.mx-static-preview>img{width:min(62%,230px)}}
+
 `;

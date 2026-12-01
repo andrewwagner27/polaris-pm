@@ -26,20 +26,20 @@ test("no invented metrics, customer claims or testimonials", () => {
 });
 
 test("homepage identifies its sample data and uses the resident screenshot", () => {
-  assert.match(src, /Interactive demo · Sample data/);
+  assert.match(src, /Three steps from a sample portfolio/);
   assert.match(src, /import residentScreenshot from "\.\/assets\/demo-resident-home\.webp"/);
   assert.match(src, /<img src=\{residentScreenshot\}[^>]+alt=/);
   assert.match(src, /<img src=\{aboutRowhouses\}[^>]+alt=/);
 });
 
 test("interactive homepage and access form are connected through the existing routes", () => {
-  assert.match(src, /Run your rentals with a clear view of what’s happening\./);
-  assert.match(src, /<MaintenanceTour\/>/);
+  assert.match(src, /See what needs your attention across your rentals\./);
+  assert.match(src, /<PortfolioWalkthrough\/>/);
   assert.match(src, /id="maintenance-tour"[^>]+aria-labelledby="maintenance-tour-title"/);
   assert.match(src, /id="request-access"[^>]+aria-labelledby="mx-pilot-title"/);
   assert.match(src, /<ContactModus pilot\/>/);
   assert.match(src, /fetch\("\/api\/contact"/);
-  assert.match(src, /money\.format\(income - expenses\)/);
+  assert.match(src, /mx-walkthrough-slide\[data-active=false\]\{visibility:hidden\}/);
   assert.match(src, /href="\/login" onClick=\{go\("\/login"\)\}>Resident login/);
 });
 
@@ -57,3 +57,4 @@ test("layout collapses on phones and respects reduced motion", () => {
   assert.match(src, /\.lp-split, \.lp-split-rev \{ grid-template-columns: minmax\(0, 1fr\);/);
   assert.match(src, /@media \(prefers-reduced-motion: reduce\)/);
 });
+
