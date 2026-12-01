@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -12,7 +12,7 @@ import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
-import { fetchLandlordBalances, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, fetchLeaseMembers, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
 
 const C = {
   bg:       "#0B0D10",
@@ -750,8 +750,15 @@ export default function LandlordFinancials() {
 
   // Derive the lease context for the selected tenant so payment history is scoped correctly.
   const selectedLeaseId = tenantFilter !== "all" ? (balances.leaseByTenant?.get(tenantFilter) ?? null) : null;
-  const leaseCoTenants  = selectedLeaseId
-    ? tenants.filter(t => balances.leaseByTenant?.get(t.id) === selectedLeaseId)
+  // leaseCoTenants: authoritative membership from lease_tenants (not inferred from a2_tenant_balances).
+  // A lease with zero balance, no posted charges, or a fully paid history still has members.
+  const [leaseMembers, setLeaseMembers] = useState([]);
+  useEffect(() => {
+    if (!selectedLeaseId) { setLeaseMembers([]); return; }
+    fetchLeaseMembers(supabase, selectedLeaseId).then(setLeaseMembers);
+  }, [selectedLeaseId]);
+  const leaseCoTenants = leaseMembers.length > 0
+    ? leaseMembers
     : (tenantFilter !== "all" ? [tenantMap[tenantFilter]].filter(Boolean) : []);
 
   const filteredPayments  = tenantFilter==="all" ? payments : (() => {

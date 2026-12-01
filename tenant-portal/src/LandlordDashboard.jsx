@@ -137,8 +137,12 @@ export default function LandlordDashboard() {
   const rentRoll = d.units.map((u) => {
     const tenant = d.tenants.find((t) => t.unit_id === u.id);
     const property = d.properties.find((p) => p.id === u.property_id);
+    // rentStanding: authoritative ledger-based status for display (balance badge, status label).
+    // effectiveStanding: suppresses "owes" to "processing" when pending ACH covers the balance —
+    //   used for the rent roll cell so it doesn't alarm during normal processing.
+    const baseStanding = rentStanding(tenant, d.balances);
     const standing = effectiveStanding(tenant, d.balances, { pendingByLease, leaseByTenant: d.balances?.leaseByTenant });
-    return { id: u.id, unit: u.unit_number, property: property?.name || "", tenant, rent: Number(u.rent_amount) || 0, standing };
+    return { id: u.id, unit: u.unit_number, property: property?.name || "", tenant, rent: Number(u.rent_amount) || 0, standing, baseStanding };
   }).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
 
   const hour = now.getHours();

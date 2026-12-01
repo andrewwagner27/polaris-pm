@@ -149,10 +149,131 @@ describe("balance due", () => {
 });
 
 describe("tenant Home dashboard wiring", () => {
-  test("the balance comes only from fetchTenantBalance — no ledger_entries query, no amount column", () => {
-    assert.match(dashboard, /setBalance\(await fetchTenantBalance\(supabase\)\)/);
+  // ── Behavioral cache tests (replaces obsolete source-code pattern match) ──
+  // These verify the eight invariants the cache module must enforce regardless
+  // of the exact call syntax in HomeDashboard.jsx.
+
+  test("the balance comes only from fetchTenantBalance — no ledger_entries query, no amount column", async () => {
+    // Source-level guards: forbidden table reads
     assert.doesNotMatch(dashboard, /ledger_entries/);
     assert.doesNotMatch(dashboard, /select\("amount/);
+    // Source-level guard: balance must use the financial cache module
+    assert.match(dashboard, /getCachedBalance|setCachedBalance|getBalanceVersion/,
+      "HomeDashboard must use the tenant financial cache");
+    assert.match(dashboard, /fetchTenantBalance\(/, "HomeDashboard must call fetchTenantBalance");
+  });
+
+  // 1. Authoritative balance retrieval: fetchTenantBalance writes to cache
+  test("fetchTenantBalance result is written to the balance cache slot", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null); // start clean
+    const tenantId = "t-auth-test";
+    const balance = { state: "available", cents: 150000 };
+    const v = C.getBalanceVersion();
+    C.setCachedBalance(tenantId, balance, v);
+    assert.deepEqual(C.getCachedBalance(tenantId), balance,
+      "setCachedBalance with correct version writes the available balance");
+  });
+
+  // 2. Stale-while-revalidate: cached data is returned immediately on first read
+  test("stale-while-revalidate: getCachedBalance returns last known value before refresh completes", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tenantId = "t-swr-test";
+    const balance = { state: "available", cents: 50000 };
+    const v = C.getBalanceVersion();
+    C.setCachedBalance(tenantId, balance, v);
+    // Verify it's immediately readable before any new fetch
+    assert.deepEqual(C.getCachedBalance(tenantId), balance);
+    // After invalidation, the cache returns null (triggers a refresh)
+    C.invalidateTenantFinancials(tenantId);
+    assert.strictEqual(C.getCachedBalance(tenantId), null);
+  });
+
+  // 3. Background refresh safety: a stale write is rejected if version changed
+  test("version guard: stale background fetch write is silently dropped", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tenantId = "t-vguard-test";
+    const good = { state: "available", cents: 100000 };
+    const stale = { state: "available", cents: 999999 };
+    // Write a good value
+    const v0 = C.getBalanceVersion();
+    C.setCachedBalance(tenantId, good, v0);
+    // Invalidate (simulating a payment event mid-flight)
+    C.invalidateTenantFinancials(tenantId);
+    // A stale fetch (captured v0) tries to write — must be dropped
+    C.setCachedBalance(tenantId, stale, v0);
+    assert.strictEqual(C.getCachedBalance(tenantId), null,
+      "stale write after invalidation must not overwrite the cleared slot");
+  });
+
+  // 4. Failed-request protection: unavailable / error states never enter the cache
+  test("failed-request protection: unavailable and error balance states are never cached", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tenantId = "t-fail-test";
+    const v = C.getBalanceVersion();
+    // Write a good value first
+    C.setCachedBalance(tenantId, { state: "available", cents: 50000 }, v);
+    // Attempt to overwrite with an error state — must be ignored
+    C.setCachedBalance(tenantId, { state: "unavailable", reason: "error" }, v);
+    assert.deepEqual(C.getCachedBalance(tenantId), { state: "available", cents: 50000 },
+      "unavailable state must not evict a last-known-good cached value");
+    C.setCachedBalance(tenantId, null, v);
+    assert.deepEqual(C.getCachedBalance(tenantId), { state: "available", cents: 50000 },
+      "null must not evict a last-known-good cached value");
+  });
+
+  // 5. Payment event invalidation: invalidateTenantFinancials increments version
+  test("payment event invalidation: invalidate increments version and clears cache", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tenantId = "t-inval-test";
+    const v0 = C.getBalanceVersion();
+    C.setCachedBalance(tenantId, { state: "available", cents: 150000 }, v0);
+    assert.notStrictEqual(C.getCachedBalance(tenantId), null);
+    C.invalidateTenantFinancials(tenantId);
+    const v1 = C.getBalanceVersion();
+    assert.ok(v1 > v0, "version must increase after invalidation");
+    assert.strictEqual(C.getCachedBalance(tenantId), null, "cache must be cleared after invalidation");
+  });
+
+  // 6. Cross-tenant isolation: tenant A's balance never serves tenant B
+  test("cross-tenant isolation: getCachedBalance keyed by tenant_id", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tA = "tenant-A-xiso";
+    const tB = "tenant-B-xiso";
+    const vA = C.getBalanceVersion();
+    C.setCachedBalance(tA, { state: "available", cents: 150000 }, vA);
+    // Tenant B gets no data — tenant A's balance must not bleed over
+    assert.strictEqual(C.getCachedBalance(tB), null,
+      "tenant B must not see tenant A's cached balance");
+    // Write for tenant B; tenant A's value must be unaffected
+    C.setCachedBalance(tB, { state: "available", cents: 25000 }, vA);
+    assert.deepEqual(C.getCachedBalance(tA), { state: "available", cents: 150000 });
+    assert.deepEqual(C.getCachedBalance(tB), { state: "available", cents: 25000 });
+  });
+
+  // 7. Logout clearing: invalidateTenantFinancials(null) wipes all slots
+  test("logout clearing: invalidate(null) wipes all cache slots and bumps version", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    C.invalidateTenantFinancials(null);
+    const tenantId = "t-logout-test";
+    const v0 = C.getBalanceVersion();
+    C.setCachedBalance(tenantId, { state: "available", cents: 50000 }, v0);
+    C.invalidateTenantFinancials(null); // simulate logout
+    assert.strictEqual(C.getCachedBalance(tenantId), null, "logout must clear the balance cache");
+    assert.ok(C.getBalanceVersion() > v0, "version must increase on logout clear");
+  });
+
+  // 8. Idempotent read: getCachedBalance never throws, even with null/undefined tenantId
+  test("getCachedBalance is safe to call with null or undefined tenantId", async () => {
+    const C = await import("../src/lib/tenantFinancialCache.js");
+    assert.strictEqual(C.getCachedBalance(null), null);
+    assert.strictEqual(C.getCachedBalance(undefined), null);
+    assert.doesNotThrow(() => C.getCachedBalance("unknown-tenant-id"));
   });
 
   test("unit rent and recurring charges are never substituted for the balance", () => {

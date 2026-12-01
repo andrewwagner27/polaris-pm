@@ -61,9 +61,11 @@ export function buildDailyRecap({ tickets, inspections, tenants, escalationRows,
   const failed = [];
   const ok = (name, v) => { if (!Array.isArray(v)) { failed.push(name); return []; } return v; };
   const tk = ok("maintenance tickets", tickets), ins = ok("inspections", inspections), tn = ok("leases", tenants);
-  const pmStuck    = ok("payments (pending)", paymentsPendingStuck);
-  const pmFailed   = ok("payments (failed)",  paymentsFailed);
-  const pmSettled  = ok("payments (settled)", paymentsSettled);
+  // These three params were added after the initial release; treat undefined (omitted) as [] so
+  // callers that don't pass them don't trigger an allClear:false for a "failed" section.
+  const pmStuck    = paymentsPendingStuck === undefined ? [] : ok("payments (pending)", paymentsPendingStuck);
+  const pmFailed   = paymentsFailed       === undefined ? [] : ok("payments (failed)",  paymentsFailed);
+  const pmSettled  = paymentsSettled      === undefined ? [] : ok("payments (settled)", paymentsSettled);
   const escalations = escalationRecapSection(Array.isArray(escalationRows) ? escalationRows : null, { events: escalationEvents });
   const older = olderEscalationRows === undefined ? { count: 0, html: "" } : olderUnresolvedSection(olderEscalationRows, escalationEvents, { since });
   const mailFailures = ticketNotes === undefined ? [] : failedTicketEmails(ticketNotes);

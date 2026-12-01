@@ -170,7 +170,7 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     for (const row of r.data) {
       const c = row?.balance_cents;
       if (!row?.tenant_id || c == null || c === "" || !Number.isFinite(Number(c))) continue;
-      byTenant.set(row.tenant_id, Math.round(Number(c)));
+      byTenant.set(row.tenant_id, (byTenant.get(row.tenant_id) || 0) + Math.round(Number(c)));
       if (row.lease_id) {
         leaseByTenant.set(row.tenant_id, row.lease_id);
         if (seenLeases.has(row.lease_id)) {
@@ -183,6 +183,24 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     return { mode: "ledger", byTenant, coTenantIds, leaseByTenant };
   } catch {
     return none("error");
+  }
+}
+
+// Fetches all tenants on a lease from lease_tenants — the contractual source of membership.
+// Use this instead of inferring membership from a2_tenant_balances: a lease with zero balance
+// or no posted charges still has members; a fully paid lease still has a history to show.
+// Returns array of { id, name } or empty array on error. Never throws.
+export async function fetchLeaseMembers(client, leaseId) {
+  if (!leaseId) return [];
+  try {
+    const r = await client
+      .from("lease_tenants")
+      .select("tenant_id, tenants(id, name)")
+      .eq("lease_id", leaseId);
+    if (r.error || !Array.isArray(r.data)) return [];
+    return r.data.map((row) => ({ id: row.tenant_id, name: row.tenants?.name || "" })).filter((m) => m.id);
+  } catch {
+    return [];
   }
 }
 

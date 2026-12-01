@@ -103,25 +103,28 @@ export default function App() {
 
         {/* Landlord */}
         <Route path="/landlord/login"           element={<LandlordLogin/>}/>
-        {/* One property scope for the whole management app (survives navigation between landlord pages). */}
-        <Route element={<ProtectedLandlordRoute><PropertyScopeProvider><Outlet/></PropertyScopeProvider></ProtectedLandlordRoute>}>
-          <Route path="/landlord"                 element={<LandlordDashboard/>}/>
-          <Route path="/landlord/properties"      element={<LandlordProperties/>}/>
-          <Route path="/landlord/tenants"         element={<LandlordTenants/>}/>
-          <Route path="/landlord/tenants/:id"     element={<LandlordTenantDetail/>}/>
-          <Route path="/landlord/applications"    element={<LandlordApplications/>}/>
-          <Route path="/landlord/maintenance"     element={<LandlordMaintenance/>}/>
-          <Route path="/landlord/maintenance/:id" element={<LandlordMaintenance/>}/>
-          <Route path="/landlord/financials"              element={<LandlordFinancials/>}/>
-          <Route path="/landlord/financials/:tenantId"   element={<LandlordFinancials/>}/>
-          <Route path="/landlord/messages"        element={<LandlordMessages/>}/>
-          <Route path="/landlord/reports"         element={<LandlordReports/>}/>
-          <Route path="/landlord/snapshot"        element={<FinancialSnapshot/>}/>
-          <Route path="/landlord/budgets"         element={<BudgetVsActual/>}/>
-          <Route path="/landlord/agent"           element={<LandlordAgentCenter/>}/>
-          <Route path="/landlord/settings"        element={<LandlordSettings/>}/>
-          <Route path="/landlord/evictions"       element={<EvictionWatch/>}/>
-          <Route path="/landlord/inspections"     element={<LandlordInspection/>}/>
+        {/* Auth guard wraps the scope provider so the scope never mounts unauthenticated. */}
+        <Route element={<ProtectedLandlordRoute/>}>
+          {/* One property scope for the whole management app (survives navigation between landlord pages). */}
+          <Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>
+            <Route path="/landlord"                 element={<LandlordDashboard/>}/>
+            <Route path="/landlord/properties"      element={<LandlordProperties/>}/>
+            <Route path="/landlord/tenants"         element={<LandlordTenants/>}/>
+            <Route path="/landlord/tenants/:id"     element={<LandlordTenantDetail/>}/>
+            <Route path="/landlord/applications"    element={<LandlordApplications/>}/>
+            <Route path="/landlord/maintenance"     element={<LandlordMaintenance/>}/>
+            <Route path="/landlord/maintenance/:id" element={<LandlordMaintenance/>}/>
+            <Route path="/landlord/financials"              element={<LandlordFinancials/>}/>
+            <Route path="/landlord/financials/:tenantId"   element={<LandlordFinancials/>}/>
+            <Route path="/landlord/messages"        element={<LandlordMessages/>}/>
+            <Route path="/landlord/reports"         element={<LandlordReports/>}/>
+            <Route path="/landlord/snapshot"        element={<FinancialSnapshot/>}/>
+            <Route path="/landlord/budgets"         element={<BudgetVsActual/>}/>
+            <Route path="/landlord/agent"           element={<LandlordAgentCenter/>}/>
+            <Route path="/landlord/settings"        element={<LandlordSettings/>}/>
+            <Route path="/landlord/evictions"       element={<EvictionWatch/>}/>
+            <Route path="/landlord/inspections"     element={<LandlordInspection/>}/>
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace/>}/>

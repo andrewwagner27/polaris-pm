@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate } from "react-router-dom";
+import { Navigate, Outlet } from "react-router-dom";
 import { supabase } from "./supabase";
 
 export default function ProtectedLandlordRoute({ children }) {
@@ -66,5 +66,5 @@ export default function ProtectedLandlordRoute({ children }) {
 
   if (access !== "allowed") return <Navigate to="/landlord/login" replace/>;
 
-  return children;
+  return children ?? <Outlet/>;
 }
