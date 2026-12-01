@@ -7,7 +7,7 @@ const DAY = 864e5;
 const INCIDENT_LABEL = { PARKING_DISPUTE: "Parking", TRASH: "Trash / dumpster", NOISE_COMPLAINT: "Noise", LEASE_VIOLATION: "Lease issue", TENANT_DAMAGE: "Damage", OTHER: "Owner action" };
 
 // severity: 0 = safety/urgent, 1 = needs a decision, 2 = time-sensitive follow-up
-export function buildAttention({ tickets = [], incidents = [], tenants = [], balances = null, pendingByUnit = null, now = new Date() } = {}) {
+export function buildAttention({ tickets = [], incidents = [], tenants = [], balances = null, pendingByLease = null, leaseByTenant = null, now = new Date() } = {}) {
   const items = [];
   const where = (t) => [t.units?.properties?.name, t.units?.unit_number && `Unit ${t.units.unit_number}`].filter(Boolean).join(" · ");
 
@@ -57,13 +57,13 @@ export function buildAttention({ tickets = [], incidents = [], tenants = [], bal
       if (balances.coTenantIds?.has(t.id)) continue; // skip secondary co-tenant — primary already covers this lease
       const s = rentStanding(t, balances, { today: now });
       if (s.status === "owes") {
-        const pendingCents = pendingByUnit?.get(t.unit_id) || 0;
+        const leaseId = leaseByTenant?.get(t.id);
+        const pendingCents = (leaseId && pendingByLease?.get(leaseId)) || 0;
         const remainingCents = Math.max(0, s.cents - pendingCents);
         if (remainingCents > 0) {
           items.push({ id: `bal-${t.id}`, kind: "finance", severity: 1, title: `Balance due: ${name}`, detail: `${standingDisplay(s).amountText || "Ledger balance outstanding"}${unit}`, action: { label: "View ledger", to: `/landlord/financials/${t.id}` }, at: null });
-        } else {
-          items.push({ id: `bal-${t.id}`, kind: "finance", severity: 2, title: `Payment processing: ${name}`, detail: `$${(pendingCents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })} ACH in progress${unit}`, action: { label: "View", to: `/landlord/financials/${t.id}` }, at: null });
         }
+        // When pending ACH fully covers the balance: informational only — no alert added
       }
     }
   }

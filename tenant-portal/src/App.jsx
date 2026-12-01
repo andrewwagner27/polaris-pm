@@ -44,6 +44,8 @@ import ForgotPassword         from "./ForgotPassword";
 import ResetPassword          from "./ResetPassword";
 import VendorAccess           from "./VendorAccess";
 import VendorTicket           from "./VendorTicket";
+import TermsOfUse             from "./TermsOfUse";
+import PrivacyPolicy          from "./PrivacyPolicy";
 
 function ProtectedTenantRoute({ children }) {
   const [status, setStatus] = useState("loading");
@@ -82,6 +84,8 @@ export default function App() {
         <Route path="/onboarding"      element={<TenantOnboarding/>}/>
         <Route path="/vendor/:token"   element={<VendorAccess/>}/>
         <Route path="/vendor/ticket/:token" element={<VendorTicket/>}/>
+        <Route path="/terms"           element={<TermsOfUse/>}/>
+        <Route path="/privacy"         element={<PrivacyPolicy/>}/>
 
         {/* Tenant */}
         <Route path="/home"              element={<ProtectedTenantRoute><HomeDashboard/></ProtectedTenantRoute>}/>

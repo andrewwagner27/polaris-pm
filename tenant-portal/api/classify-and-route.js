@@ -28,6 +28,7 @@ import { handleCompletionReply } from "./_lib/maintenanceFollowup.js";
 import { sendEmail } from "./_lib/email.js";
 import { notifyEscalation } from "./_lib/escalationNotify.js";
 import { claimMessage, completeClaim } from "./_lib/messageClaim.js";
+import { requiresEscalation, ESCALATION_NOTICE } from "../src/lib/aiAuthorityGuard.js";
 
 // Bounded so a slow model fails into the fallback escalation below instead of outliving the function
 // (the SDK default is a 10-minute timeout with 2 retries, longer than any Vercel function may run).
@@ -324,7 +325,22 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
         contact: urgentContact(), contactsFor: propertyContacts(tenant?.units?.property_id), recentTenantText,
       });
 
-    // ── 4b. Send tenant reply ────────────────────────────────
+    // ── 4b. Authority guard: check AI reply for prohibited commitments before sending ──────────
+    // requiresEscalation scans for 9 categories of management-authority overreach (rent waivers,
+    // lease amendments, liability admissions, etc.). When triggered, the reply is replaced with an
+    // escalation notice and the item is flagged for human review.
+    const authorityViolation = requiresEscalation(classification?.tenant_reply || "");
+    if (authorityViolation) {
+      console.warn("aiAuthorityGuard: blocked prohibited action:", authorityViolation.id, "— escalating to landlord");
+      classification = {
+        ...classification,
+        tenant_reply: ESCALATION_NOTICE,
+        escalate_to_landlord: true,
+        authority_violation: authorityViolation.id,
+      };
+    }
+
+    // ── 4c. Send tenant reply ────────────────────────────────
     const finalReply = classification?.tenant_reply || "Thanks for reaching out — management has been notified and will follow up shortly.";
 
     // One retry. If the reply still can't be stored the tenant would see nothing: hand over to the fail-safe
@@ -498,6 +514,7 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
       ticket_id: ticketId,
       incident_id: incidentId,
       escalated: classification.escalate_to_landlord,
+      authority_violation: classification.authority_violation || null,
       log_id: logEntry?.id || null,
       notification: notification.status,
     });

@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import { paymentCents } from "./lib/accounting";
-import { fetchLandlordBalances, rentStanding, STANDING } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, rentStanding, effectiveStanding, STANDING } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
 import { buildAttention } from "./lib/attention";
 import { DARK as C } from "./lib/tokens";
@@ -25,7 +25,7 @@ async function loadDashboard(propertyId) {
     properties: supabase.from("properties").select("id, name, address, city, state"),
     units:      supabase.from("units").select("id, property_id, unit_number, rent_amount"),
     tenants:    supabase.from("tenants").select(`id, name, unit_id, lease_start, lease_end, lease_end_action, insurance_expires, invite_sent_at, user_id, archived, units${scoped ? "!inner" : ""}(unit_number, property_id)`),
-    payments:   supabase.from("payments").select(`id, amount_cents, amount, status, paid_at, created_at, voided_at, unit_id, units${scoped ? "!inner" : ""}(property_id)`).is("voided_at", null).gte("created_at", new Date(Date.now() - 62 * 864e5).toISOString()),
+    payments:   supabase.from("payments").select(`id, amount_cents, amount, status, paid_at, created_at, voided_at, unit_id, lease_id, tenant_id, platform_fee_cents, stripe_fee_cents, stripe_net_cents, units${scoped ? "!inner" : ""}(property_id)`).is("voided_at", null).gte("created_at", new Date(Date.now() - 62 * 864e5).toISOString()),
     tickets:    supabase.from("maintenance_requests").select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).neq("status", "resolved").order("created_at", { ascending: false }),
     incidents:  supabase.from("incident_logs").select("id, category, status, created_at, property_id, details_json, properties(name), tenants(name)").neq("status", "resolved").order("created_at", { ascending: false }).limit(50),
   };
@@ -103,15 +103,15 @@ export default function LandlordDashboard() {
     });
   }, []);
 
-  const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], balances: { mode: "loading", byTenant: new Map() } };
+  const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
   const now = new Date();
-  const pendingByUnit = new Map();
+  const pendingByLease = new Map();
   for (const p of d.payments) {
-    if (p.status === "pending" && p.unit_id) {
-      pendingByUnit.set(p.unit_id, (pendingByUnit.get(p.unit_id) || 0) + paymentCents(p));
+    if (p.status === "pending" && p.lease_id) {
+      pendingByLease.set(p.lease_id, (pendingByLease.get(p.lease_id) || 0) + paymentCents(p));
     }
   }
-  const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, pendingByUnit, now });
+  const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, pendingByLease, leaseByTenant: d.balances?.leaseByTenant, now });
   const shown = showAllAttention ? attention : attention.slice(0, 6);
 
   const occupied = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
@@ -130,14 +130,14 @@ export default function LandlordDashboard() {
   const ledger = d.balances?.mode === "ledger";
   const owing = ledger ? d.tenants.filter((t) => {
     if (d.balances.coTenantIds?.has(t.id)) return false;
-    return rentStanding(t, d.balances).status === "owes";
+    return effectiveStanding(t, d.balances, { pendingByLease, leaseByTenant: d.balances.leaseByTenant }).status === "owes";
   }).length : null;
   const usd = (c) => `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
   const rentRoll = d.units.map((u) => {
     const tenant = d.tenants.find((t) => t.unit_id === u.id);
     const property = d.properties.find((p) => p.id === u.property_id);
-    const standing = rentStanding(tenant, d.balances);
+    const standing = effectiveStanding(tenant, d.balances, { pendingByLease, leaseByTenant: d.balances?.leaseByTenant });
     return { id: u.id, unit: u.unit_number, property: property?.name || "", tenant, rent: Number(u.rent_amount) || 0, standing };
   }).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
 

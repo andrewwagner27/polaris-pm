@@ -154,9 +154,9 @@ export function balancePresentation(balance) {
 // dummy tenant with no charges. They now use this: a balance appears only from a2_tenant_balances while receivables
 // are active; otherwise the tenant is "Not tracked" with the reason. Rent is never shown as an amount owed.
 
-// → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents) }. Never throws.
+// → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents), coTenantIds: Set, leaseByTenant: Map(tenantId → leaseId) }. Never throws.
 export async function fetchLandlordBalances(client, { asOf } = {}) {
-  const none = (mode) => ({ mode, byTenant: new Map(), coTenantIds: new Set() });
+  const none = (mode) => ({ mode, byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() });
   try {
     const st = await client.rpc("a2_status");
     if (st?.error || !st?.data) return none("error");
@@ -165,12 +165,14 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     if (r?.error || !Array.isArray(r?.data)) return none("error");
     const byTenant = new Map();
     const coTenantIds = new Set();
+    const leaseByTenant = new Map();
     const seenLeases = new Set();
     for (const row of r.data) {
       const c = row?.balance_cents;
       if (!row?.tenant_id || c == null || c === "" || !Number.isFinite(Number(c))) continue;
       byTenant.set(row.tenant_id, Math.round(Number(c)));
       if (row.lease_id) {
+        leaseByTenant.set(row.tenant_id, row.lease_id);
         if (seenLeases.has(row.lease_id)) {
           coTenantIds.add(row.tenant_id); // secondary co-tenant: same lease, skip for alerts/counts
         } else {
@@ -178,7 +180,7 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
         }
       }
     }
-    return { mode: "ledger", byTenant, coTenantIds };
+    return { mode: "ledger", byTenant, coTenantIds, leaseByTenant };
   } catch {
     return none("error");
   }
@@ -207,14 +209,29 @@ export function rentStanding(tenant, balances, { today = new Date() } = {}) {
 }
 
 export const STANDING = Object.freeze({
-  owes:      { label: "Balance due",    tone: "red" },
-  current:   { label: "Paid up",        tone: "green" },
-  credit:    { label: "Credit",         tone: "green" },
-  untracked: { label: "Not tracked",    tone: "muted" },
-  upcoming:  { label: "Lease upcoming", tone: "muted" },
-  vacant:    { label: "Vacant",         tone: "muted" },
-  archived:  { label: "Past tenant",    tone: "muted" },
+  owes:       { label: "Balance due",    tone: "red" },
+  processing: { label: "Processing",     tone: "muted" },
+  current:    { label: "Paid up",        tone: "green" },
+  credit:     { label: "Credit",         tone: "green" },
+  untracked:  { label: "Not tracked",    tone: "muted" },
+  upcoming:   { label: "Lease upcoming", tone: "muted" },
+  vacant:     { label: "Vacant",         tone: "muted" },
+  archived:   { label: "Past tenant",    tone: "muted" },
 });
+
+// Like rentStanding but returns "processing" when pending ACH fully covers the outstanding balance.
+// Use for rent roll display, owing count, and attention logic.
+export function effectiveStanding(tenant, balances, { pendingByLease, leaseByTenant, today } = {}) {
+  const raw = rentStanding(tenant, balances, { today: today || new Date() });
+  if (raw.status === "owes") {
+    const leaseId = leaseByTenant?.get(tenant.id);
+    const pendingCents = (leaseId && pendingByLease?.get(leaseId)) || 0;
+    if (pendingCents >= raw.cents) {
+      return { ...raw, status: "processing", pendingCents };
+    }
+  }
+  return raw;
+}
 
 const REASON_TEXT = {
   receivables_inactive: "Receivables aren't active yet, so balances aren't tracked online. Confirm amounts outside Modus.",

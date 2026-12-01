@@ -13,7 +13,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildAttention } from "../src/lib/attention.js";
-import { rentStanding } from "../src/lib/tenantFinancials.js";
+import { rentStanding, effectiveStanding } from "../src/lib/tenantFinancials.js";
 
 const LEASE_A = "lease-a-unit12";
 const TENANT_JAIDA  = "tenant-jaida";
@@ -27,7 +27,11 @@ function makeBalances({ jaidaCents = 150000, alisaCents = 150000 } = {}) {
     [TENANT_ALISIA, alisaCents],
   ]);
   const coTenantIds = new Set([TENANT_ALISIA]); // Alisia is secondary co-tenant on LEASE_A
-  return { mode: "ledger", byTenant, coTenantIds };
+  const leaseByTenant = new Map([
+    [TENANT_JAIDA,  LEASE_A],
+    [TENANT_ALISIA, LEASE_A],
+  ]);
+  return { mode: "ledger", byTenant, coTenantIds, leaseByTenant };
 }
 
 function makeTenants() {
@@ -62,19 +66,18 @@ describe("co-tenant dedup: buildAttention", () => {
     assert.ok(finAlert?.title?.startsWith("Balance due:"), `Expected 'Balance due:' prefix, got: ${finAlert?.title}`);
   });
 
-  test("shows 'Payment processing' (severity 2) when pending ACH covers full balance", () => {
+  test("no finance alert when pending ACH covers full balance (processing = informational only)", () => {
     const balances = makeBalances(); // 1500.00 balance
-    const pendingByUnit = new Map([[UNIT_12, 150000]]); // $1500 pending ACH
-    const attention = buildAttention({ tenants: makeTenants(), balances, pendingByUnit });
-    const finAlert = attention.find((a) => a.kind === "finance");
-    assert.equal(finAlert?.severity, 2, "Pending covers balance → severity 2 (processing)");
-    assert.ok(finAlert?.title?.startsWith("Payment processing:"), `Expected 'Payment processing:' prefix, got: ${finAlert?.title}`);
+    const pendingByLease = new Map([[LEASE_A, 150000]]); // $1500 pending ACH
+    const attention = buildAttention({ tenants: makeTenants(), balances, pendingByLease, leaseByTenant: balances.leaseByTenant });
+    const finAlerts = attention.filter((a) => a.kind === "finance");
+    assert.equal(finAlerts.length, 0, "Pending covers balance → zero finance alerts (payment processing is informational, not actionable)");
   });
 
   test("still shows 'Balance due' when pending only partially covers balance", () => {
     const balances = makeBalances(); // $1500 balance
-    const pendingByUnit = new Map([[UNIT_12, 50000]]); // only $500 pending
-    const attention = buildAttention({ tenants: makeTenants(), balances, pendingByUnit });
+    const pendingByLease = new Map([[LEASE_A, 50000]]); // only $500 pending
+    const attention = buildAttention({ tenants: makeTenants(), balances, pendingByLease, leaseByTenant: balances.leaseByTenant });
     const finAlert = attention.find((a) => a.kind === "finance");
     assert.equal(finAlert?.severity, 1, "Partial pending → still severity 1 (Balance due)");
   });
@@ -84,12 +87,23 @@ describe("co-tenant dedup: owing count logic", () => {
   test("coTenantIds are excluded from the owing count", () => {
     const balances = makeBalances();
     const tenants = makeTenants();
-    // This replicates what LandlordDashboard.jsx now does:
+    // This replicates what LandlordDashboard.jsx now does (uses effectiveStanding):
     const owingCount = tenants.filter((t) => {
       if (balances.coTenantIds?.has(t.id)) return false;
-      return rentStanding(t, balances).status === "owes";
+      return effectiveStanding(t, balances, { pendingByLease: new Map(), leaseByTenant: balances.leaseByTenant }).status === "owes";
     }).length;
     assert.equal(owingCount, 1, `Expected 1 unique lease owing, got ${owingCount}`);
+  });
+
+  test("owing count is 0 when pending ACH covers full balance", () => {
+    const balances = makeBalances();
+    const tenants = makeTenants();
+    const pendingByLease = new Map([[LEASE_A, 150000]]);
+    const owingCount = tenants.filter((t) => {
+      if (balances.coTenantIds?.has(t.id)) return false;
+      return effectiveStanding(t, balances, { pendingByLease, leaseByTenant: balances.leaseByTenant }).status === "owes";
+    }).length;
+    assert.equal(owingCount, 0, `Expected 0 owing when pending covers balance, got ${owingCount}`);
   });
 
   test("without fix, old logic would count 2 (the regression we're guarding against)", () => {

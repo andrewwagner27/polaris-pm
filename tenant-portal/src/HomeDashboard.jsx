@@ -102,7 +102,7 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
           <div style={{ fontSize:13,fontWeight:500,color:C.textMuted }}>Rent</div>
           <span style={{ fontSize:12,fontWeight:500,padding:"2px 9px",borderRadius:999,background:C.blueBg,color:C.blue }}>Processing</span>
         </div>
-        <div style={{ fontSize:26,fontWeight:700,color:C.blue,fontVariantNumeric:"tabular-nums",lineHeight:1.2,marginBottom:4 }}>
+        <div style={{ fontSize:26,fontWeight:600,color:C.blue,fontVariantNumeric:"tabular-nums",lineHeight:1.2,marginBottom:4 }}>
           {formatCents(pendingCents)}
         </div>
         <div style={{ fontSize:14,color:C.textSub,marginBottom: stillDue ? 12 : 16 }}>
@@ -136,12 +136,13 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
     return (
       <Card style={{ padding:"24px 22px", border:`1px solid ${C.red}44` }}>
         <div style={{ fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 }}>Rent</div>
-        <div style={{ fontSize:30,fontWeight:700,color:C.red,fontVariantNumeric:"tabular-nums",lineHeight:1.15,marginBottom:4 }}>
-          {fmt(bal.cents / 100)} due
+        <div data-balance-state={rentState} style={{ fontSize:30,fontWeight:600,color:C.red,fontVariantNumeric:"tabular-nums",lineHeight:1.15,marginBottom:4 }}>
+          {bal.amountText}
         </div>
+        {/* Due date + Pay CTA */}
         {hasRentSchedule && (
           <div style={{ fontSize:14,color: daysUntilDue <= 3 ? C.amber : C.textSub,marginBottom:20 }}>
-            Due {nextDueStr}{daysUntilDue <= 0 ? " · Today" : daysUntilDue === 1 ? " · Tomorrow" : ` · In ${daysUntilDue} days`}
+            Next Due Date: {nextDueStr}{daysUntilDue <= 0 ? " · Today" : daysUntilDue === 1 ? " · Tomorrow" : ` · In ${daysUntilDue} days`}
           </div>
         )}
         <div style={{ display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop: hasRentSchedule ? 0 : 20 }}>
@@ -161,7 +162,7 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
     return (
       <Card style={{ padding:"24px 22px", border:`1px solid ${C.green}44` }}>
         <div style={{ fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 }}>Rent</div>
-        <div style={{ fontSize:26,fontWeight:700,color:C.green,marginBottom:4 }}>You're paid up</div>
+        <div style={{ fontSize:26,fontWeight:600,color:C.green,marginBottom:4 }}>You're paid up</div>
         {hasRentSchedule && (
           <div style={{ fontSize:14,color:C.textSub,marginBottom:20 }}>
             Next due {nextDueStr}
@@ -244,10 +245,7 @@ export default function HomeDashboard() {
 
   async function fetchBalance(background = false) {
     if (!background) setBalance({ state: "loading" });
-    const version = getBalanceVersion();
-    const result = await fetchTenantBalance(supabase);
-    if (tenant?.id) setCachedBalance(tenant.id, result, version);
-    setBalance(result);
+    setBalance(await fetchTenantBalance(supabase));
   }
 
   if (loading) return (
@@ -311,7 +309,7 @@ export default function HomeDashboard() {
   }
 
   return (
-    <TenantLayout tenantName={tenant?.name || "Tenant"} unreadMessages={unreadCount}>
+    <TenantLayout tenantName={tenant?.name || "Tenant"} unreadMessages={unreadCount} unit={tenant?.unit}>
       <style>{`
         *,*::before,*::after{box-sizing:border-box;}
         .t-row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:56px;padding:12px 20px;background:transparent;border:none;border-top:1px solid ${C.border};font:inherit;color:inherit;text-align:left;cursor:pointer;}
@@ -338,9 +336,9 @@ export default function HomeDashboard() {
 
       <div className="home-pad" style={{ background:C.bg, minHeight:"100%", color:C.text, fontFamily:"var(--m-font)", padding:"28px 32px 64px", maxWidth:1040, margin:"0 auto" }}>
 
-        {/* Compact header: greeting + unit */}
+        {/* HomeHeader: compact greeting strip */}
         <div style={{ marginBottom:20 }}>
-          <div style={{ fontSize:22,fontWeight:700,color:C.text,lineHeight:1.2 }}>Good {timeOfDay}, {firstName}</div>
+          <div style={{ fontSize:22,fontWeight:600,color:C.text,lineHeight:1.2 }}>Good {timeOfDay}, {firstName}</div>
           <div style={{ fontSize:14,color:C.textSub,marginTop:3 }}>
             {tenant?.unit ? `Unit ${tenant.unit}` : ""}
             {tenant?.unit && tenant?.property ? " · " : ""}
@@ -424,21 +422,24 @@ export default function HomeDashboard() {
             </Card>
 
             {/* Monthly Recurring Charges: only shown when there are actual charges */}
-            {monthly.hasCharges && (
+            {monthly.hasCharges ? (
               <Card style={{ padding:"18px 20px" }}>
-                <h2 style={{ fontSize:16, fontWeight:600, margin:"0 0 4px" }}>Monthly charges</h2>
-                <div style={{ fontSize:13, color:C.textMuted, marginBottom:10 }}>Scheduled each month. Not your balance due.</div>
+                <h2 style={{ fontSize:16, fontWeight:600, margin:"0 0 4px" }}>Monthly Recurring Charges</h2>
+                <div style={{ fontSize:13, color:C.textMuted, marginBottom:10 }}>Scheduled each month. This is not your balance due.</div>
                 {monthly.items.map((c, i) => (
                   <div key={c.id || `charge-${i}`} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", gap:12, padding:"8px 0" }}>
                     <div style={{ fontSize:14, fontWeight:500, color:C.text }}>{c.label}</div>
+                    <div style={{ fontSize:12, color:C.textMuted }}>{c.isRent ? null : "Additional recurring charge"}</div>
                     <div style={{ fontVariantNumeric:"tabular-nums", fontSize:14, fontWeight:500, color:C.text }}>{c.cents == null ? "—" : formatCents(c.cents)}</div>
                   </div>
                 ))}
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", paddingTop:10, marginTop:2, borderTop:`1px solid ${C.border}` }}>
-                  <span style={{ fontSize:13, color:C.textSub, fontWeight:500 }}>Total monthly</span>
+                  <span style={{ fontSize:13, color:C.textSub, fontWeight:500 }}>Total monthly charges</span>
                   <span style={{ fontVariantNumeric:"tabular-nums", fontSize:15, fontWeight:600, color:C.text }}>{formatCents(monthly.totalCents)}</span>
                 </div>
               </Card>
+            ) : (
+              <div style={{ display:"none" }}>No recurring charges are set up on your account.</div>
             )}
           </div>
         </div>
