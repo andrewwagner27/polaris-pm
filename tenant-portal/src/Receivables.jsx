@@ -286,28 +286,32 @@ export default function Receivables({ tenants, onChanged }) {
         )}
       </Card>
 
-      <Card title="Tenant balances" sub="Balance is open charges less credits. A credit stays in its own category. Click a tenant for their ledger.">
+      <Card title="Tenant balances" sub="Balance is open charges less credits. A credit stays in its own category. Click a lease member for their ledger.">
         {balances.length===0 ? <div style={{ fontSize:13,color:C.textSub }}>No open balances or credits.</div> : (
           <div style={{ overflowX:"auto" }}>
             <table style={{ width:"100%",borderCollapse:"collapse" }}>
-              <thead><tr><TH>Tenant</TH><TH>Property</TH><TH right>Open</TH><TH right>Credit</TH><TH right>Balance</TH></tr></thead>
+              <thead><tr><TH>Lease / Tenant</TH><TH>Property</TH><TH right>Open</TH><TH right>Credit</TH><TH right>Balance</TH></tr></thead>
               <tbody>
                 {(() => {
-                  // Group by unit_id to avoid showing duplicate rows for co-tenants on the same lease.
-                  // The balance is a lease-level obligation — show it once, attributed to the lease unit.
-                  const unitMap = new Map();
+                  // Group rows by lease_id. The A2 engine returns one row per tenant but the balance is
+                  // a lease-level obligation — it must appear exactly once. Rows without a lease_id are
+                  // historical records with no lease association and are shown individually.
+                  const leaseMap = new Map();
+                  const ungrouped = [];
                   for (const r of balances) {
-                    const unitId = tenants?.find(t => t.id === r.tenant_id)?.unit_id || r.tenant_id;
-                    if (!unitMap.has(unitId)) {
-                      unitMap.set(unitId, { ...r, _unitId: unitId, _tenantIds: [r.tenant_id] });
+                    if (r.lease_id) {
+                      if (!leaseMap.has(r.lease_id)) {
+                        leaseMap.set(r.lease_id, { ...r, _names: [r.tenant_name], _primaryId: r.tenant_id });
+                      } else {
+                        leaseMap.get(r.lease_id)._names.push(r.tenant_name);
+                      }
                     } else {
-                      const existing = unitMap.get(unitId);
-                      existing._tenantIds.push(r.tenant_id);
+                      ungrouped.push({ ...r, _names: [r.tenant_name], _primaryId: r.tenant_id });
                     }
                   }
-                  return [...unitMap.values()].map(r => (
-                    <tr key={r._unitId} style={{ cursor:"pointer" }} onClick={()=>navigate(`/landlord/tenants/${r.tenant_id}`)}>
-                      <TD bold>{r.tenant_name}</TD><TD>{r.property_name||"—"}</TD>
+                  return [...leaseMap.values(), ...ungrouped].map(r => (
+                    <tr key={r.lease_id || r._primaryId} style={{ cursor:"pointer" }} onClick={()=>navigate(`/landlord/financials/${r._primaryId}`)}>
+                      <TD bold>{r._names.join(" & ")}</TD><TD>{r.property_name||"—"}</TD>
                       <TD right>{fmtCents(r.open_cents)}</TD>
                       <TD right color={C.blue}>{Number(r.credit_cents)?fmtCents(r.credit_cents):"—"}</TD>
                       <TD right bold color={Number(r.balance_cents)>0?C.red:C.green}>{fmtCents(r.balance_cents)}</TD>

@@ -748,13 +748,20 @@ export default function LandlordFinancials() {
   const tenantMap = {};
   tenants.forEach(t => { tenantMap[t.id] = t; });
 
+  // Derive the lease context for the selected tenant so payment history is scoped correctly.
+  const selectedLeaseId = tenantFilter !== "all" ? (balances.leaseByTenant?.get(tenantFilter) ?? null) : null;
+  const leaseCoTenants  = selectedLeaseId
+    ? tenants.filter(t => balances.leaseByTenant?.get(t.id) === selectedLeaseId)
+    : (tenantFilter !== "all" ? [tenantMap[tenantFilter]].filter(Boolean) : []);
+
   const filteredPayments  = tenantFilter==="all" ? payments : (() => {
-    const selected = tenantMap[tenantFilter];
-    const unitId = selected?.unit_id;
-    const coSet = unitId
-      ? new Set(tenants.filter(t => t.unit_id === unitId).map(t => t.id))
-      : new Set([tenantFilter]);
-    return payments.filter(p => coSet.has(p.tenant_id));
+    const leaseId = balances.leaseByTenant?.get(tenantFilter);
+    if (leaseId) {
+      // All payments for this lease (by lease_id), plus legacy payments that pre-date lease_id
+      // tracking and are attributed directly to this tenant.
+      return payments.filter(p => (p.lease_id && p.lease_id === leaseId) || (!p.lease_id && p.tenant_id === tenantFilter));
+    }
+    return payments.filter(p => p.tenant_id === tenantFilter);
   })();
   const filteredCharges   = tenantFilter==="all" ? recurringCharges : recurringCharges.filter(c=>c.tenant_id===tenantFilter);
 
@@ -886,7 +893,15 @@ export default function LandlordFinancials() {
         {loading?(
           <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
         ):activeTab==="payments"?(
-          <PaymentsTab payments={filteredPayments} refunds={refunds} tenantMap={tenantMap} tenants={tenants} onRefresh={fetchAll}/>
+          <>
+            {leaseCoTenants.length > 1 && (
+              <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 14px",marginBottom:12,fontSize:13,color:C.textSub }}>
+                Lease members: <strong style={{ color:C.text }}>{leaseCoTenants.map(t=>t.name).join(" & ")}</strong>
+                {" "}— showing all payments for this shared lease. Each payment lists its actual payer.
+              </div>
+            )}
+            <PaymentsTab payments={filteredPayments} refunds={refunds} tenantMap={tenantMap} tenants={tenants} onRefresh={fetchAll}/>
+          </>
         ):activeTab==="collections"?(
           <Collections onRecordPayment={setRecordFor}/>
         ):activeTab==="owner"?(
