@@ -47,41 +47,17 @@ function Tag({ kind }) {
   return <span className="lp-tag" style={{ color: s.c, background: s.b }}>{kind}</span>;
 }
 
-function DashboardMock() {
-  const rows = [
-    { kind: "Urgent",    title: "Water leak reported, bathroom ceiling", meta: "Clifton Manor · Unit 3", cta: "Arrange contractor", primary: true },
-    { kind: "Decision",  title: "Quote to approve: sticking bedroom door", meta: "$140 · Handyman · Unit 2", cta: "Review quote" },
-    { kind: "Decision",  title: "Work completed: garbage disposal", meta: "Review the work and invoice", cta: "Review & close" },
-    { kind: "Follow up", title: "Invitation not accepted", meta: "Sent 5 days ago · Unit 101", cta: "Open tenant" },
-  ];
+function DashboardPreview({ status }) {
   return (
-    <div className="lp-window" aria-hidden="true">
-      <div className="lp-window-bar"><i/><i/><i/><span>Home</span><span className="lp-scope">All properties ▾</span></div>
-      <div className="lp-window-body">
-        <aside className="lp-side">
-          <Wordmark/>
-          {["Home", "Maintenance", "Messages", "Properties", "Tenants", "Financials"].map((n, i) => (
-            <div key={n} className={i === 0 ? "lp-side-item on" : "lp-side-item"}>{n}</div>
-          ))}
-        </aside>
-        <div className="lp-main">
-          <div className="lp-h1">Good morning</div>
-          <div className="lp-sub">4 items waiting on you</div>
-          <div className="lp-queue">
-            {rows.map((r) => (
-              <div key={r.title} className={`lp-row${r.kind === "Urgent" ? " urgent" : ""}`}>
-                <Tag kind={r.kind}/>
-                <div className="lp-row-text"><b>{r.title}</b><span>{r.meta}</span></div>
-                <span className={r.primary ? "lp-act primary" : "lp-act"}>{r.cta}</span>
-              </div>
-            ))}
-          </div>
-          <div className="lp-stats">
-            {[["Occupancy", "11 of 12"], ["Open requests", "5"], ["Leases ending", "2 in 60 days"]].map(([k, v]) => (
-              <div key={k} className="lp-stat"><span>{k}</span><b>{v}</b></div>
-            ))}
-          </div>
+    <div className="mx-dashboard">
+      <div className="mx-dashboard-head"><Wordmark/><span>Owner dashboard</span></div>
+      <div className="mx-dashboard-body">
+        <span className="mx-kicker">Portfolio overview</span>
+        <div className="mx-glance">
+          <div><strong>11 / 12</strong><span>Units occupied</span></div>
+          <div><strong>{status === "Resolved" ? "4" : "5"}</strong><span>Open repairs</span></div>
         </div>
+        <PortalFeed status={status} title="Kitchen sink leak"/>
       </div>
     </div>
   );
@@ -330,7 +306,7 @@ function PortalFeed({ resident = false, status, title }) {
     <div className={resident ? "mx-panel mx-resident" : "mx-panel mx-owner"}>
       <span className="mx-label">{resident ? "Resident portal" : "Owner dashboard"}</span>
       <strong>{title}</strong>
-      <p>{resident ? STATUSES[status] : "Unit 04 · Maintenance queue"}</p>
+      {resident ? <div className="mx-notice">{Object.entries(STATUSES).map(([key, message]) => <p key={key} className={key === status ? undefined : "mx-notice-measure"} aria-hidden={key === status ? undefined : true}>{message}</p>)}</div> : <p>Unit 04 · Maintenance queue</p>}
       <span className="mx-status">{status}</span>
     </div>
   );
@@ -341,7 +317,8 @@ function FlagshipHome() {
   const [status, setStatus] = useState("New");
   const [property, setProperty] = useState("All Properties");
   const [income, expenses] = SAMPLE_FINANCIALS[property];
-  function startDemo() {
+  function startDemo(event) {
+    event.preventDefault();
     setView(VIEWS[2]);
     document.getElementById("product-preview")?.focus({ preventScroll: true });
   }
@@ -361,16 +338,13 @@ function FlagshipHome() {
           <div className="mx-showcase" id="product-preview" tabIndex={-1}>
             <ChoiceBar label="Product preview" options={VIEWS} value={view} onChange={setView}/>
             <div className={"mx-stage" + (view === VIEWS[2] ? " mx-sync" : "")}>
-              {view !== VIEWS[1] && <div className="mx-desktop">
-                <DashboardMock/>
-                <PortalFeed status={status} title="Kitchen sink leak"/>
-              </div>}
+              {view !== VIEWS[1] && <DashboardPreview status={status}/>}
               {view !== VIEWS[0] && <div className="mx-phone">
                 <img src={residentScreenshot} alt="Modus resident home with repair and messaging shortcuts and rent details"/>
                 <PortalFeed resident status={status} title="Kitchen sink leak"/>
               </div>}
             </div>
-            {view === VIEWS[2] && <ChoiceBar label="Update the sample repair" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>}
+            <ChoiceBar label="Update the sample repair" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
             <p className="mx-caption">Interactive demo · Sample data</p>
           </div>
         </div>
@@ -854,4 +828,32 @@ const CSS = `
 @media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:52px}.mx-hero h1{max-width:16ch}.mx-nav nav,.mx-nav-actions{gap:12px}}
 @media(max-width:720px){.mx-nav{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.mx-nav nav,.mx-nav-actions>a:first-child{display:none}.mx-pilot-grid,.mx-bento{grid-template-columns:1fr}}
 @media(max-width:470px){.mx-stage.mx-sync,.mx-feed-pair{grid-template-columns:1fr}.mx-hero-inner{padding-block:38px}.mx-platform,.mx-pilot{padding-block:45px}}
+
+/* Stable showcase dimensions across all three demo states. */
+.mx-hero::before{opacity:.045}
+.mx-hero-inner{max-width:1140px;grid-template-columns:minmax(0,.98fr) minmax(0,1.02fr);gap:clamp(28px,5vw,72px);padding-block:62px}
+.mx-hero h1{font-size:clamp(37px,4.15vw,58px);letter-spacing:-.06em;line-height:1.045;text-wrap:initial;max-width:15ch}
+.mx-hero-inner>div:first-child>p{font-size:16px}
+.mx-stage,.mx-stage.mx-sync{box-sizing:border-box;block-size:352px;padding:12px;gap:10px;place-items:center;background:#101318;border:1px solid #303038;border-radius:14px;overflow:auto}
+.mx-stage.mx-sync{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.mx-dashboard{width:min(100%,390px);border:1px solid #383833;background:#15191F;border-radius:10px;box-shadow:0 8px 24px #0003;min-width:0}
+.mx-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #ffffff15}
+.mx-dashboard-head>span:last-child,.mx-kicker,.mx-glance span{font-size:11px;color:#B7BBC4}
+.mx-dashboard-body{padding:12px}
+.mx-glance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:7px 0 10px}
+.mx-glance>div{display:grid;gap:3px;padding:8px;background:#1C2129;border-radius:6px}
+.mx-glance strong{font-size:17px;line-height:1.05}
+.mx-dashboard .mx-panel{padding:8px}
+.mx-dashboard .mx-panel strong,.mx-phone .mx-panel strong{font-size:13px;line-height:1.2}
+.mx-stage .mx-panel p{font-size:11px;line-height:1.35}
+.mx-sync .mx-dashboard-head>span:last-child{display:none}
+.mx-phone{width:min(100%,224px);max-width:none}
+.mx-phone img{height:auto;aspect-ratio:600/346;object-fit:contain}
+.mx-phone .mx-panel{padding:8px}
+.mx-notice{display:grid}
+.mx-notice>p{grid-area:1/1}
+.mx-notice-measure{visibility:hidden}
+.mx-showcase>.mx-choices:first-child button{font-size:11px}
+@media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:44px;gap:30px}.mx-hero h1{max-width:18ch}.mx-showcase{width:min(100%,580px)}}
+@media(max-width:470px){.mx-hero h1{font-size:clamp(32px,9vw,43px)}.mx-stage,.mx-stage.mx-sync{block-size:440px}.mx-stage.mx-sync{grid-template-columns:1fr;gap:8px;align-content:center}.mx-sync .mx-dashboard{max-width:280px}.mx-sync .mx-phone{max-width:225px}.mx-sync .mx-dashboard-head{display:none}.mx-sync .mx-dashboard-body{padding:7px}.mx-sync .mx-glance{margin:4px 0 6px}.mx-sync .mx-glance>div{padding:5px}.mx-sync .mx-phone img{max-height:105px}.mx-showcase>.mx-choices:first-child button{padding-inline:7px}}
 `;
