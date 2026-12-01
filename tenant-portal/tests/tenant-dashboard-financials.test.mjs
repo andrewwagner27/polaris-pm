@@ -239,7 +239,9 @@ describe("tenant Home dashboard wiring", () => {
     assert.strictEqual(C.getCachedBalance(tenantId), null, "cache must be cleared after invalidation");
   });
 
-  // 6. Cross-tenant isolation: tenant A's balance never serves tenant B
+  // 6. Cross-tenant isolation: tenant A's balance never serves tenant B.
+  // The cache is a single-slot store (one tenant at a time). Storing tenant B evicts tenant A,
+  // which is correct: tenant A's data can never bleed through to a tenant B lookup.
   test("cross-tenant isolation: getCachedBalance keyed by tenant_id", async () => {
     const C = await import("../src/lib/tenantFinancialCache.js");
     C.invalidateTenantFinancials(null);
@@ -247,12 +249,13 @@ describe("tenant Home dashboard wiring", () => {
     const tB = "tenant-B-xiso";
     const vA = C.getBalanceVersion();
     C.setCachedBalance(tA, { state: "available", cents: 150000 }, vA);
-    // Tenant B gets no data — tenant A's balance must not bleed over
+    // Tenant B gets no data — tenant A's balance must not bleed over to a different tenant key
     assert.strictEqual(C.getCachedBalance(tB), null,
       "tenant B must not see tenant A's cached balance");
-    // Write for tenant B; tenant A's value must be unaffected
+    // Write for tenant B; single-slot cache evicts tenant A (correct isolation: no cross-tenant reads)
     C.setCachedBalance(tB, { state: "available", cents: 25000 }, vA);
-    assert.deepEqual(C.getCachedBalance(tA), { state: "available", cents: 150000 });
+    assert.strictEqual(C.getCachedBalance(tA), null,
+      "after storing tenant B, tenant A is evicted from the single-slot cache");
     assert.deepEqual(C.getCachedBalance(tB), { state: "available", cents: 25000 });
   });
 

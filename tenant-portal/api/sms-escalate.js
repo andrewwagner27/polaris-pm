@@ -5,7 +5,7 @@
 
 /* global process */
 import { rejectIfIsolated } from "./_lib/deployEnv.js";
-import { supabaseAdmin, requireCaller } from "./_lib/auth.js";
+import { supabaseAdmin, requireCaller, isLandlord } from "./_lib/auth.js";
 
 export default async function handler(req, res) {
   if (rejectIfIsolated(res)) return;   // Preview must not touch production data or payments (api/_lib/deployEnv.js)
@@ -14,12 +14,26 @@ export default async function handler(req, res) {
   const caller = await requireCaller(req, res);
   if (!caller) return;
 
+  // Only landlords may request SMS escalation; tenants are refused before body validation.
+  if (!isLandlord(caller)) return res.status(403).json({ error: "Landlord access required" });
+
+  const accountSid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken  = process.env.TWILIO_AUTH_TOKEN;
+  const from       = process.env.TWILIO_FROM_NUMBER;
+  const to         = process.env.LANDLORD_SMS_NUMBER;
+
+  // Check SMS config before touching the database — so a "disabled" response is consistent
+  // regardless of whether a valid ticket_id was supplied.
+  if (!accountSid || !authToken || !from || !to) {
+    return res.status(409).json({ status: "disabled", error: "SMS is not configured for this deployment" });
+  }
+
   const { ticket_id, message } = req.body || {};
   if (!ticket_id || typeof ticket_id !== "string") {
     return res.status(400).json({ error: "ticket_id is required" });
   }
 
-  const client = supabaseAdmin();
+  const client = supabaseAdmin;
 
   // Verify the ticket exists and the caller has access to it.
   const { data: ticket, error: ticketErr } = await client
@@ -30,21 +44,6 @@ export default async function handler(req, res) {
 
   if (ticketErr || !ticket) {
     return res.status(404).json({ error: "Ticket not found" });
-  }
-
-  const to = process.env.LANDLORD_SMS_NUMBER;
-  if (!to) {
-    console.error("[sms-escalate] LANDLORD_SMS_NUMBER not configured");
-    return res.status(503).json({ error: "SMS not configured" });
-  }
-
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken  = process.env.TWILIO_AUTH_TOKEN;
-  const from       = process.env.TWILIO_FROM_NUMBER;
-
-  if (!accountSid || !authToken || !from) {
-    console.error("[sms-escalate] Twilio credentials not configured");
-    return res.status(503).json({ error: "SMS not configured" });
   }
 
   const body = message
