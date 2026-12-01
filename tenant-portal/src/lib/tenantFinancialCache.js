@@ -9,44 +9,107 @@
 // Keys are tenant_id — prevents cross-tenant pollution on session switches.
 // TTL is intentionally short (90s) so stale data ages out quickly. Payment completion
 // should call invalidate() to force an immediate refresh on the next read.
+//
+// Race protection: each slot carries a version counter. Invalidation increments it.
+// setCached* accepts an optional `version` argument and silently drops writes from
+// fetches that were started before the most recent invalidation (stale-fetch guard).
+// Error / unavailable states are never written to the cache so a failed refresh
+// never evicts a last-known-good value.
 
 const TTL_MS = 90 * 1000;
 
-let _balance = { tenantId: null, data: null, fetchedAt: 0 };
-let _rentDue  = { tenantId: null, data: null, fetchedAt: 0 };
-let _ledger   = { tenantId: null, data: null, fetchedAt: 0 };
+let _balance = { tenantId: null, data: null, fetchedAt: 0, version: 0 };
+let _rentDue  = { tenantId: null, data: null, fetchedAt: 0, version: 0 };
+let _ledger   = { tenantId: null, data: null, fetchedAt: 0, version: 0 };
 
 function fresh(entry, tenantId) {
   return entry.tenantId === tenantId && entry.data !== null && Date.now() - entry.fetchedAt < TTL_MS;
 }
 
+// Balance has shape { state: "available"|"unavailable", cents?, reason? }.
+// Only "available" states are worth caching; unavailable / loading / null must not
+// overwrite a valid previous value.
+function isUsableBalance(data) {
+  return data != null && data.state === "available";
+}
+
+// RentDue from a2_pay_rent_internal; a valid row always has ledger_active set.
+function isUsableRentDue(data) {
+  return data != null && !data.unavailable && data.ledger_active !== undefined;
+}
+
+// Ledger has shape { mode: "ledger"|"legacy"|"error", balance, rows }.
+function isUsableLedger(data) {
+  return data != null && data.mode !== "error";
+}
+
+// ── Balance ──────────────────────────────────────────────────────────────────
+
 export function getCachedBalance(tenantId) {
   return fresh(_balance, tenantId) ? _balance.data : null;
 }
 
-export function setCachedBalance(tenantId, data) {
-  _balance = { tenantId, data, fetchedAt: Date.now() };
+export function getBalanceVersion() {
+  return _balance.version;
 }
+
+export function setCachedBalance(tenantId, data, version) {
+  if (!isUsableBalance(data)) return;
+  if (version !== undefined && version !== _balance.version) return; // stale fetch, discard
+  _balance = { tenantId, data, fetchedAt: Date.now(), version: _balance.version };
+}
+
+// ── RentDue ──────────────────────────────────────────────────────────────────
 
 export function getCachedRentDue(tenantId) {
   return fresh(_rentDue, tenantId) ? _rentDue.data : null;
 }
 
-export function setCachedRentDue(tenantId, data) {
-  _rentDue = { tenantId, data, fetchedAt: Date.now() };
+export function getRentDueVersion() {
+  return _rentDue.version;
 }
+
+export function setCachedRentDue(tenantId, data, version) {
+  if (!isUsableRentDue(data)) return;
+  if (version !== undefined && version !== _rentDue.version) return;
+  _rentDue = { tenantId, data, fetchedAt: Date.now(), version: _rentDue.version };
+}
+
+// ── Ledger ───────────────────────────────────────────────────────────────────
 
 export function getCachedLedger(tenantId) {
   return fresh(_ledger, tenantId) ? _ledger.data : null;
 }
 
-export function setCachedLedger(tenantId, data) {
-  _ledger = { tenantId, data, fetchedAt: Date.now() };
+export function getLedgerVersion() {
+  return _ledger.version;
 }
 
-// Call after a payment succeeds to force fresh data on next page load.
+export function setCachedLedger(tenantId, data, version) {
+  if (!isUsableLedger(data)) return;
+  if (version !== undefined && version !== _ledger.version) return;
+  _ledger = { tenantId, data, fetchedAt: Date.now(), version: _ledger.version };
+}
+
+// ── Invalidation ─────────────────────────────────────────────────────────────
+
+// Call after a payment succeeds, on logout, or on account changes.
+// Incrementing version causes in-flight background fetches to discard their results.
+//
+// Version increments when:
+//   - tenantId is null (clear all)
+//   - the slot holds data for exactly this tenant
+//   - the slot is currently empty (tenantId: null) — a prior invalidation may have
+//     cleared it while a fetch was still in flight; we must still bump so that fetch
+//     does not write back when it completes
 export function invalidateTenantFinancials(tenantId) {
-  if (tenantId == null || _balance.tenantId === tenantId) _balance = { tenantId: null, data: null, fetchedAt: 0 };
-  if (tenantId == null || _rentDue.tenantId  === tenantId) _rentDue  = { tenantId: null, data: null, fetchedAt: 0 };
-  if (tenantId == null || _ledger.tenantId   === tenantId) _ledger   = { tenantId: null, data: null, fetchedAt: 0 };
+  if (tenantId == null || _balance.tenantId === tenantId || _balance.tenantId === null) {
+    _balance = { tenantId: null, data: null, fetchedAt: 0, version: _balance.version + 1 };
+  }
+  if (tenantId == null || _rentDue.tenantId === tenantId || _rentDue.tenantId === null) {
+    _rentDue = { tenantId: null, data: null, fetchedAt: 0, version: _rentDue.version + 1 };
+  }
+  if (tenantId == null || _ledger.tenantId === tenantId || _ledger.tenantId === null) {
+    _ledger = { tenantId: null, data: null, fetchedAt: 0, version: _ledger.version + 1 };
+  }
 }

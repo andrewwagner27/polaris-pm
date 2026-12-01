@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents } from "./lib/tenantFinancials";
-import { getCachedBalance, setCachedBalance, getCachedRentDue, setCachedRentDue } from "./lib/tenantFinancialCache";
+import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
@@ -210,11 +210,13 @@ export default function HomeDashboard() {
     else fetchBalance(true);   // background refresh
 
     let active = true;
+    // Capture version before the async call so we can guard against stale writes.
+    const rdVersion = getRentDueVersion();
     if (!cachedDue) {
       supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
         .then(({ data, error }) => {
           if (!active) return;
-          if (!error && data) setCachedRentDue(tenant.id, data);
+          if (!error && data) setCachedRentDue(tenant.id, data, rdVersion);
           setRentPaymentRead(error ? null : { tenantId: tenant.id, data });
         });
     } else {
@@ -222,7 +224,7 @@ export default function HomeDashboard() {
       supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
         .then(({ data, error }) => {
           if (!active || error || !data) return;
-          setCachedRentDue(tenant.id, data);
+          setCachedRentDue(tenant.id, data, rdVersion);
           setRentPaymentRead({ tenantId: tenant.id, data });
         });
     }
@@ -242,8 +244,9 @@ export default function HomeDashboard() {
 
   async function fetchBalance(background = false) {
     if (!background) setBalance({ state: "loading" });
+    const version = getBalanceVersion();
     const result = await fetchTenantBalance(supabase);
-    if (tenant?.id) setCachedBalance(tenant.id, result);
+    if (tenant?.id) setCachedBalance(tenant.id, result, version);
     setBalance(result);
   }
 

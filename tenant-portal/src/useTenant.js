@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { buildTenantProfile } from "./tenantProfile";
+import { invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 const CACHE_KEY = "modus_tenant_cache";
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
@@ -22,6 +23,8 @@ function writeCache(data) {
 
 export function clearTenantCache() {
   try { sessionStorage.removeItem(CACHE_KEY); } catch {}
+  // Also clear the module-level financial data cache so a new session starts fresh.
+  invalidateTenantFinancials(null);
 }
 
 export function useTenant() {

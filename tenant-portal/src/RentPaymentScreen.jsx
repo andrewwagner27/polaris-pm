@@ -6,7 +6,7 @@ import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { A3_ENABLED } from "./lib/release";
-import { getCachedRentDue, setCachedRentDue, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
+import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 
 const C = {
@@ -150,14 +150,11 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
         setBankName(pmData?.us_bank_account?.bank_name || "Bank account");
         setLast4(pmData?.us_bank_account?.last4 || "****");
 
-        // Deactivate any existing active methods for this tenant before saving the new one,
-        // so there is never more than one active row (prevents the .maybeSingle() ambiguity).
-        await supabase.from("tenant_payment_methods")
-          .update({ status: "inactive" })
-          .eq("tenant_id", tenant.id)
-          .eq("status", "active");
-
-        await supabase.from("tenant_payment_methods").upsert({
+        // Atomic bank replacement: save the new method FIRST, then retire the old one.
+        // If the upsert fails the previous method stays active (no gap in coverage).
+        // If the deactivation fails there are two active rows, but checkSaved orders by
+        // created_at DESC so the new method is always returned first.
+        const { error: upsertError } = await supabase.from("tenant_payment_methods").upsert({
           tenant_id:                tenant.id,
           stripe_customer_id:       data.customer_id,
           stripe_payment_method_id: pmId,
@@ -165,6 +162,15 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
           last4:     pmData?.us_bank_account?.last4 || "****",
           status:    "active",
         }, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
+
+        if (upsertError) { setError("Failed to save your bank account. Please try again."); setStep("idle"); return; }
+
+        // Only deactivate old methods after the new one is confirmed saved.
+        await supabase.from("tenant_payment_methods")
+          .update({ status: "inactive" })
+          .eq("tenant_id", tenant.id)
+          .eq("status", "active")
+          .neq("stripe_payment_method_id", pmId);
 
         setSavedMethod({
           tenant_id: tenant.id,
@@ -318,11 +324,12 @@ export default function RentPaymentScreen() {
       if (cached) setDue(cached);
       else setDue(null);
     }
+    const version = getRentDueVersion();
     const { data, error } = A3_ENABLED
       ? await supabase.rpc("a3_pay_rent_due", { p_tenant: tenant.id })
       : await supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id });
     const resolved = error || !data ? { ledger_active: false, unavailable: true } : data;
-    if (!error && data && tenant?.id) setCachedRentDue(tenant.id, data);
+    if (!error && data && tenant?.id) setCachedRentDue(tenant.id, data, version);
     setDue(resolved);
   }
 

@@ -53,11 +53,16 @@ serve(async (req) => {
     }
 
     if (!customerId) {
+      // Idempotency key scoped to tenant_id prevents concurrent requests from creating
+      // multiple Stripe Customers for the same tenant. Stripe deduplicates requests
+      // sharing the same key within a 24-hour window.
+      const idempotencyKey = `create-customer-${tenant_id}`;
       const customerRes = await fetch("https://api.stripe.com/v1/customers", {
         method: "POST",
         headers: {
           Authorization: `Bearer ${stripeSecretKey}`,
           "Content-Type": "application/x-www-form-urlencoded",
+          "Idempotency-Key": idempotencyKey,
         },
         body: new URLSearchParams({
           email: customer_email || caller.user.email || "",

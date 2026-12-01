@@ -4,7 +4,7 @@ import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import { ledgerToActivity } from "./lib/accounting";
 import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents } from "./lib/tenantFinancials";
-import { getCachedLedger, setCachedLedger } from "./lib/tenantFinancialCache";
+import { getCachedLedger, setCachedLedger, getLedgerVersion } from "./lib/tenantFinancialCache";
 
 const C = {
   bg:"#F5F3EE",surface:"#FFFFFF",raised:"#F8F7F4",border:"#E4E1DA",
@@ -46,8 +46,9 @@ export default function ActivityLedger() {
 
   async function fetchLedger(background = false) {
     if (!background) setFetching(true);
+    const version = getLedgerVersion();
     const result = await fetchTenantLedger(supabase);
-    if (tenant?.id) setCachedLedger(tenant.id, result);
+    if (tenant?.id) setCachedLedger(tenant.id, result, version);
     setLedger(result);
     if (result.mode !== "ledger") {
       // No authoritative ledger: list the payment records as they are. No charges are invented and no

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { useTenant } from "./useTenant";
+import { useTenant, clearTenantCache } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 
 const C = {
@@ -157,7 +157,7 @@ export default function AccountScreen() {
                 </div>
 
                 {/* Sign out */}
-                <button onClick={async()=>{ await supabase.auth.signOut(); navigate("/login"); }}
+                <button onClick={async()=>{ clearTenantCache(); await supabase.auth.signOut(); navigate("/login"); }}
                   style={{ padding:"11px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,color:C.red,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",width:"100%" }}>
                   Sign Out
                 </button>
