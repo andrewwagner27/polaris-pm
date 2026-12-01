@@ -20,29 +20,27 @@ test("unreleased capabilities are not advertised and rent payment availability i
 });
 
 test("no invented metrics, customer claims or testimonials", () => {
-  for (const re of [/Units managed/, /Monthly SaaS fees/, /Join landlords/, /testimonial/i, /trusted by/i, /\b\d+\+? (landlords|customers|units|properties)\b/i, /\d+% (faster|less|more)/i, /★|rating/i]) {
+  for (const re of [/Units managed/, /Monthly SaaS fees/, /Join landlords/, /testimonial/i, /trusted by/i, /\b\d+\+? (landlords|customers|units|properties)\b/i, /\d+% (faster|less|more)/i, /★|\brating\b/i]) {
     assert.doesNotMatch(copy, re, String(re));
   }
 });
 
-test("product visuals are decorative mockups labelled as sample data", () => {
-  for (const name of ["DashboardMock", "DecisionMock", "PhoneMock"]) {
-    const body = src.slice(src.indexOf(`function ${name}(`), src.indexOf("\n}\n", src.indexOf(`function ${name}(`)));
-    assert.match(body, /aria-hidden="true"/, `${name} is hidden from assistive tech`);
-  }
-  assert.equal((src.match(/<figcaption>[^<]*sample[^<]*<\/figcaption>/gi) || []).length, 3);
-  const home = src.slice(src.indexOf('{page === "home" && <>'), src.indexOf("</main>"));
-  assert.doesNotMatch(home, /<img /, "homepage uses product mockups");
-  assert.match(src, /<img src=\{aboutRowhouses\}[^>]+alt=/, "About photograph has descriptive alt text");
+test("homepage identifies its sample data and uses the resident screenshot", () => {
+  assert.match(src, /Interactive demo · Sample data/);
+  assert.match(src, /import residentScreenshot from "\.\/assets\/demo-resident-home\.webp"/);
+  assert.match(src, /<img src=\{residentScreenshot\}[^>]+alt=/);
+  assert.match(src, /<img src=\{aboutRowhouses\}[^>]+alt=/);
 });
 
-test("the required headlines and calls to action are present and routed", () => {
-  for (const s of ["Property management, without the busywork.", "Know what needs your attention. Instantly.",
-    "A better experience for the people who call your properties home.", "Less administration. More ownership.",
-    "Stay organized", "Respond faster", "Stay in control"]) assert.ok(src.includes(s), s);
-  assert.equal((src.match(/href="#maintenance-tour" className="lp-btn lp-btn-gold">See how maintenance works/g) || []).length, 2);
-  assert.match(src, /href="\/login" onClick=\{go\("\/login"\)\} className="lp-btn lp-btn-quiet">Tenant portal</);
+test("interactive homepage and access form are connected through the existing routes", () => {
+  assert.match(src, /Run your rentals with a clear view of what’s happening\./);
+  assert.match(src, /<MaintenanceTour\/>/);
   assert.match(src, /id="maintenance-tour"[^>]+aria-labelledby="maintenance-tour-title"/);
+  assert.match(src, /id="request-access"[^>]+aria-labelledby="mx-pilot-title"/);
+  assert.match(src, /<ContactModus pilot\/>/);
+  assert.match(src, /fetch\("\/api\/contact"/);
+  assert.match(src, /money\.format\(income - expenses\)/);
+  assert.match(src, /href="\/login" onClick=\{go\("\/login"\)\}>Resident login/);
 });
 
 test("mobile header: accessible menu button holds both logins; desktop links hide on phones", () => {
@@ -54,7 +52,7 @@ test("mobile header: accessible menu button holds both logins; desktop links hid
 });
 
 test("layout collapses on phones and respects reduced motion", () => {
-  assert.match(src, /\.lp-hero h1 \{ font-size: clamp\(34px, 6vw, 60px\);/);
+    assert.match(src, /\.mx-hero-inner\{grid-template-columns:1fr/);
   assert.match(src, /\.lp-cta \.lp-btn \{ flex: 1 1 100%; \}/);
   assert.match(src, /\.lp-split, \.lp-split-rev \{ grid-template-columns: minmax\(0, 1fr\);/);
   assert.match(src, /@media \(prefers-reduced-motion: reduce\)/);
