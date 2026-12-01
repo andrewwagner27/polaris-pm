@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 .env
+
+# Playwright
+e2e/fixtures/*.json
+e2e/results/
+playwright-report/
