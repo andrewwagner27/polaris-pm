@@ -12,7 +12,7 @@ import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
-import { fetchLandlordBalances, rentStanding } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
 
 const C = {
   bg:       "#0B0D10",
@@ -748,7 +748,14 @@ export default function LandlordFinancials() {
   const tenantMap = {};
   tenants.forEach(t => { tenantMap[t.id] = t; });
 
-  const filteredPayments  = tenantFilter==="all" ? payments  : payments.filter(p=>p.tenant_id===tenantFilter);
+  const filteredPayments  = tenantFilter==="all" ? payments : (() => {
+    const selected = tenantMap[tenantFilter];
+    const unitId = selected?.unit_id;
+    const coSet = unitId
+      ? new Set(tenants.filter(t => t.unit_id === unitId).map(t => t.id))
+      : new Set([tenantFilter]);
+    return payments.filter(p => coSet.has(p.tenant_id));
+  })();
   const filteredCharges   = tenantFilter==="all" ? recurringCharges : recurringCharges.filter(c=>c.tenant_id===tenantFilter);
 
   const [now]     = useState(() => new Date());   // one clock per visit
@@ -764,7 +771,15 @@ export default function LandlordFinancials() {
   // Balances come only from the receivables ledger. Without it Modus doesn't know who owes what, so nothing is inferred
   // from "no payment recorded this month".
   const ledger = balances.mode === "ledger";
-  const owing  = ledger ? tenants.filter(t => rentStanding(t, balances).status === "owes") : [];
+  const pendingByLeaseLocal = new Map();
+  for (const p of payments) {
+    if (p.status === "pending" && p.lease_id)
+      pendingByLeaseLocal.set(p.lease_id, (pendingByLeaseLocal.get(p.lease_id) || 0) + paymentCents(p));
+  }
+  const owing  = ledger ? tenants.filter(t => {
+    if (balances.coTenantIds?.has(t.id)) return false;
+    return effectiveStanding(t, balances, { pendingByLease: pendingByLeaseLocal, leaseByTenant: balances.leaseByTenant }).status === "owes";
+  }) : [];
 
   // Exceptions worth acting on, listed only when they exist.
   const since = now.getTime() - 60 * 864e5;

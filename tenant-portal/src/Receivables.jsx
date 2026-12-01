@@ -292,14 +292,28 @@ export default function Receivables({ tenants, onChanged }) {
             <table style={{ width:"100%",borderCollapse:"collapse" }}>
               <thead><tr><TH>Tenant</TH><TH>Property</TH><TH right>Open</TH><TH right>Credit</TH><TH right>Balance</TH></tr></thead>
               <tbody>
-                {balances.map(r=>(
-                  <tr key={r.tenant_id} style={{ cursor:"pointer" }} onClick={()=>navigate(`/landlord/tenants/${r.tenant_id}`)}>
-                    <TD bold>{r.tenant_name}</TD><TD>{r.property_name||"—"}</TD>
-                    <TD right>{fmtCents(r.open_cents)}</TD>
-                    <TD right color={C.blue}>{Number(r.credit_cents)?fmtCents(r.credit_cents):"—"}</TD>
-                    <TD right bold color={Number(r.balance_cents)>0?C.red:C.green}>{fmtCents(r.balance_cents)}</TD>
-                  </tr>
-                ))}
+                {(() => {
+                  // Group by unit_id to avoid showing duplicate rows for co-tenants on the same lease.
+                  // The balance is a lease-level obligation — show it once, attributed to the lease unit.
+                  const unitMap = new Map();
+                  for (const r of balances) {
+                    const unitId = tenants?.find(t => t.id === r.tenant_id)?.unit_id || r.tenant_id;
+                    if (!unitMap.has(unitId)) {
+                      unitMap.set(unitId, { ...r, _unitId: unitId, _tenantIds: [r.tenant_id] });
+                    } else {
+                      const existing = unitMap.get(unitId);
+                      existing._tenantIds.push(r.tenant_id);
+                    }
+                  }
+                  return [...unitMap.values()].map(r => (
+                    <tr key={r._unitId} style={{ cursor:"pointer" }} onClick={()=>navigate(`/landlord/tenants/${r.tenant_id}`)}>
+                      <TD bold>{r.tenant_name}</TD><TD>{r.property_name||"—"}</TD>
+                      <TD right>{fmtCents(r.open_cents)}</TD>
+                      <TD right color={C.blue}>{Number(r.credit_cents)?fmtCents(r.credit_cents):"—"}</TD>
+                      <TD right bold color={Number(r.balance_cents)>0?C.red:C.green}>{fmtCents(r.balance_cents)}</TD>
+                    </tr>
+                  ));
+                })()}
               </tbody>
             </table>
           </div>

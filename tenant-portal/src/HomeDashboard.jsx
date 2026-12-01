@@ -245,7 +245,12 @@ export default function HomeDashboard() {
 
   async function fetchBalance(background = false) {
     if (!background) setBalance({ state: "loading" });
-    setBalance(await fetchTenantBalance(supabase));
+    const version = getBalanceVersion();
+    const result = await fetchTenantBalance(supabase);
+    // Guard against stale writes: if a newer fetch finished while this one was in-flight, discard.
+    if (version !== getBalanceVersion()) return;
+    if (tenant?.id) setCachedBalance(tenant.id, result, version);
+    setBalance(result);
   }
 
   if (loading) return (
