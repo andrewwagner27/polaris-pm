@@ -350,6 +350,14 @@ export default function MessagingScreen() {
             ➤
           </button>
         </div>
+
+        {/* Persistent AI disclaimer — always visible below the input */}
+        <div role="note" aria-label="AI disclaimer" style={{ background:C.raised, borderTop:`1px solid ${C.border}`, padding:"6px 16px", fontSize:11, color:C.textMuted, lineHeight:1.5, flexShrink:0, textAlign:"center" }}>
+          AI-generated responses may contain errors.{" "}
+          <a href="/terms" style={{ color:C.textSub, textDecoration:"underline" }}>Terms of Use</a>
+          {" · "}
+          <a href="/privacy" style={{ color:C.textSub, textDecoration:"underline" }}>Privacy Policy</a>
+        </div>
       </div>
     </TenantLayout>
   );

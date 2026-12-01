@@ -105,7 +105,13 @@ export default function LandlordDashboard() {
 
   const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], balances: { mode: "loading", byTenant: new Map() } };
   const now = new Date();
-  const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, now });
+  const pendingByUnit = new Map();
+  for (const p of d.payments) {
+    if (p.status === "pending" && p.unit_id) {
+      pendingByUnit.set(p.unit_id, (pendingByUnit.get(p.unit_id) || 0) + paymentCents(p));
+    }
+  }
+  const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, pendingByUnit, now });
   const shown = showAllAttention ? attention : attention.slice(0, 6);
 
   const occupied = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
@@ -122,7 +128,10 @@ export default function LandlordDashboard() {
   const urgentMaint = d.tickets.filter((t) => t.is_emergency || t.priority === "urgent").length;
   const leasesSoon = d.tenants.filter((t) => { if (!t.lease_end) return false; const days = (new Date(`${t.lease_end}T12:00:00`) - now) / 864e5; return days >= 0 && days <= 60; }).length;
   const ledger = d.balances?.mode === "ledger";
-  const owing = ledger ? d.tenants.filter((t) => rentStanding(t, d.balances).status === "owes").length : null;
+  const owing = ledger ? d.tenants.filter((t) => {
+    if (d.balances.coTenantIds?.has(t.id)) return false;
+    return rentStanding(t, d.balances).status === "owes";
+  }).length : null;
   const usd = (c) => `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
 
   const rentRoll = d.units.map((u) => {

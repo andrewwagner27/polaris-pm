@@ -156,7 +156,7 @@ export function balancePresentation(balance) {
 
 // → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents) }. Never throws.
 export async function fetchLandlordBalances(client, { asOf } = {}) {
-  const none = (mode) => ({ mode, byTenant: new Map() });
+  const none = (mode) => ({ mode, byTenant: new Map(), coTenantIds: new Set() });
   try {
     const st = await client.rpc("a2_status");
     if (st?.error || !st?.data) return none("error");
@@ -164,13 +164,21 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     const r = await client.rpc("a2_tenant_balances", { p_as_of: asOf ?? null, p_scope: "portfolio", p_scope_id: null });
     if (r?.error || !Array.isArray(r?.data)) return none("error");
     const byTenant = new Map();
+    const coTenantIds = new Set();
+    const seenLeases = new Set();
     for (const row of r.data) {
       const c = row?.balance_cents;
-      if (row?.tenant_id && c != null && c !== "" && Number.isFinite(Number(c))) {
-        byTenant.set(row.tenant_id, (byTenant.get(row.tenant_id) ?? 0) + Math.round(Number(c)));
+      if (!row?.tenant_id || c == null || c === "" || !Number.isFinite(Number(c))) continue;
+      byTenant.set(row.tenant_id, Math.round(Number(c)));
+      if (row.lease_id) {
+        if (seenLeases.has(row.lease_id)) {
+          coTenantIds.add(row.tenant_id); // secondary co-tenant: same lease, skip for alerts/counts
+        } else {
+          seenLeases.add(row.lease_id);
+        }
       }
     }
-    return { mode: "ledger", byTenant };
+    return { mode: "ledger", byTenant, coTenantIds };
   } catch {
     return none("error");
   }
