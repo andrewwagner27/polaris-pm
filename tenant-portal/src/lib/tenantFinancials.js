@@ -166,7 +166,9 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     const byTenant = new Map();
     for (const row of r.data) {
       const c = row?.balance_cents;
-      if (row?.tenant_id && c != null && c !== "" && Number.isFinite(Number(c))) byTenant.set(row.tenant_id, Math.round(Number(c)));
+      if (row?.tenant_id && c != null && c !== "" && Number.isFinite(Number(c))) {
+        byTenant.set(row.tenant_id, (byTenant.get(row.tenant_id) ?? 0) + Math.round(Number(c)));
+      }
     }
     return { mode: "ledger", byTenant };
   } catch {

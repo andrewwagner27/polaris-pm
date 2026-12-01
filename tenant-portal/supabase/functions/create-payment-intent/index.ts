@@ -90,6 +90,19 @@ serve(async (req) => {
 
     const unit_id = tenant.unit_id || null;
 
+    // Resolve lease membership so the idempotency token and payment are lease-scoped.
+    // Pre-migration: lease_tenants does not exist → 42P01 → fall back to tenant-level (lease_id = null).
+    // Post-migration: table exists, so any error other than 42P01 is unexpected and must surface.
+    const { data: leaseMember, error: leaseLookupError } = await supabase
+      .from("lease_tenants")
+      .select("lease_id")
+      .eq("tenant_id", tenant_id)
+      .maybeSingle();
+    if (leaseLookupError && leaseLookupError.code !== "42P01") {
+      return json(req, { error: "Could not verify lease membership. Please try again." }, 503);
+    }
+    const lease_id: string | null = leaseMember?.lease_id ?? null;
+
     // The owner's Stripe account: tenant → unit → property → properties.owner_email → landlords.email.
     const { data: unit } = unit_id
       ? await supabase.from("units").select("property_id").eq("id", unit_id).maybeSingle()
@@ -131,6 +144,7 @@ serve(async (req) => {
     const { data: tokenRows, error: tokenErr } = await supabase.rpc("acquire_payment_token", {
       p_tenant: tenant_id,
       p_context: tokenContext,
+      ...(lease_id ? { p_lease_id: lease_id } : {}),
     });
     if (tokenErr || !tokenRows?.length) {
       return json(req, { error: "Could not secure a payment slot. Please try again." }, 409);
@@ -196,6 +210,7 @@ serve(async (req) => {
     const { error: recordError } = await supabase.from("payments").upsert([{
       tenant_id,
       unit_id,
+      lease_id: lease_id || null,
       amount_cents,
       platform_fee_cents: ownerStripeAccountId ? platformFee : 0,
       owner_stripe_account: ownerStripeAccountId || null,

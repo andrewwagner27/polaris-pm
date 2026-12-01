@@ -322,7 +322,16 @@ const BALANCE_SUMS = ["open_cents", "credit_cents", "balance_cents"];
 
 export function balanceTotals(rows) {
   const t = Object.fromEntries(BALANCE_SUMS.map(k => [k, 0]));
-  for (const r of rows || []) for (const k of BALANCE_SUMS) t[k] += Number(r[k] || 0);
+  const seenLeases = new Set();
+  for (const r of rows || []) {
+    // Lease-owned charges are fanned out to each co-tenant in a2_tenant_balances.
+    // Count each shared obligation only once in portfolio totals.
+    if (r.lease_id) {
+      if (seenLeases.has(r.lease_id)) continue;
+      seenLeases.add(r.lease_id);
+    }
+    for (const k of BALANCE_SUMS) t[k] += Number(r[k] || 0);
+  }
   return t;
 }
 
