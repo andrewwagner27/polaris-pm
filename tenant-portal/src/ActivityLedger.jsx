@@ -4,6 +4,7 @@ import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import { ledgerToActivity } from "./lib/accounting";
 import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents } from "./lib/tenantFinancials";
+import { getCachedLedger, setCachedLedger } from "./lib/tenantFinancialCache";
 
 const C = {
   bg:"#F5F3EE",surface:"#FFFFFF",raised:"#F8F7F4",border:"#E4E1DA",
@@ -32,12 +33,21 @@ export default function ActivityLedger() {
   const [fetching, setFetching] = useState(true);
 
   useEffect(() => {
-    if (tenant?.id) fetchLedger();
+    if (!tenant?.id) return;
+    const cached = getCachedLedger(tenant.id);
+    if (cached) {
+      setLedger(cached);
+      setFetching(false);
+      fetchLedger(true); // background refresh
+    } else {
+      fetchLedger(false);
+    }
   }, [tenant?.id]);
 
-  async function fetchLedger() {
-    setFetching(true);
+  async function fetchLedger(background = false) {
+    if (!background) setFetching(true);
     const result = await fetchTenantLedger(supabase);
+    if (tenant?.id) setCachedLedger(tenant.id, result);
     setLedger(result);
     if (result.mode !== "ledger") {
       // No authoritative ledger: list the payment records as they are. No charges are invented and no
@@ -47,7 +57,7 @@ export default function ActivityLedger() {
     } else {
       setRecords(null);
     }
-    setFetching(false);
+    if (!background) setFetching(false);
   }
 
   if (loading) return <div style={{ display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:C.bg,color:C.textMuted,fontFamily:"var(--m-font)",fontSize:14 }}>Loading…</div>;

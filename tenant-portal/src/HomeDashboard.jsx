@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents } from "./lib/tenantFinancials";
+import { getCachedBalance, setCachedBalance, getCachedRentDue, setCachedRentDue } from "./lib/tenantFinancialCache";
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
@@ -190,18 +191,41 @@ export default function HomeDashboard() {
   const [messages, setMessages]       = useState([]);
   const [unreadTotal, setUnreadTotal]   = useState(null);
   const [msgsLoading, setMsgsLoading]   = useState(true);
-  const [balance, setBalance]           = useState({ state: "loading" });
+  // Seed from cache so navigation never shows a loading flash for already-fetched data.
+  const [balance, setBalance]           = useState(() => getCachedBalance(null) || { state: "loading" });
   // undefined while in-flight; null on error; object when resolved
   const [rentPaymentRead, setRentPaymentRead] = useState(undefined);
 
   useEffect(() => {
     if (!(user && tenant?.id)) return;
-    fetchMessages(); fetchBalance();
+    // Restore from cache immediately (stale-while-revalidate: show known data, refresh in background).
+    const cachedBal = getCachedBalance(tenant.id);
+    if (cachedBal) setBalance(cachedBal);
+    const cachedDue = getCachedRentDue(tenant.id);
+    if (cachedDue) setRentPaymentRead({ tenantId: tenant.id, data: cachedDue });
+
+    fetchMessages();
+    // Only show "loading" if we have no cached data at all.
+    if (!cachedBal) fetchBalance();
+    else fetchBalance(true);   // background refresh
+
     let active = true;
-    supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
-      .then(({ data, error }) => {
-        if (active) setRentPaymentRead(error ? null : { tenantId: tenant.id, data });
-      });
+    if (!cachedDue) {
+      supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (!error && data) setCachedRentDue(tenant.id, data);
+          setRentPaymentRead(error ? null : { tenantId: tenant.id, data });
+        });
+    } else {
+      // Background refresh without clearing current value
+      supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
+        .then(({ data, error }) => {
+          if (!active || error || !data) return;
+          setCachedRentDue(tenant.id, data);
+          setRentPaymentRead({ tenantId: tenant.id, data });
+        });
+    }
     return () => { active = false; };
   }, [user, tenant?.id]);
 
@@ -216,9 +240,11 @@ export default function HomeDashboard() {
     setMsgsLoading(false);
   }
 
-  async function fetchBalance() {
-    setBalance({ state: "loading" });
-    setBalance(await fetchTenantBalance(supabase));
+  async function fetchBalance(background = false) {
+    if (!background) setBalance({ state: "loading" });
+    const result = await fetchTenantBalance(supabase);
+    if (tenant?.id) setCachedBalance(tenant.id, result);
+    setBalance(result);
   }
 
   if (loading) return (

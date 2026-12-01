@@ -25,21 +25,52 @@ serve(async (req) => {
       return json(req, { error: "Not authorized for this tenant" }, 403);
     }
 
-    // Create or retrieve Stripe customer
-    const customerRes = await fetch("https://api.stripe.com/v1/customers", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${stripeSecretKey}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-      body: new URLSearchParams({
-        email: customer_email || caller.user.email || "",
-        name: customer_name || "",
-        "metadata[tenant_id]": tenant_id,
-      }),
-    });
-    const customer = await customerRes.json();
-    if (customer.error) throw new Error(customer.error.message);
+    // Retrieve existing Stripe customer or create a new one.
+    // Always reusing the same customer ensures that saved payment methods (attached to it)
+    // remain valid for future payments. Creating a new customer on every setup-intent
+    // was the root cause of the "bank account disappears" bug.
+    let customerId: string | null = null;
+
+    const { data: existingSaved } = await supabase
+      .from("tenant_payment_methods")
+      .select("stripe_customer_id")
+      .eq("tenant_id", tenant_id)
+      .not("stripe_customer_id", "is", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (existingSaved?.stripe_customer_id) {
+      // Verify the customer still exists and is not deleted in Stripe.
+      const verifyRes = await fetch(
+        `https://api.stripe.com/v1/customers/${encodeURIComponent(existingSaved.stripe_customer_id)}`,
+        { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+      );
+      const existing = await verifyRes.json();
+      if (!existing.error && !existing.deleted) {
+        customerId = existing.id;
+      }
+    }
+
+    if (!customerId) {
+      const customerRes = await fetch("https://api.stripe.com/v1/customers", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${stripeSecretKey}`,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: new URLSearchParams({
+          email: customer_email || caller.user.email || "",
+          name: customer_name || "",
+          "metadata[tenant_id]": tenant_id,
+        }),
+      });
+      const newCustomer = await customerRes.json();
+      if (newCustomer.error) throw new Error(newCustomer.error.message);
+      customerId = newCustomer.id;
+    }
+
+    const customer = { id: customerId };
 
     // Create SetupIntent for ACH Direct Debit
     const setupRes = await fetch("https://api.stripe.com/v1/setup_intents", {

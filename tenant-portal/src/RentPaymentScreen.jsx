@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { A3_ENABLED } from "./lib/release";
+import { getCachedRentDue, setCachedRentDue, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 
 const C = {
@@ -100,8 +101,15 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
   useEffect(() => {
     async function checkSaved() {
       if (!tenant?.id) { setLoadingMethod(false); return; }
+      // Use maybeSingle + limit(1) so multiple active rows (caused by prior duplicate upserts)
+      // don't throw and silently hide the saved method.
       const { data } = await supabase.from("tenant_payment_methods")
-        .select("*").eq("tenant_id", tenant.id).eq("status", "active").single();
+        .select("*")
+        .eq("tenant_id", tenant.id)
+        .eq("status", "active")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
       if (data) setSavedMethod(data);
       setLoadingMethod(false);
     }
@@ -142,6 +150,13 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
         setBankName(pmData?.us_bank_account?.bank_name || "Bank account");
         setLast4(pmData?.us_bank_account?.last4 || "****");
 
+        // Deactivate any existing active methods for this tenant before saving the new one,
+        // so there is never more than one active row (prevents the .maybeSingle() ambiguity).
+        await supabase.from("tenant_payment_methods")
+          .update({ status: "inactive" })
+          .eq("tenant_id", tenant.id)
+          .eq("status", "active");
+
         await supabase.from("tenant_payment_methods").upsert({
           tenant_id:                tenant.id,
           stripe_customer_id:       data.customer_id,
@@ -149,7 +164,7 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
           bank_name: pmData?.us_bank_account?.bank_name || "Bank",
           last4:     pmData?.us_bank_account?.last4 || "****",
           status:    "active",
-        });
+        }, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
 
         setSavedMethod({
           tenant_id: tenant.id,
@@ -203,6 +218,8 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
       setStep(savedMethod ? "idle" : "linked");
       return;
     }
+    // Invalidate cached financial data so Home and Pay Rent refresh after payment.
+    invalidateTenantFinancials(tenant?.id);
     setStep("success");
   }
 
@@ -294,15 +311,30 @@ export default function RentPaymentScreen() {
   const { tenant, user } = useTenant();
   const [due, setDue] = useState(null);   // from the tenant's ledger; null while loading
 
-  async function loadDue() {
+  async function loadDue(background = false) {
+    if (!background) {
+      // Show cached data immediately if available; fall through to fetch regardless.
+      const cached = tenant?.id ? getCachedRentDue(tenant.id) : null;
+      if (cached) setDue(cached);
+      else setDue(null);
+    }
     const { data, error } = A3_ENABLED
       ? await supabase.rpc("a3_pay_rent_due", { p_tenant: tenant.id })
       : await supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id });
-    setDue(error || !data ? { ledger_active: false, unavailable: true } : data);
+    const resolved = error || !data ? { ledger_active: false, unavailable: true } : data;
+    if (!error && data && tenant?.id) setCachedRentDue(tenant.id, data);
+    setDue(resolved);
   }
 
   useEffect(() => {
-    if (tenant?.id) loadDue();
+    if (!tenant?.id) return;
+    const cached = getCachedRentDue(tenant.id);
+    if (cached) {
+      setDue(cached);
+      loadDue(true);   // background refresh
+    } else {
+      loadDue();
+    }
   }, [tenant?.id]);
 
   const payableCents = Number(due?.payable_cents) || 0;
