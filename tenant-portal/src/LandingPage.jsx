@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import aboutRowhouses from "./assets/about-rowhouses.webp";
+import residentScreenshot from "./assets/demo-resident-home.webp";
 
 // Marketing page. Product visuals are CSS mockups of the real Modus screens with illustrative sample data (no
 // screenshots of real tenants, no invented customers or metrics). About and FAQ describe online payments only
@@ -140,12 +141,6 @@ function PhoneMock() {
     </div>
   );
 }
-
-const BENEFITS = [
-  { icon: "organize", title: "Stay organized", text: "Your properties, tenants, and requests in one place." },
-  { icon: "respond",  title: "Respond faster", text: "See urgent issues and decisions before they become problems." },
-  { icon: "control",  title: "Stay in control", text: "Approve contractors, review work, and oversee your portfolio." },
-];
 
 const TOUR_STEPS = [
   { role: "Resident portal", title: "Report a dripping faucet", status: "Draft", detail: "Unit 2 · Kitchen · Photo attached", action: "Submit sample request" },
@@ -306,7 +301,127 @@ function ModusFaq() {
   );
 }
 
-function ContactModus() {
+const VIEWS = ["Owner Command Center", "Resident Home Portal", "Side-by-Side Sync"];
+const STATUSES = {
+  New: "Your kitchen sink leak was reported. Management is reviewing the request.",
+  Scheduled: "Your repair is scheduled. Check the request for appointment details.",
+  Resolved: "Your repair is marked resolved. Let management know if the leak returns.",
+};
+const SAMPLE_FINANCIALS = {
+  "All Properties": [28400, 10360],
+  "12-Unit Multifamily": [14800, 5260],
+};
+const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
+
+function ChoiceBar({ label, options, value, onChange }) {
+  return (
+    <div className="mx-choices" role="group" aria-label={label}>
+      {options.map(option => (
+        <button type="button" key={option} aria-pressed={value === option} onClick={() => onChange(option)}>
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function PortalFeed({ resident = false, status, title }) {
+  return (
+    <div className={resident ? "mx-panel mx-resident" : "mx-panel mx-owner"}>
+      <span className="mx-label">{resident ? "Resident portal" : "Owner dashboard"}</span>
+      <strong>{title}</strong>
+      <p>{resident ? STATUSES[status] : "Unit 04 · Maintenance queue"}</p>
+      <span className="mx-status">{status}</span>
+    </div>
+  );
+}
+
+function FlagshipHome() {
+  const [view, setView] = useState(VIEWS[0]);
+  const [status, setStatus] = useState("New");
+  const [property, setProperty] = useState("All Properties");
+  const [income, expenses] = SAMPLE_FINANCIALS[property];
+  function startDemo() {
+    setView(VIEWS[2]);
+    document.getElementById("product-preview")?.focus({ preventScroll: true });
+  }
+
+  return (
+    <>
+      <section className="mx-hero">
+        <div className="lp-wrap mx-hero-inner">
+          <div>
+            <h1>Run your rentals with a clear view of what’s happening.</h1>
+            <p>See what needs attention across your rentals. Give residents one place to report repairs and follow updates.</p>
+            <div className="lp-cta">
+              <a className="lp-btn lp-btn-gold" href="#request-access">Request Access</a>
+              <a className="lp-btn lp-btn-quiet" href="#product-preview" onClick={startDemo}>Try Interactive Demo <span aria-hidden="true">↗</span></a>
+            </div>
+          </div>
+          <div className="mx-showcase" id="product-preview" tabIndex={-1}>
+            <ChoiceBar label="Product preview" options={VIEWS} value={view} onChange={setView}/>
+            <div className={"mx-stage" + (view === VIEWS[2] ? " mx-sync" : "")}>
+              {view !== VIEWS[1] && <div className="mx-desktop">
+                <DashboardMock/>
+                <PortalFeed status={status} title="Kitchen sink leak"/>
+              </div>}
+              {view !== VIEWS[0] && <div className="mx-phone">
+                <img src={residentScreenshot} alt="Modus resident home with repair and messaging shortcuts and rent details"/>
+                <PortalFeed resident status={status} title="Kitchen sink leak"/>
+              </div>}
+            </div>
+            {view === VIEWS[2] && <ChoiceBar label="Update the sample repair" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>}
+            <p className="mx-caption">Interactive demo · Sample data</p>
+          </div>
+        </div>
+      </section>
+      <section className="mx-platform" id="platform" aria-labelledby="mx-platform-title">
+        <div className="lp-wrap">
+          <h2 id="mx-platform-title">From the property to the portfolio.</h2>
+          <p className="mx-section-intro">Explore three workflows with a sample portfolio.</p>
+          <div className="mx-bento">
+            <article className="mx-tile mx-wide">
+              <div><h3>Connected Owner &amp; Resident Experience</h3><p>Update a repair and see what each side sees.</p></div>
+              <div className="mx-feed-pair">
+                <PortalFeed resident status={status} title="Kitchen sink leak"/>
+                <PortalFeed status={status} title="Kitchen sink leak"/>
+              </div>
+              <ChoiceBar label="Preview connected updates" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
+            </article>
+            <article className="mx-tile">
+              <h3>Portfolio Performance &amp; NOI</h3>
+              <ChoiceBar label="Filter sample financials by property" options={Object.keys(SAMPLE_FINANCIALS)} value={property} onChange={setProperty}/>
+              <dl className="mx-financials" aria-live="polite">
+                <div><dt>Rental Income</dt><dd>{money.format(income)}</dd></div>
+                <div><dt>Operating Expenses</dt><dd>{money.format(expenses)}</dd></div>
+                <div><dt>Net Operating Income</dt><dd>{money.format(income - expenses)}</dd></div>
+              </dl>
+            </article>
+            <article className="mx-tile">
+              <h3>Maintenance Triage &amp; Follow-Through</h3>
+              <p><strong>Unit 04 · Kitchen Sink Leak</strong></p>
+              <ChoiceBar label="Set sample maintenance status" options={Object.keys(STATUSES)} value={status} onChange={setStatus}/>
+              <PortalFeed resident status={status} title="Resident notification preview"/>
+            </article>
+          </div>
+          <p className="mx-announcement" role="status">{status}: {STATUSES[status]}</p>
+        </div>
+      </section>
+      <MaintenanceTour/>
+      <section className="mx-pilot" id="request-access" aria-labelledby="mx-pilot-title">
+        <div className="lp-wrap mx-pilot-grid">
+          <div>
+            <h2 id="mx-pilot-title">Early Access &amp; Founding Operator Pilot</h2>
+            <p>Start with one property and work directly with Modus on setup. We’ll walk through per-unit pricing and any applicable fees before you decide.</p>
+          </div>
+          <ContactModus pilot/>
+        </div>
+      </section>
+    </>
+  );
+}
+
+function ContactModus({ pilot = false }) {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
   const inFlight = useRef(false);
@@ -316,6 +431,7 @@ function ContactModus() {
     if (inFlight.current) return;
     const form = event.currentTarget;
     const fields = Object.fromEntries(new FormData(form));
+    if (pilot) fields.message = "Founding Operator Pilot request\n\n" + fields.message;
     inFlight.current = true;
     setSending(true);
     setResult(null);
@@ -341,19 +457,19 @@ function ContactModus() {
   }
 
   return (
-    <section className="lp-light lp-ivory">
-      <div className="lp-wrap lp-about-copy lp-contact">
-        <h1>Contact Us</h1>
-        <p>Have a question about Modus? Send us a message. For help with your rental or a maintenance request, contact your property manager in the <a href="/login">resident portal</a>.</p>
+    <section className={pilot ? "mx-intake" : "lp-light lp-ivory"} aria-label={pilot ? "Request access form" : undefined}>
+      <div className={pilot ? "lp-contact" : "lp-wrap lp-about-copy lp-contact"}>
+        {!pilot && <><h1>Contact Us</h1>
+        <p>Have a question about Modus? Send us a message. For help with your rental or a maintenance request, contact your property manager in the <a href="/login">resident portal</a>.</p></>}
         <form onSubmit={submit}>
           <label htmlFor="contact-name">Name</label>
           <input id="contact-name" name="name" autoComplete="name" maxLength={100} required/>
           <label htmlFor="contact-email">Email address</label>
           <input id="contact-email" name="email" type="email" autoComplete="email" maxLength={254} required/>
-          <label htmlFor="contact-message">Message</label>
+          <label htmlFor="contact-message">{pilot ? "Tell us about your portfolio" : "Message"}</label>
           <textarea id="contact-message" name="message" rows={6} maxLength={3000} required/>
           <div hidden><label htmlFor="contact-website">Leave this field empty</label><input id="contact-website" name="website" tabIndex={-1} autoComplete="off"/></div>
-          <button type="submit" className="lp-btn lp-btn-gold" disabled={sending}>{sending ? "Sending…" : "Send message"}</button>
+          <button type="submit" className="lp-btn lp-btn-gold" disabled={sending}>{sending ? "Sending…" : pilot ? "Request Access" : "Send message"}</button>
           <div role="status">{result?.message}</div>
           {result?.error && <p role="alert" className="lp-contact-error">{result.error}</p>}
         </form>
@@ -396,6 +512,12 @@ export default function LandingPage({ page = "home" }) {
 
       {/* ── Header ── */}
       <header className="lp-header">
+        {page === "home" ? <div className="lp-wrap mx-nav">
+          <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
+          <nav aria-label="Main navigation"><a href="#platform">Platform</a><a href="#maintenance-tour">How It Works</a><a href="#request-access">Pricing</a></nav>
+          <div className="mx-nav-actions"><a href="/landlord/login" onClick={go("/landlord/login")}>Log in</a><a href="#request-access" className="lp-btn lp-btn-gold">Request Access</a></div>
+          <button ref={menuBtn} type="button" className="lp-burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="lp-menu" onClick={() => setMenuOpen(v => !v)}><span/><span/><span/></button>
+        </div> : <>
         <div className="lp-wrap lp-header-row">
           <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
           <nav className="lp-nav-desktop" aria-label="Main navigation">
@@ -408,10 +530,12 @@ export default function LandingPage({ page = "home" }) {
             <span/><span/><span/>
           </button>
         </div>
+        </>}
         {menuOpen && (
           <div id="lp-menu" ref={menuRef} className="lp-menu">
             <a href="/landlord/login" onClick={go("/landlord/login")}>Landlord login</a>
             <a href="/login" onClick={go("/login")}>Tenant login</a>
+            {page === "home" && <><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#maintenance-tour" onClick={() => setMenuOpen(false)}>How It Works</a><a href="#request-access" onClick={() => setMenuOpen(false)}>Pricing</a></>}
             <PublicLinks page={page}/>
           </div>
         )}
@@ -421,92 +545,13 @@ export default function LandingPage({ page = "home" }) {
         {page === "about" && <AboutModus/>}
         {page === "faq" && <ModusFaq/>}
         {page === "contact" && <ContactModus/>}
-        {page === "home" && <>
-        {/* ── 1. Hero (dark) ── */}
-        <section className="lp-hero">
-          <div className="lp-wrap">
-            <div className="lp-hero-copy">
-              <h1>Property management, without the busywork.</h1>
-              <p>Track repairs from the first resident report to the final invoice, alongside tenant messages and property records.</p>
-              <div className="lp-cta">
-                <a href="#maintenance-tour" className="lp-btn lp-btn-gold">See how maintenance works</a>
-                <a href="/login" onClick={go("/login")} className="lp-btn lp-btn-quiet">Tenant portal</a>
-              </div>
-            </div>
-            <figure className="lp-hero-visual">
-              <DashboardMock/>
-              <figcaption>The Modus landlord dashboard, shown with sample data.</figcaption>
-            </figure>
-          </div>
-        </section>
-
-        <MaintenanceTour/>
-
-        {/* ── 2. Landlord experience (ivory) ── */}
-        <section className="lp-light lp-ivory">
-          <div className="lp-wrap lp-split">
-            <div className="lp-split-copy">
-              <span className="lp-eyebrow">For landlords</span>
-              <h2>Know what needs your attention. Instantly.</h2>
-              <p>Urgent repairs, quotes to approve and finished work come to the top, organized by property.</p>
-              <ul className="lp-points">
-                <li>Approve contractors and quotes in one step</li>
-                <li>Review completed work before closing a ticket</li>
-                <li>Switch between properties without losing your place</li>
-              </ul>
-            </div>
-            <figure className="lp-split-visual">
-              <DecisionMock/>
-              <figcaption>Sample maintenance decision.</figcaption>
-            </figure>
-          </div>
-        </section>
-
-        {/* ── 3. Tenant experience (light) ── */}
-        <section className="lp-light lp-white">
-          <div className="lp-wrap lp-split lp-split-rev">
-            <figure className="lp-split-visual lp-phone-wrap">
-              <PhoneMock/>
-              <figcaption>Sample tenant home screen.</figcaption>
-            </figure>
-            <div className="lp-split-copy">
-              <span className="lp-eyebrow">For residents</span>
-              <h2>A better experience for the people who call your properties home.</h2>
-              <p>Residents report issues with photos, follow progress, message management, and keep their lease details close.</p>
-            </div>
-          </div>
-        </section>
-
-        {/* ── 4. Benefits (ivory) ── */}
-        <section className="lp-light lp-ivory">
-          <div className="lp-wrap">
-            <div className="lp-benefits">
-              {BENEFITS.map((b) => (
-                <div key={b.title} className="lp-benefit">
-                  <span className="lp-benefit-icon"><Icon d={ICONS[b.icon]} color={GOLD_DEEP}/></span>
-                  <h3>{b.title}</h3>
-                  <p>{b.text}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* ── 5. Final CTA (charcoal) ── */}
-        <section className="lp-final">
-          <div className="lp-wrap">
-            <h2>Less administration. More ownership.</h2>
-            <a href="#maintenance-tour" className="lp-btn lp-btn-gold">See how maintenance works</a>
-            <p className="lp-final-links">Already using Modus? <a href="/landlord/login" onClick={go("/landlord/login")}>Landlord login</a> · <a href="/login" onClick={go("/login")}>Tenant login</a></p>
-          </div>
-        </section>
-        </>}
+        {page === "home" && <FlagshipHome/>}
       </main>
 
       <footer className="lp-footer">
         <div className="lp-wrap lp-footer-row">
           <Wordmark/>
-          <nav aria-label="Footer"><PublicLinks page={page}/></nav>
+          <nav aria-label="Footer"><PublicLinks page={page}/>{page === "home" && <a href="/login" onClick={go("/login")}>Resident login</a>}</nav>
           <span>© {new Date().getFullYear()} Modus Property Management</span>
         </div>
       </footer>
@@ -748,4 +793,65 @@ const CSS = `
   .lp-final { padding: 80px 0; }
 }
 @media (prefers-reduced-motion: reduce) { .lp * { transition: none !important; } }
+
+/* Homepage */
+.mx-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:22px;min-height:72px}
+.mx-nav nav,.mx-nav-actions{display:flex;align-items:center;gap:20px}
+.mx-nav a{text-decoration:none;font-size:14px;white-space:nowrap}
+.mx-nav-actions{justify-self:end}
+.mx-nav-actions .lp-btn{min-height:42px;padding:0 16px;color:#0E1116}
+.mx-hero{position:relative;isolation:isolate;overflow:hidden;background:#0E1116}
+.mx-hero::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.1;background-image:linear-gradient(#929075 1px,transparent 1px),linear-gradient(90deg,#929075 1px,transparent 1px);background-size:52px 52px;mask-image:linear-gradient(90deg,transparent,#000 70%)}
+.mx-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 76% 47%,rgba(199,168,108,0.12),transparent 58%)}
+.mx-hero-inner{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:clamp(26px,4vw,64px);align-items:center;padding-block:76px}
+.mx-hero h1{font-size:clamp(40px,5.4vw,72px);letter-spacing:-.065em;line-height:1.02;text-wrap:balance}
+.mx-hero p{color:#B7BBC4;line-height:1.6}
+.mx-hero-inner>div:first-child>p{max-width:39ch;margin:21px 0 26px;font-size:17px}
+.mx-showcase,.mx-desktop,.mx-stage>*{min-width:0}
+.mx-stage{display:grid;gap:10px;margin:12px 0}
+.mx-stage.mx-sync{grid-template-columns:minmax(0,1fr) minmax(0,.68fr);align-items:start}
+.mx-stage .lp-window{background:#15191F}
+.mx-sync .lp-side,.mx-sync .lp-act,.mx-sync .lp-stats{display:none}
+.mx-sync .lp-window-body{display:block}
+.mx-sync .lp-row{grid-template-columns:auto minmax(0,1fr)}
+.mx-phone{max-width:255px;width:100%;justify-self:center;padding:6px;border:1px solid #5c574a;border-radius:19px;background:#1C2129}
+.mx-phone img{width:100%;display:block;border-radius:13px;margin-bottom:6px}
+.mx-panel{display:grid;gap:6px;padding:13px;border-radius:9px;border:1px solid #ffffff22;min-width:0}
+.mx-panel p{margin:0;font-size:13px}
+.mx-owner{background:#15191F;color:#F5F2EB}
+.mx-owner p{color:#B7BBC4}
+.mx-owner .mx-label{color:#C9A968}
+.mx-desktop>.mx-panel{margin-top:8px}
+.mx-resident{background:#F5F3EE;color:#18181B;border-color:#ddd5c7}
+.mx-resident p{color:#52525B}
+.mx-label{font-size:11px;font-weight:700;color:#7A5C12}
+.mx-status{width:max-content;font-size:11px;padding:3px 7px;border:1px solid #C9A968;border-radius:999px}
+.mx-choices{display:flex;gap:5px;flex-wrap:wrap}
+.mx-choices button{font:inherit;font-size:12px;cursor:pointer;padding:7px 10px;min-height:40px;border:1px solid #8e847264;background:transparent;border-radius:999px;color:inherit}
+.mx-choices button[aria-pressed=true]{background:#C7A86C;color:#0E1116;border-color:#C7A86C;font-weight:700}
+.mx-choices button:focus-visible,.mx-nav a:focus-visible{outline:2px solid #9d7937;outline-offset:3px}
+.mx-caption{font-size:12px;margin:9px 0 0}
+.mx-platform{background:#F5F3EE;color:#18181B;padding-block:72px;border-top:1px solid #E7E2D8;scroll-margin-top:72px}
+.mx-platform h2,.mx-pilot h2{font-size:clamp(30px,4vw,50px);letter-spacing:-.055em;line-height:1.06}
+.mx-section-intro,.mx-tile>p,.mx-tile>div>p{color:#52525B;line-height:1.55}
+.mx-bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:22px}
+.mx-tile{background:#fff;border:1px solid #E7E2D8;border-radius:12px;padding:clamp(16px,3vw,30px);display:grid;align-content:start;gap:13px}
+.mx-tile h3{font-size:clamp(20px,2.3vw,27px);letter-spacing:-.04em;line-height:1.17}
+.mx-tile p{margin:0}
+.mx-wide{grid-column:1/-1}
+.mx-feed-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mx-financials{margin:0;padding:12px;background:#15191F;color:#F5F2EB;border-radius:8px}
+.mx-financials div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 5px}
+.mx-financials div+div{border-top:1px solid #ffffff22}
+.mx-financials dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
+.mx-financials div:last-child{color:#C9A968}
+.mx-announcement{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.mx-pilot{background:#0E1116;border-top:1px solid #32343a;padding-block:72px;scroll-margin-top:72px}
+.mx-pilot-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
+.mx-pilot p{color:#B7BBC4;line-height:1.65;max-width:42ch}
+.mx-intake{color:#18181B}
+.mx-intake form{border-radius:12px;background:#F5F3EE}
+@media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:52px}.mx-hero h1{max-width:16ch}.mx-nav nav,.mx-nav-actions{gap:12px}}
+@media(max-width:720px){.mx-nav{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.mx-nav nav,.mx-nav-actions>a:first-child{display:none}.mx-pilot-grid,.mx-bento{grid-template-columns:1fr}}
+@media(max-width:470px){.mx-stage.mx-sync,.mx-feed-pair{grid-template-columns:1fr}.mx-hero-inner{padding-block:38px}.mx-platform,.mx-pilot{padding-block:45px}}
 `;
