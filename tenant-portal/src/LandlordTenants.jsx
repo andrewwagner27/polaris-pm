@@ -352,11 +352,13 @@ export default function LandlordTenants() {
   }
 
   // Build pendingByLease so effectiveStanding can suppress "owes" → "processing" for in-flight ACH.
+  // Falls back to balances.leaseByTenant for payments created before lease_id was backfilled.
   const pendingByLease = (() => {
     const m = new Map();
     for (const p of payments) {
-      if (p.status === "pending" && p.lease_id) {
-        m.set(p.lease_id, (m.get(p.lease_id) || 0) + paymentCents(p));
+      if (p.status === "pending") {
+        const lId = p.lease_id || balances?.leaseByTenant?.get(p.tenant_id);
+        if (lId) m.set(lId, (m.get(lId) || 0) + paymentCents(p));
       }
     }
     return m;
