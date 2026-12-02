@@ -147,6 +147,29 @@ export function balancePresentation(balance) {
   return { amountText: formatCents(0), detail: "Account current", tone: "clear", available: true };
 }
 
+// ── Per-lease authoritative summary (get_lease_financial_summary RPC) ────────
+// Wraps the SECURITY DEFINER RPC that returns a complete financial snapshot for one lease.
+// Falls back to null gracefully if the RPC doesn't exist yet (migration not yet applied).
+// leaseId: uuid string. asOf: ISO date string or null.
+// Returns the jsonb object from the RPC, or null on any error.
+export async function fetchLeaseFinancialSummary(client, leaseId, asOf = null) {
+  if (!leaseId) return null;
+  try {
+    const r = await client.rpc("get_lease_financial_summary", { p_lease_id: leaseId, p_as_of: asOf ?? null });
+    if (r?.error) {
+      if (r.error.code === "PGRST202" || r.error.message?.includes("function") || r.error.message?.includes("does not exist")) {
+        // Migration not yet applied — silent fallback
+        return null;
+      }
+      console.warn("[fetchLeaseFinancialSummary] RPC error:", r.error.message);
+      return null;
+    }
+    return r?.data ?? null;
+  } catch {
+    return null;
+  }
+}
+
 // ── Landlord views: each tenant's standing ─────────────────────────────────
 // Lease defines base rent; recurring charges define billing; ONLY the receivables ledger defines what is owed.
 // Landlord screens (dashboard and reports rent rolls, properties roster, tenant list, tenant detail) previously showed

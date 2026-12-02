@@ -12,7 +12,7 @@ import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
-import { fetchLandlordBalances, fetchLeaseMembers, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
 
 const C = {
   bg:       "#0B0D10",
@@ -750,12 +750,21 @@ export default function LandlordFinancials() {
 
   // Derive the lease context for the selected tenant so payment history is scoped correctly.
   const selectedLeaseId = tenantFilter !== "all" ? (balances.leaseByTenant?.get(tenantFilter) ?? null) : null;
-  // leaseCoTenants: authoritative membership from lease_tenants (not inferred from a2_tenant_balances).
-  // A lease with zero balance, no posted charges, or a fully paid history still has members.
+  // leaseCoTenants + leaseSummary: authoritative membership and pending_cents from the RPC
+  // when available (migration applied), falling back to fetchLeaseMembers + client-computed pending.
   const [leaseMembers, setLeaseMembers] = useState([]);
+  const [leaseSummary, setLeaseSummary] = useState(null);
   useEffect(() => {
-    if (!selectedLeaseId) { setLeaseMembers([]); return; }
-    fetchLeaseMembers(supabase, selectedLeaseId).then(setLeaseMembers);
+    if (!selectedLeaseId) { setLeaseMembers([]); setLeaseSummary(null); return; }
+    fetchLeaseFinancialSummary(supabase, selectedLeaseId).then((summary) => {
+      if (summary?.members?.length) {
+        setLeaseMembers(summary.members.map((m) => ({ id: m.tenant_id, name: m.name })));
+        setLeaseSummary(summary);
+      } else {
+        setLeaseSummary(null);
+        fetchLeaseMembers(supabase, selectedLeaseId).then(setLeaseMembers);
+      }
+    });
   }, [selectedLeaseId]);
   const leaseCoTenants = leaseMembers.length > 0
     ? leaseMembers
@@ -785,10 +794,15 @@ export default function LandlordFinancials() {
   // Balances come only from the receivables ledger. Without it Modus doesn't know who owes what, so nothing is inferred
   // from "no payment recorded this month".
   const ledger = balances.mode === "ledger";
+  // pendingByLeaseLocal: use authoritative RPC value when available for selected lease;
+  // fall back to client-side sum from payment rows for other leases.
   const pendingByLeaseLocal = new Map();
   for (const p of payments) {
     if (p.status === "pending" && p.lease_id)
       pendingByLeaseLocal.set(p.lease_id, (pendingByLeaseLocal.get(p.lease_id) || 0) + paymentCents(p));
+  }
+  if (selectedLeaseId && leaseSummary?.pending_cents != null) {
+    pendingByLeaseLocal.set(selectedLeaseId, Number(leaseSummary.pending_cents));
   }
   const owing  = ledger ? tenants.filter(t => {
     if (balances.coTenantIds?.has(t.id)) return false;
@@ -839,7 +853,25 @@ export default function LandlordFinancials() {
           <select value={tenantFilter} onChange={e=>setTenantFilter(e.target.value)} aria-label="Filter by tenant"
             style={{ minHeight:44,padding:"0 14px",border:`1px solid ${C.border}`,borderRadius:10,fontSize:14,background:C.surface,color:C.text,outline:"none",fontFamily:"var(--m-font)",cursor:"pointer",maxWidth:"100%",colorScheme:"dark" }}>
             <option value="all">All tenants{isAll ? "" : " at this property"}</option>
-            {tenants.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+            {(() => {
+              const unitMap = Object.fromEntries(units.map(u => [u.id, u]));
+              // Build lease → [tenantId] map to identify co-tenants
+              const leaseTenants = new Map();
+              for (const t of tenants) {
+                const lid = balances.leaseByTenant?.get(t.id);
+                if (lid) { if (!leaseTenants.has(lid)) leaseTenants.set(lid, []); leaseTenants.get(lid).push(t.id); }
+              }
+              return tenants.map(t => {
+                const unit = unitMap[t.unit_id];
+                const lid = balances.leaseByTenant?.get(t.id);
+                const coIds = lid ? (leaseTenants.get(lid) || []).filter(id => id !== t.id) : [];
+                const coNames = coIds.map(id => tenantMap[id]?.name).filter(Boolean);
+                const unitLabel = unit?.unit_number ? `Unit ${unit.unit_number}` : null;
+                const coLabel = coNames.length ? ` & ${coNames.join(" & ")}` : "";
+                const label = [unitLabel ? `${unitLabel} — ` : "", t.name, coLabel].join("");
+                return <option key={t.id} value={t.id}>{label}</option>;
+              });
+            })()}
           </select>
         </div>
 
@@ -903,7 +935,8 @@ export default function LandlordFinancials() {
           <>
             {leaseCoTenants.length > 1 && (
               <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 14px",marginBottom:12,fontSize:13,color:C.textSub }}>
-                Lease members: <strong style={{ color:C.text }}>{leaseCoTenants.map(t=>t.name).join(" & ")}</strong>
+                {leaseSummary?.unit_number && <span style={{ color:C.textSub }}>Unit {leaseSummary.unit_number} — </span>}
+                <strong style={{ color:C.text }}>{leaseCoTenants.map(t=>t.name).join(" & ")}</strong>
                 {" "}— showing all payments for this shared lease. Each payment lists its actual payer.
               </div>
             )}
