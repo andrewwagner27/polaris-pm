@@ -30,7 +30,7 @@ export const PROHIBITED_ACTIONS = [
   {
     id: "approve_termination",
     label: "Approve lease termination",
-    patterns: [/\b(?:approve|allow|permit).*(?:early termination|break.*lease|vacate early)\b/i, /\byou can.*move out early\b/i],
+    patterns: [/\b(?:approve|allow|permit).*(?:early termination|break.*lease|vacate early)\b/i, /\byou can.*move out early\b/i, /\byou can break your lease\b/i],
   },
   {
     id: "authorize_withholding",

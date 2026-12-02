@@ -11,9 +11,10 @@
 |---|---|---|---|
 | `0001b_extend_leases_for_rpc.sql` | DDL — ADD COLUMN, RLS, FK | Yes — `0001b_rollback_extend_leases.sql` | `leases` + `lease_tenants` tables existing |
 | `0002_lease_financial_summary_rpc.sql` | CREATE FUNCTION (SECURITY DEFINER) | Yes — `DROP FUNCTION IF EXISTS get_lease_financial_summary(uuid, date)` | `0001b` + A2 accounting engine RPCs |
-| `0003_message_integrity.sql` | DDL — ADD COLUMN, trigger | Yes — see rollback below | `messages`, `auth.users`, `properties` tables existing |
+| `0003_message_integrity.sql` | DDL — ADD COLUMN, 2 triggers | Yes — see rollback below | `messages`, `auth.users`, `properties` tables existing |
+| `0004_conversation_holds.sql` | DDL — CREATE TABLE, RLS | Yes — `DROP TABLE IF EXISTS conversation_holds CASCADE` | `tenants`, `auth.users` tables existing |
 
-**Application order: `0001b` → `0002` → `0003` (each is independently safe; 0003 does not depend on 0001b/0002).**
+**Application order: `0001b` → `0002` → `0003` → `0004` (each is independently safe; 0003 and 0004 do not depend on 0001b/0002).**
 
 ---
 
@@ -232,9 +233,12 @@ Once both migrations are applied, the frontend integration can be completed:
 - `original_body text` — first body value, captured automatically on first UPDATE by trigger
 - `legal_hold boolean DEFAULT false` — blocks body edits and DELETE via trigger
 
+**Trigger `capture_original_body` (BEFORE INSERT):**
+- Sets `original_body = body` at row creation — the original is immutable from creation, before any edit occurs
+
 **Trigger `protect_message_integrity` (BEFORE UPDATE OR DELETE):**
 - If `legal_hold = true` on the existing row: raises exception blocking DELETE and body changes
-- On first body UPDATE (while not held): sets `original_body` = old body, appends to `edit_history`, sets `edited_at`
+- On body UPDATE (while not held): appends previous body to `edit_history`, sets `edited_at`; `original_body` is never overwritten (already set at INSERT)
 
 **Indexes:**
 - `idx_messages_property_created` — landlord export queries
@@ -255,6 +259,8 @@ Once both migrations are applied, the frontend integration can be completed:
 ### Rollback
 
 ```sql
+DROP TRIGGER IF EXISTS capture_original_body ON messages;
+DROP FUNCTION IF EXISTS fn_capture_original_body();
 DROP TRIGGER IF EXISTS protect_message_integrity ON messages;
 DROP FUNCTION IF EXISTS fn_protect_message_integrity();
 ALTER TABLE messages
@@ -282,12 +288,45 @@ DROP INDEX IF EXISTS idx_messages_legal_hold;
 
 ---
 
+## Backup verification status
+
+**Most recent verified backup**: `C:\Modus-dev\db-backups\weekly\2026-11-30_020004\modus-db.dump`
+
+| Check | Result |
+|---|---|
+| Restore: no unexpected errors | PASS — 11 errors, all expected (Supabase-only extensions) |
+| Structure: every public/auth/storage table | PASS — 93 tables, 0 missing |
+| Relationships: all foreign keys | PASS — 118/118 |
+| Security: RLS policies | PASS — 102/102 |
+| Functions: public functions | PASS — 160/160 |
+| Data integrity: all rows identical to archive | PASS — 91 tables, 656 rows, 0 mismatches |
+| Orphaned rows | PASS — 0 orphans in core chain |
+
+**Important findings from restore**:
+- `public.messages` = **0 rows** in production. Migration 0003's `original_body` backfill for existing messages is a no-op. Zero risk of incorrect backfill.
+- `public.payments` = 121 rows — confirms payment infrastructure is active.
+- All 160 functions were restored successfully, confirming A2 engine (`a2_tenant_balances`, `a2_open_charges`, etc.) exist in production.
+
+**Restore cluster status**: The restore database was dropped after verification (`"dropped": true` in restore-report.json). The restore-test cluster at port 55432 currently has only default PostgreSQL databases. To restore for migration testing:
+```powershell
+$dump = "C:\Modus-dev\db-backups\weekly\2026-11-30_020004\modus-db.dump"
+& "C:\Program Files\PostgreSQL\17\bin\createdb.exe" -h 127.0.0.1 -p 55432 -U postgres modus_qa
+& "C:\Program Files\PostgreSQL\17\bin\pg_restore.exe" -h 127.0.0.1 -p 55432 -U postgres -d modus_qa --no-owner --no-acl "$dump"
+```
+
+**Correction to prior session claims**: An earlier session stated "RPC validation against production data via restore-test cluster." This is not accurate. The restore-test cluster had no persistent production database loaded at the time of those claims. All validation of migration SQL in this package is based on: (a) code review of the SQL against the known production schema (160 functions, 102 RLS policies confirmed by backup restore-report), and (b) the backup restore-report confirming production schema structure. No live production RPC execution has been performed. Migration approval must be based on code review + backup schema verification alone until an isolated restore with these migrations applied has been confirmed.
+
+---
+
 ## Pre-deployment checklist
 
-- [ ] Run `0001b` on a staging/restore-test copy first and verify no errors
+- [ ] Restore `modus-db.dump` to `modus_qa` database on port 55432 (see command above)
+- [ ] Apply `0001b` to `modus_qa` and verify columns (Steps 2–3)
+- [ ] Apply `0002` to `modus_qa` and run smoke test (Step 5)
+- [ ] Apply `0003` to `modus_qa` and verify trigger (Steps 7–9)
 - [ ] Confirm `leases` and `lease_tenants` tables exist in production (they do — Jaida's payment row links to them)
-- [ ] Confirm `is_landlord()`, `a2_today()`, `a2_is_service()`, `a2_tenant_balances()`, `a2_open_charges()` all exist in production (they power the existing app)
-- [ ] Apply `0001b` during low-traffic window (table locks < 1s each)
+- [ ] Confirm `is_landlord()`, `a2_today()`, `a2_is_service()`, `a2_tenant_balances()`, `a2_open_charges()` all exist in production (confirmed by backup restore-report: 160 functions)
+- [ ] Apply `0001b` to production during low-traffic window (table locks < 1s each)
 - [ ] Verify Step 2 and Step 3 column checks
 - [ ] Apply `0002`
 - [ ] Run smoke test in Step 5
@@ -298,12 +337,73 @@ DROP INDEX IF EXISTS idx_messages_legal_hold;
 
 ---
 
+## Migration 4: `0004_conversation_holds.sql`
+
+### What it creates
+
+**`conversation_holds` table — append-only audit log of management-placed legal holds on entire conversations:**
+- `id uuid` — primary key
+- `tenant_id uuid` — which tenant's conversation is held (references `tenants`)
+- `placed_by uuid` — who placed the hold (references `auth.users`)
+- `placed_at timestamptz` — when
+- `scope text` — `'all_messages'` only (extensible)
+- `reason text` — required; why the hold was placed
+- `released_by uuid` — who released it (NULL until released)
+- `released_at timestamptz` — when released (NULL while active)
+- `release_reason text` — required on release
+- `release_hold_id uuid` — references the hold being released
+
+**Indexes:**
+- `idx_conversation_holds_active` — partial index on `(tenant_id, placed_at)` WHERE `released_at IS NULL` — fast lookup for "is this tenant held?"
+- `idx_conversation_holds_tenant` — full history for audit queries
+
+**RLS:** only `is_landlord()` can read/write; service role (backend) bypasses.
+
+### Design: append-only, not a mutable boolean
+
+This is NOT a boolean field that management can toggle on and off. The table stores an auditable history:
+- **PLACE** creates a row with `released_at = NULL`
+- **RELEASE** updates that row with `released_at`, `released_by`, `release_reason`, and `release_hold_id`
+
+Management cannot delete hold records. The `api/conversation-hold.js` endpoint enforces this.
+
+### Authorization flow (api/conversation-hold.js)
+
+| Caller | Action | Result |
+|---|---|---|
+| Landlord JWT | POST `{ action: "place" }` | Creates hold row |
+| Landlord JWT | POST `{ action: "release" }` | Updates hold row (sets released fields) |
+| Landlord JWT | GET | Returns active hold + full history |
+| Tenant JWT | Any | 403 Forbidden |
+| Anonymous | Any | 401 Unauthorized |
+
+### Safety analysis
+
+| Concern | Assessment |
+|---|---|
+| Data loss | None — new table only |
+| Locking | CREATE TABLE takes a brief lock; no existing tables locked |
+| Impact on existing code | None — no existing code references conversation_holds |
+| Reversal | `DROP TABLE IF EXISTS conversation_holds CASCADE` |
+
+### Rollback
+```sql
+DROP TABLE IF EXISTS conversation_holds CASCADE;
+```
+
+---
+
 ## Explicit approval required
 
 **To authorize applying these migrations to production, reply:**
 > "Approved — apply 0001b and 0002 to production"
 
-To authorize migration 3 separately (communication record integrity):
+To authorize migration 3 separately (communication record integrity + original_body from INSERT):
 > "Approved — apply 0003 to production"
+
+To authorize migration 4 separately (conversation-level legal holds table):
+> "Approved — apply 0004 to production"
+
+**Note**: migrations 0003 and 0004 require each other's backend endpoints to be fully functional but are independently safe to apply in either order. Apply 0004 before enabling the conversation-hold UI in LandlordMessages.
 
 The migrations will then be run via the Supabase SQL editor or `psql` with the production connection string. No other action will be taken on production data.

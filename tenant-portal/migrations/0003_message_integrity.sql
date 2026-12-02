@@ -3,7 +3,7 @@
 -- Existing RLS policies are not changed.
 --
 -- Adds to messages table:
---   • original_body   — immutable snapshot of first body value (set by trigger on first UPDATE)
+--   • original_body   — immutable snapshot of original body, captured at INSERT by trigger
 --   • legal_hold      — prevents deletion; must be cleared by landlord admin before purge
 --   • is_ai_message   — computed column (sender_id IS NULL OR agent_name IS NOT NULL)
 --   • property_id     — for export / audit queries
@@ -15,8 +15,11 @@
 --   • is_automated    — true when sent by an automated workflow
 --
 -- Adds protect_message_body trigger:
---   ON UPDATE BEFORE: captures original_body on first body change;
---     blocks UPDATE to body when legal_hold IS true.
+-- Adds capture_original_body trigger:
+--   ON INSERT BEFORE: sets original_body = body so the original is preserved
+--     from row creation, before any edit can occur.
+-- Adds protect_message_integrity trigger:
+--   ON UPDATE BEFORE: blocks UPDATE to body when legal_hold IS true; appends edit_history.
 --   ON DELETE BEFORE: blocks DELETE when legal_hold IS true.
 --
 -- Depends on: messages table, auth.users, properties tables existing.
@@ -66,7 +69,26 @@ CREATE INDEX IF NOT EXISTS idx_messages_legal_hold
   ON messages (legal_hold)
   WHERE legal_hold = true;
 
--- ── Trigger: protect message body immutability and legal hold ──────────────
+-- ── Trigger 1: capture original_body at INSERT time ───────────────────────
+-- Sets original_body = body when a new message is created so the original
+-- is immutable from row creation, not just from the first subsequent edit.
+CREATE OR REPLACE FUNCTION fn_capture_original_body()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NEW.original_body IS NULL THEN
+    NEW.original_body := NEW.body;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS capture_original_body ON messages;
+
+CREATE TRIGGER capture_original_body
+  BEFORE INSERT ON messages
+  FOR EACH ROW EXECUTE FUNCTION fn_capture_original_body();
+
+-- ── Trigger 2: protect message body immutability and legal hold ────────────
 CREATE OR REPLACE FUNCTION fn_protect_message_integrity()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
@@ -84,11 +106,7 @@ BEGIN
       RAISE EXCEPTION 'message_integrity: cannot modify body of message % while legal_hold is true', OLD.id;
     END IF;
 
-    -- Capture original on first edit only
-    IF OLD.original_body IS NULL THEN
-      NEW.original_body := OLD.body;
-    END IF;
-
+    -- original_body is already set at INSERT; never overwrite it here
     -- Append to edit_history
     NEW.edit_history := OLD.edit_history || jsonb_build_object(
       'body',      OLD.body,
@@ -114,6 +132,6 @@ COMMENT ON COLUMN messages.legal_hold IS
   'When true, body updates and DELETEs on this row are blocked by protect_message_integrity trigger. Clear only with explicit landlord admin action.';
 
 COMMENT ON COLUMN messages.original_body IS
-  'Immutable snapshot of the original body text; set automatically on first body edit and never updated again.';
+  'Immutable snapshot of the original body text; set at INSERT time by capture_original_body trigger and never updated again.';
 
 COMMIT;

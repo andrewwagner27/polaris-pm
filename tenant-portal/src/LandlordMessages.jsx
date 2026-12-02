@@ -181,8 +181,16 @@ export default function LandlordMessages() {
   async function handleToggleLegalHold(msgId, currentHold) {
     const next = !currentHold;
     setHoldToggles(prev => ({ ...prev, [msgId]: "pending" }));
-    const { error } = await supabase.from("messages").update({ legal_hold: next }).eq("id", msgId);
-    if (error) {
+    const { data: { session } } = await supabase.auth.getSession();
+    const resp = await fetch("/api/message-hold", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+      },
+      body: JSON.stringify({ message_id: msgId, hold: next }),
+    });
+    if (!resp.ok) {
       setHoldToggles(prev => { const n = { ...prev }; delete n[msgId]; return n; });
       return;
     }
