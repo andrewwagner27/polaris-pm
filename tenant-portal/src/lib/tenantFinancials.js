@@ -155,34 +155,105 @@ export function balancePresentation(balance) {
 // are active; otherwise the tenant is "Not tracked" with the reason. Rent is never shown as an amount owed.
 
 // → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents), coTenantIds: Set, leaseByTenant: Map(tenantId → leaseId) }. Never throws.
+//
+// leaseByTenant is ALWAYS authoritative: it merges contractual membership from lease_tenants
+// with financial rows from a2_tenant_balances. A tenant with zero balance or no A2 activity
+// is still present in leaseByTenant — their contractual relationship never depends on financial
+// activity. A2 data takes precedence when both sources have an entry for the same tenant
+// (A2 reflects the actual balance context); contractual data fills gaps (fully-paid, future,
+// or zero-activity leases).
 export async function fetchLandlordBalances(client, { asOf } = {}) {
-  const none = (mode) => ({ mode, byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() });
+  const none = async (mode) => {
+    const ctx = await fetchLeaseContext(client);
+    return { mode, byTenant: new Map(), ...ctx };
+  };
   try {
     const st = await client.rpc("a2_status");
     if (st?.error || !st?.data) return none("error");
     if (st.data.active !== true) return none("inactive");
     const r = await client.rpc("a2_tenant_balances", { p_as_of: asOf ?? null, p_scope: "portfolio", p_scope_id: null });
     if (r?.error || !Array.isArray(r?.data)) return none("error");
+
     const byTenant = new Map();
-    const coTenantIds = new Set();
-    const leaseByTenant = new Map();
-    const seenLeases = new Set();
+    const a2LeaseByTenant = new Map(); // from A2 (tenants with posted financial activity)
     for (const row of r.data) {
       const c = row?.balance_cents;
       if (!row?.tenant_id || c == null || c === "" || !Number.isFinite(Number(c))) continue;
       byTenant.set(row.tenant_id, (byTenant.get(row.tenant_id) || 0) + Math.round(Number(c)));
-      if (row.lease_id) {
-        leaseByTenant.set(row.tenant_id, row.lease_id);
-        if (seenLeases.has(row.lease_id)) {
-          coTenantIds.add(row.tenant_id); // secondary co-tenant: same lease, skip for alerts/counts
-        } else {
-          seenLeases.add(row.lease_id);
-        }
-      }
+      if (row.lease_id) a2LeaseByTenant.set(row.tenant_id, row.lease_id);
     }
+
+    // Authoritative contractual lease context — covers tenants with zero balance or no A2 rows.
+    const { leaseByTenant: contractualLBT, coTenantIds: contractualCo } = await fetchLeaseContext(client);
+
+    // Merge: A2 wins when both sources have an entry; contractual fills the rest.
+    const leaseByTenant = new Map([...contractualLBT, ...a2LeaseByTenant]);
+
+    // Recompute coTenantIds from the merged map so the set is consistent.
+    const perLease = new Map();
+    for (const [tenantId, leaseId] of leaseByTenant) {
+      if (!perLease.has(leaseId)) perLease.set(leaseId, []);
+      perLease.get(leaseId).push(tenantId);
+    }
+    const coTenantIds = new Set();
+    for (const tenants of perLease.values()) {
+      if (tenants.length > 1) for (let i = 1; i < tenants.length; i++) coTenantIds.add(tenants[i]);
+    }
+
+    // Also carry through any contractual co-tenants not yet represented in merged map.
+    for (const id of contractualCo) coTenantIds.add(id);
+
     return { mode: "ledger", byTenant, coTenantIds, leaseByTenant };
   } catch {
     return none("error");
+  }
+}
+
+// ── Authoritative lease membership from lease_tenants ─────────────────────────
+// Queries leases + lease_tenants directly — the contractual source of truth.
+// A2 activity (balances, charges, payments) is NOT required; a fully-paid lease,
+// a zero-activity lease, or a future lease all have contractual membership here.
+//
+// Returns { leaseByTenant: Map(tenantId→leaseId), coTenantIds: Set(tenantId) }.
+// When a tenant has multiple leases over time, the most authoritative is chosen:
+//   active > pending > expired, then by most recent start_date.
+// Never throws. Falls back to empty maps on error.
+export async function fetchLeaseContext(client) {
+  const STATUS_RANK = { active: 3, pending: 2, expired: 1 };
+  try {
+    const r = await client
+      .from("lease_tenants")
+      .select("tenant_id, lease_id, leases(id, status, start_date)");
+    if (r.error || !Array.isArray(r.data)) return { leaseByTenant: new Map(), coTenantIds: new Set() };
+
+    // For each tenant, pick the best lease by status rank then most-recent start_date.
+    const best = new Map();
+    for (const row of r.data) {
+      if (!row.tenant_id || !row.lease_id || !row.leases) continue;
+      const rank = STATUS_RANK[row.leases.status] || 0;
+      const start = row.leases.start_date || "";
+      const existing = best.get(row.tenant_id);
+      if (!existing || rank > existing.rank || (rank === existing.rank && start > existing.start)) {
+        best.set(row.tenant_id, { leaseId: row.lease_id, rank, start });
+      }
+    }
+
+    const leaseByTenant = new Map([...best.entries()].map(([tid, v]) => [tid, v.leaseId]));
+
+    // Co-tenants: tenants sharing a lease (all after the first per lease are secondary).
+    const perLease = new Map();
+    for (const [tenantId, leaseId] of leaseByTenant) {
+      if (!perLease.has(leaseId)) perLease.set(leaseId, []);
+      perLease.get(leaseId).push(tenantId);
+    }
+    const coTenantIds = new Set();
+    for (const tenants of perLease.values()) {
+      if (tenants.length > 1) for (let i = 1; i < tenants.length; i++) coTenantIds.add(tenants[i]);
+    }
+
+    return { leaseByTenant, coTenantIds };
+  } catch {
+    return { leaseByTenant: new Map(), coTenantIds: new Set() };
   }
 }
 

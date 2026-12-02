@@ -21,9 +21,11 @@ import { supabaseAdmin, requireCaller } from "./_lib/auth.js";
 import { sendEmail } from "./_lib/email.js";
 import { EVENTS as TICKET_EVENTS, NotifyError } from "./_lib/maintenanceNotify.js";
 import { safetySweep } from "./_lib/safetySweep.js";
+import { smsEscalate } from "./_lib/smsEscalate.js";
 
 // safety_sweep (tenant or landlord): missed new-ticket alerts + unfinished tenant messages; a tenant only for their own record.
-const EVENTS = Object.freeze({ ...TICKET_EVENTS, safety_sweep: safetySweep });
+// sms_escalate (landlord only): sends a Twilio SMS to the landlord for an urgent maintenance ticket.
+const EVENTS = Object.freeze({ ...TICKET_EVENTS, safety_sweep: safetySweep, sms_escalate: smsEscalate });
 
 export default async function handler(req, res) {
   if (rejectIfIsolated(res)) return;   // Preview must not touch production data or payments (api/_lib/deployEnv.js)
@@ -39,7 +41,7 @@ export default async function handler(req, res) {
     const result = await run({ db: supabaseAdmin, send: sendEmail, env: process.env, caller, body });
     return res.status(200).json(result);
   } catch (err) {
-    if (err instanceof NotifyError) return res.status(err.status).json({ error: err.message });
+    if (err instanceof NotifyError) return res.status(err.status).json(err.body ?? { error: err.message });
     console.error("[notify] error:", err?.message || err);
     return res.status(500).json({ error: "Notification failed" });
   }

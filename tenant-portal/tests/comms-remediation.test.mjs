@@ -44,7 +44,6 @@ const N = await import("../api/_lib/escalationNotify.js");
 const D = await import("../api/_lib/dailyRecap.js");
 const { supabaseAdmin } = await import("../api/_lib/auth.js");
 const sendEmailRoute = (await import("../api/send-email.js")).default;
-const smsRoute = (await import("../api/sms-escalate.js")).default;
 const notifyRoute = (await import("../api/notify.js")).default;
 const { failSafeEscalation } = await import("../api/classify-and-route.js");
 
@@ -464,14 +463,14 @@ describe("HTTP routes: tenants and vendors cannot send arbitrary email or SMS", 
     assert.equal(r.code, 200); assert.deepEqual(resend[0].body.to, ["manager@test.invalid"]); assertInert(resend[0].body.html);
     assert.equal((await call(notifyRoute, { uid: OTHER_UID, body: { event: "maintenance_created", ticket_id: TK } })).code, 403);
   });
-  test("/api/sms-escalate: tenants refused; landlords get a test SMS only when SMS is enabled and configured", async () => {
-    assert.equal((await call(smsRoute, { uid: TENANT_UID, body: { message: "spam", to: "+15550000000" } })).code, 403);
-    const off = await call(smsRoute, { uid: LANDLORD_UID, body: {} });
+  test("/api/notify sms_escalate: tenants refused; landlords get a test SMS only when SMS is enabled and configured", async () => {
+    assert.equal((await call(notifyRoute, { uid: TENANT_UID, body: { event: "sms_escalate", ticket_id: TK, message: "spam" } })).code, 403);
+    const off = await call(notifyRoute, { uid: LANDLORD_UID, body: { event: "sms_escalate" } });
     assert.equal(off.code, 409); assert.equal(off.body.status, "disabled"); assert.equal(twilio.length, 0);
   });
   test("the browser no longer composes or addresses notification emails", () => {
     const client = read("src/notifications.js");
-    assert.doesNotMatch(client, /functions\.invoke\("send-email"|html:|subject:|@gmail\.com|vendor_token|sms-escalate/);
+    assert.doesNotMatch(client, /functions\.invoke\("send-email"|html:|subject:|@gmail\.com|vendor_token/);
     for (const f of ["src/VendorTicket.jsx", "src/MoveInInspection.jsx", "src/MaintenanceRequestForm.jsx", "src/TenantMaintenanceDetail.jsx"]) {
       assert.doesNotMatch(read(f), /\/api\/send-email|functions\.invoke\("send-email"/, f);
     }

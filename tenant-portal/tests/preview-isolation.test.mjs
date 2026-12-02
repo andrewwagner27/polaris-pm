@@ -79,7 +79,7 @@ describe("email and SMS outside Production", () => {
 });
 
 test("every API route checks isolation before doing anything", () => {
-  for (const f of ["classify-and-route", "daily-recap", "dispatch-vendor", "notify", "send-email", "sms-escalate", "stripe-webhook", "vendor-ticket", "vendor-verify-pin"]) {
+  for (const f of ["classify-and-route", "daily-recap", "dispatch-vendor", "notify", "send-email", "stripe-webhook", "vendor-ticket", "vendor-verify-pin"]) {
     const src = readFileSync(new URL(`../api/${f}.js`, import.meta.url), "utf8");
     assert.match(src, /export default async function handler\(req, res\) \{\r?\n  if \(rejectIfIsolated\(res\)\) return;/, f);
   }

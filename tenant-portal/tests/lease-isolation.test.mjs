@@ -18,7 +18,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildAttention } from "../src/lib/attention.js";
-import { rentStanding, effectiveStanding, fetchLandlordBalances } from "../src/lib/tenantFinancials.js";
+import { rentStanding, effectiveStanding, fetchLandlordBalances, fetchLeaseContext } from "../src/lib/tenantFinancials.js";
 
 // ── Scenario constants ─────────────────────────────────────────────────────
 
@@ -432,6 +432,30 @@ describe("lease isolation: receivables display grouping", () => {
     assert.equal(displayRows[0]._names.join(" & "), "Jaida Williams & Alisia Williams");
   });
 
+  test("zero-balance scenario: management sees shared lease and actual payer's payment", () => {
+    // Jaida pays the entire $1,500. Lease B balance drops to zero.
+    // Management opens Alisia's financial history. Must still see: shared lease, Jaida's payment.
+    // The filteredPayments logic uses leaseByTenant to scope payment history to the lease.
+    const leaseBPayments = [
+      makePayment({ id: "pay-full", tenant_id: JAIDA_ID, lease_id: LEASE_B, amount_cents: 150000, status: "paid" }),
+    ];
+    const rows = [
+      // A2 returns both tenants even with $0 balance — they still appear if A2 is active
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, balance_cents: 0 },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, balance_cents: 0 },
+    ];
+    const bal = makeBalances(rows);
+
+    // When management filters by Alisia, the lease filter must include Jaida's payment
+    const leaseId = bal.leaseByTenant.get(ALISIA_ID);
+    assert.equal(leaseId, LEASE_B, "Alisia still linked to Lease B after full payment");
+    const alisiaView = leaseBPayments.filter(
+      p => (p.lease_id && p.lease_id === leaseId) || (!p.lease_id && p.tenant_id === ALISIA_ID)
+    );
+    assert.equal(alisiaView.length, 1, "Management sees the lease-level payment when viewing Alisia");
+    assert.equal(alisiaView[0].tenant_id, JAIDA_ID, "Payment correctly attributed to Jaida, not Alisia");
+  });
+
   test("rows without lease_id are shown individually (historical records)", () => {
     const rows = [
       { tenant_id: FORMER1_ID, lease_id: null, tenant_name: "Former Tenant", balance_cents: 25000, open_cents: 25000, credit_cents: 0 },
@@ -450,6 +474,22 @@ describe("lease isolation: receivables display grouping", () => {
 
     assert.equal(displayRows.length, 1, "historical row shown individually");
     assert.equal(displayRows[0].balance_cents, 25000);
+  });
+
+  test("fully-paid lease: Jaida pays full $1,500, balance zero — Alisia still visible as co-tenant", () => {
+    // This is the core contractual invariant: zero balance must NOT lose the lease relationship.
+    // The old code (A2-only) would have no rows for a fully-paid tenant and lose co-tenant membership.
+    // The new code merges contractual lease_tenants to preserve this.
+    const rows = [
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, tenant_name: "Jaida Williams",  balance_cents: 0 },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, tenant_name: "Alisia Williams", balance_cents: 0 },
+    ];
+    const bal = makeBalances(rows); // simulate what fetchLandlordBalances A2-only produces
+    // Both are still in leaseByTenant because they have A2 rows with $0 balance
+    assert.equal(bal.leaseByTenant.get(JAIDA_ID),  LEASE_B);
+    assert.equal(bal.leaseByTenant.get(ALISIA_ID), LEASE_B);
+    // One is a co-tenant
+    assert.equal(bal.coTenantIds.size, 1);
   });
 
   test("three separate leases at different units produce three display rows", () => {
@@ -475,5 +515,156 @@ describe("lease isolation: receivables display grouping", () => {
     assert.ok(leaseBRow, "Lease B row present");
     assert.equal(leaseBRow._names.length, 2, "Lease B shows both tenant names");
     assert.equal(leaseBRow.balance_cents, 150000, "Lease B balance is $1,500 — not $3,000");
+  });
+});
+
+// ── fetchLeaseContext: contractual membership independent of A2 ──────────────
+// These tests verify that lease membership is derived from lease_tenants, not from A2 activity.
+// A tenant with zero balance, no charges, or no A2 rows at all must still appear in leaseByTenant.
+
+describe("fetchLeaseContext: contractual lease membership from lease_tenants", () => {
+  function fakeSupabaseWithLeases(leaseTenantRows) {
+    // Minimal Supabase mock: only .from("lease_tenants").select(...).
+    return {
+      from: (table) => {
+        if (table !== "lease_tenants") throw new Error(`unexpected table: ${table}`);
+        return {
+          select: () => ({
+            then: undefined,
+            // Supabase queries are promise-like; return the rows directly.
+            [Symbol.toStringTag]: "Promise",
+            // Simulate: calling .select() returns an awaitable result.
+            // We use a simple object that resolves like a Supabase query result.
+          }),
+        };
+      },
+      rpc: async () => ({ data: null, error: { message: "not used" } }),
+    };
+  }
+
+  // For fetchLeaseContext we need a client whose .from("lease_tenants").select(...) returns a promise.
+  function makeLeaseClient(rows) {
+    return {
+      from: (table) => {
+        if (table !== "lease_tenants") return { select: () => Promise.resolve({ data: null, error: { message: "unexpected" } }) };
+        return {
+          select: () => ({
+            eq: () => Promise.resolve({ data: null, error: null }), // fetchLeaseMembers uses eq
+          }),
+          // fetchLeaseContext calls .from("lease_tenants").select(...) with no further chaining
+          // but Supabase returns a thenable. We simulate by making .select() itself thenable.
+          // Actually fetchLeaseContext calls: await client.from("lease_tenants").select("..."),
+          // which needs .select() to return a promise-like. Let's make it so:
+        };
+      },
+      rpc: async (name) => {
+        if (name === "a2_status") return { data: { active: true }, error: null };
+        if (name === "a2_tenant_balances") return { data: [], error: null };
+        return { data: null, error: { message: `unexpected: ${name}` } };
+      },
+    };
+  }
+
+  // Simple mock that makes fetchLeaseContext's .from("lease_tenants").select() return rows.
+  function leaseContextClient(leaseTenantRows) {
+    return {
+      from: (table) => ({
+        select: () => Promise.resolve({ data: leaseTenantRows, error: null }),
+      }),
+      rpc: async (name) => {
+        if (name === "a2_status") return { data: { active: true }, error: null };
+        if (name === "a2_tenant_balances") return { data: [], error: null };
+        return { data: null, error: null };
+      },
+    };
+  }
+
+  test("fetchLeaseContext: active lease members both appear regardless of financial activity", async () => {
+    const rows = [
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+    ];
+    const ctx = await fetchLeaseContext(leaseContextClient(rows));
+
+    assert.equal(ctx.leaseByTenant.get(JAIDA_ID),  LEASE_B, "Jaida in leaseByTenant");
+    assert.equal(ctx.leaseByTenant.get(ALISIA_ID), LEASE_B, "Alisia in leaseByTenant");
+    assert.equal(ctx.coTenantIds.size, 1, "one secondary co-tenant");
+  });
+
+  test("fetchLeaseContext: future lease tenants appear even with no financial activity", async () => {
+    const rows = [
+      { tenant_id: FUTURE1_ID, lease_id: LEASE_C, leases: { id: LEASE_C, status: "pending", start_date: "2027-01-01" } },
+      { tenant_id: FUTURE2_ID, lease_id: LEASE_C, leases: { id: LEASE_C, status: "pending", start_date: "2027-01-01" } },
+    ];
+    const ctx = await fetchLeaseContext(leaseContextClient(rows));
+
+    assert.equal(ctx.leaseByTenant.get(FUTURE1_ID), LEASE_C);
+    assert.equal(ctx.leaseByTenant.get(FUTURE2_ID), LEASE_C);
+  });
+
+  test("fetchLeaseContext: active lease preferred over expired lease for same tenant", async () => {
+    // Tenant has both a historical expired lease and a current active lease.
+    const rows = [
+      { tenant_id: JAIDA_ID, lease_id: LEASE_A, leases: { id: LEASE_A, status: "expired",  start_date: "2025-01-01" } },
+      { tenant_id: JAIDA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active",   start_date: "2026-01-01" } },
+    ];
+    const ctx = await fetchLeaseContext(leaseContextClient(rows));
+
+    assert.equal(ctx.leaseByTenant.get(JAIDA_ID), LEASE_B, "active lease wins over expired");
+  });
+
+  test("fetchLandlordBalances: tenant with no A2 rows still present in leaseByTenant via contractual source", async () => {
+    // Alisia has no A2 activity rows but is on the lease. She must still appear in leaseByTenant.
+    const a2Rows = [
+      { tenant_id: JAIDA_ID, lease_id: LEASE_B, balance_cents: 150000 },
+      // Alisia intentionally absent from A2 — simulates zero-activity co-tenant
+    ];
+    const leaseTenantRows = [
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+    ];
+    const client = {
+      from: () => ({ select: () => Promise.resolve({ data: leaseTenantRows, error: null }) }),
+      rpc: async (name) => {
+        if (name === "a2_status") return { data: { active: true }, error: null };
+        if (name === "a2_tenant_balances") return { data: a2Rows, error: null };
+        return { data: null, error: null };
+      },
+    };
+
+    const bal = await fetchLandlordBalances(client);
+
+    assert.equal(bal.leaseByTenant.get(ALISIA_ID), LEASE_B,
+      "Alisia appears in leaseByTenant even with no A2 rows");
+    assert.equal(bal.leaseByTenant.get(JAIDA_ID),  LEASE_B,
+      "Jaida still present from A2 data");
+    assert.equal(bal.coTenantIds.size >= 1, true, "co-tenant set has at least one member");
+  });
+
+  test("fetchLandlordBalances: fully-paid lease — both co-tenants remain in leaseByTenant", async () => {
+    // Jaida paid full $1,500. Balance is $0 for both. Neither should lose lease membership.
+    const a2Rows = [
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, balance_cents: 0 },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, balance_cents: 0 },
+    ];
+    const leaseTenantRows = [
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+    ];
+    const client = {
+      from: () => ({ select: () => Promise.resolve({ data: leaseTenantRows, error: null }) }),
+      rpc: async (name) => {
+        if (name === "a2_status") return { data: { active: true }, error: null };
+        if (name === "a2_tenant_balances") return { data: a2Rows, error: null };
+        return { data: null, error: null };
+      },
+    };
+
+    const bal = await fetchLandlordBalances(client);
+
+    assert.equal(bal.leaseByTenant.get(JAIDA_ID),  LEASE_B, "Jaida still on Lease B at $0 balance");
+    assert.equal(bal.leaseByTenant.get(ALISIA_ID), LEASE_B, "Alisia still on Lease B at $0 balance");
+    assert.equal(bal.byTenant.get(JAIDA_ID),   0, "balance is $0, not missing");
+    assert.equal(bal.byTenant.get(ALISIA_ID),  0, "balance is $0, not missing");
   });
 });

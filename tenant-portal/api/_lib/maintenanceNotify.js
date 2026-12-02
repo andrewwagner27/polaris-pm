@@ -46,7 +46,7 @@ const SMS_NOTE = "Emergency SMS";
 // immediately); older tickets can't be used to re-trigger alerts or SMS. Landlords are not limited.
 export const TENANT_ALERT_WINDOW_MS = 30 * 60 * 1000;
 
-export class NotifyError extends Error { constructor(status, message) { super(message); this.status = status; } }
+export class NotifyError extends Error { constructor(status, message, body) { super(message); this.status = status; this.body = body ?? null; } }
 
 const isLandlord = (caller) => caller?.role === "landlord";
 const uid = (caller) => caller?.user?.id || null;
