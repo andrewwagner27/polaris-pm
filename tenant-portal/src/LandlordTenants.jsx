@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
-import { fetchLandlordBalances, rentStanding, standingDisplay } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay } from "./lib/tenantFinancials";
+import { paymentCents } from "./lib/accounting";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
@@ -217,7 +218,7 @@ async function loadTenants(propertyId) {
   let tq = supabase.from("tenants").select(`*, units${scoped ? "!inner" : ""}(property_id)`);
   let uq = supabase.from("units").select("id, property_id, unit_number, rent_amount");
   let pq = supabase.from("properties").select("id, name, address, city, state");
-  let payq = supabase.from("payments").select(`id, tenant_id, status, paid_at, created_at, voided_at, units${scoped ? "!inner" : ""}(property_id)`).order("created_at", { ascending: false }).limit(500);
+  let payq = supabase.from("payments").select(`id, tenant_id, lease_id, status, paid_at, created_at, voided_at, amount_cents, stripe_amount_cents, units${scoped ? "!inner" : ""}(property_id)`).order("created_at", { ascending: false }).limit(500);
   if (scoped) { tq = tq.eq("units.property_id", propertyId); uq = uq.eq("property_id", propertyId); pq = pq.eq("id", propertyId); payq = payq.eq("units.property_id", propertyId); }
   const [t, u, p, pay] = await Promise.all([tq, uq, pq, payq]);
   const err = t.error || u.error || p.error;
@@ -350,6 +351,17 @@ export default function LandlordTenants() {
     });
   }
 
+  // Build pendingByLease so effectiveStanding can suppress "owes" → "processing" for in-flight ACH.
+  const pendingByLease = (() => {
+    const m = new Map();
+    for (const p of payments) {
+      if (p.status === "pending" && p.lease_id) {
+        m.set(p.lease_id, (m.get(p.lease_id) || 0) + paymentCents(p));
+      }
+    }
+    return m;
+  })();
+
   const enriched = tenants.map((t,i) => {
     const unit        = units.find(u=>u.id===t.unit_id);
     const property    = properties.find(p=>p.id===unit?.property_id);
@@ -365,7 +377,7 @@ export default function LandlordTenants() {
     const isNewMoveIn  = leaseStart && ((now - leaseStart.getTime()) / 86400000) <= 30;
     // Balance and "balance due" come only from the receivables ledger, never from rent minus payment records.
     const hasPaidThisMonth = paidThisMonth(t.id);
-    const standing  = rentStanding(t, balances);
+    const standing  = effectiveStanding(t, balances, { pendingByLease, leaseByTenant: balances?.leaseByTenant });
     const isLate    = !t.archived && standing.status === "owes";
     return {
       ...t,
@@ -378,6 +390,7 @@ export default function LandlordTenants() {
       payStatus: standing.status, isLate, hasPaidThisMonth,
       lastPaid:  latestPay?.paid_at ? new Date(latestPay.paid_at).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—",
       balance: standing.cents,
+      pendingCents: standing.pendingCents ?? 0,
       initials, accentColor,
     };
   });
@@ -407,7 +420,10 @@ export default function LandlordTenants() {
         isEndingSoon: members.some(m => m.isEndingSoon),
         isNewMoveIn:  members.some(m => m.isNewMoveIn),
         isLate:       members.some(m => m.isLate),
-        balance:      members.reduce((s, m) => s + (m.balance ?? 0), 0),
+        // The A2 engine returns the same lease balance for every co-tenant. Using rep's balance
+        // avoids doubling it when multiple members share one lease.
+        balance:      rep.balance,
+        pendingCents: rep.pendingCents ?? 0,
       };
     });
   }
@@ -456,7 +472,7 @@ export default function LandlordTenants() {
     { key:"past",         label:"Past tenants",count:pastCount,       accent:C.textSub },
   ];
   const emptyText = activeTab==="late"?"No tenant has a ledger balance due.":activeTab==="ending_soon"?"No leases ending within 90 days.":activeTab==="new_move_ins"?"No move-ins in the last 30 days.":activeTab==="past"?"No past tenants.":q?"No leases match your search.":`No tenants${isAll?"":" at this property"} yet.`;
-  const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
+  const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance, pendingCents:t.pendingCents }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
   const portalBadge = (t) => t.isRegistered
     ? <span className="t-badge" style={{ color:C.green, borderColor:"rgba(93,187,99,0.35)" }}>Registered</span>
     : t.isInvited ? <span className="t-badge" style={{ color:C.blue, borderColor:"rgba(106,174,240,0.35)" }}>Invite sent</span>

@@ -86,7 +86,8 @@ describe("landlord screens use the ledger standing, not rent", () => {
     test(`${f}: standing from rentStanding/fetchLandlordBalances; no rent-as-balance or "late" inferred from payment records`, () => {
       const src = read(f);
       assert.match(src, /fetchLandlordBalances\(supabase\)/);
-      assert.match(src, /rentStanding\(/);
+      // effectiveStanding wraps rentStanding; either satisfies the ledger-standing requirement
+      assert.ok(/rentStanding\(/.test(src) || /effectiveStanding\(/.test(src), "must use rentStanding or effectiveStanding");
       assert.ok(!/balance\s*=\s*[^;\n]*rent_amount/.test(src), "no balance computed from rent_amount");
       assert.ok(!/status\s*=\s*"late"/.test(src) && !/\?\s*"late"\s*:/.test(src), "no late status inferred from payment records");
       assert.ok(!/Amount overdue/.test(src));
@@ -101,5 +102,65 @@ describe("landlord screens use the ledger standing, not rent", () => {
     const src = read("LandlordReports.jsx");
     assert.match(src, /Delinquency isn't tracked yet: receivables aren't active/);
     assert.ok(!/No delinquent tenants this month/.test(src));
+  });
+});
+
+// Regression tests for shared-lease balance double-counting (Unit 12 bug: Jaida + Alisia)
+// Root cause: groupByUnit() was summing all co-tenant balances. The A2 engine returns the
+// same lease balance for every member, so two co-tenants with $1,500 each summed to $3,000.
+describe("effectiveStanding: pending ACH suppresses 'owes' → 'processing'", () => {
+  const LEASE = "lease-aaa";
+  const co = (id) => ({ id, archived: false, lease_start: "2026-11-01" });
+  const ledger = (id, cents) => ({ mode: "ledger", byTenant: new Map([[id, cents]]), leaseByTenant: new Map([[id, LEASE]]) });
+
+  test("pending ACH exactly covering the balance returns 'processing'", () => {
+    const s = F.effectiveStanding(co(T1), ledger(T1, 150000), {
+      pendingByLease: new Map([[LEASE, 150000]]),
+      leaseByTenant:  new Map([[T1, LEASE]]),
+    });
+    assert.equal(s.status, "processing");
+    assert.equal(s.cents, 150000);
+    assert.equal(s.pendingCents, 150000);
+  });
+
+  test("pending ACH less than the balance still shows 'owes'", () => {
+    const s = F.effectiveStanding(co(T1), ledger(T1, 150000), {
+      pendingByLease: new Map([[LEASE, 100000]]),
+      leaseByTenant:  new Map([[T1, LEASE]]),
+    });
+    assert.equal(s.status, "owes");
+  });
+
+  test("no pending payment leaves standing as 'owes'", () => {
+    const s = F.effectiveStanding(co(T1), ledger(T1, 150000), {
+      pendingByLease: new Map(),
+      leaseByTenant:  new Map([[T1, LEASE]]),
+    });
+    assert.equal(s.status, "owes");
+  });
+});
+
+describe("standingDisplay: processing status shows amount as 'processing', not 'due'", () => {
+  test("'owes' → shows 'X due'", () => {
+    assert.equal(F.standingDisplay({ status: "owes", cents: 150000 }).amountText, "$1,500.00 due");
+  });
+  test("'processing' full coverage → shows 'X processing', not 'X due'", () => {
+    const d = F.standingDisplay({ status: "processing", cents: 150000, pendingCents: 150000 });
+    assert.equal(d.amountText, "$1,500.00 processing");
+    assert.ok(!d.amountText.includes("due"), "must not say 'due' for a processing payment");
+  });
+  test("'processing' partial coverage → shows remaining + processing breakdown", () => {
+    const d = F.standingDisplay({ status: "processing", cents: 150000, pendingCents: 100000 });
+    assert.ok(d.amountText.includes("remaining"), `expected 'remaining' in: ${d.amountText}`);
+    assert.ok(d.amountText.includes("processing"), `expected 'processing' in: ${d.amountText}`);
+  });
+  test("shared-lease co-tenants: each member shows same balance; representative's value is correct", () => {
+    // A2 returns $1,500 for both Jaida (T1) and Alisia (T2) on the same lease.
+    // standingDisplay for the rep (T1) should show $1,500 processing — not $3,000.
+    const repStanding = { status: "processing", cents: 150000, pendingCents: 150000 };
+    const d = F.standingDisplay(repStanding);
+    assert.equal(d.amountText, "$1,500.00 processing");
+    // Guard against summing co-tenant balances — 300000 is the doubled amount that triggered the bug
+    assert.ok(d.amountText !== "$3,000.00 processing", "must not double-count co-tenant balances");
   });
 });

@@ -356,7 +356,15 @@ export function standingDisplay(s) {
   const cfg = STANDING[s?.status] || STANDING.untracked;
   const usd = (c) => `$${(Math.abs(c) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   if (s && Number.isFinite(s.cents)) {
-    const amountText = s.cents > 0 ? `${usd(s.cents)} due` : s.cents < 0 ? `${usd(s.cents)} credit` : "$0.00";
+    let amountText;
+    if (s.status === "processing" && s.cents > 0) {
+      const remaining = Math.max(0, s.cents - (s.pendingCents ?? 0));
+      amountText = remaining === 0
+        ? `${usd(s.cents)} processing`
+        : `${usd(remaining)} remaining · ${usd(s.pendingCents)} processing`;
+    } else {
+      amountText = s.cents > 0 ? `${usd(s.cents)} due` : s.cents < 0 ? `${usd(s.cents)} credit` : "$0.00";
+    }
     return { label: cfg.label, tone: cfg.tone, amountText, note: "From the receivables ledger." };
   }
   return { label: cfg.label, tone: cfg.tone, amountText: null, note: s?.reason ? REASON_TEXT[s.reason] : "" };
