@@ -432,18 +432,20 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants }) {
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
               <tr style={{ background:C.raised }}>
-                {[["tenant","Tenant"],["for","For"],["amount","Amount"],["date","Date"],["channel","Received through"],["status","Status"]].map(([col,label])=>(
+                {[["tenant","Tenant"],["for","For"],["amount","Gross"],["date","Date"],["channel","Channel"],["status","Status"]].map(([col,label])=>(
                   <th key={col} onClick={()=>["tenant","amount","date","status"].includes(col)&&toggleSort(col)}
                     style={{ fontSize:12,fontWeight:600,color:sortCol===col?C.gold:C.textSub,padding:"11px 16px",textAlign:"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap",cursor:["tenant","amount","date","status"].includes(col)?"pointer":"default",userSelect:"none" }}>
                     {label}{sortCol===col ? (sortDir==="asc"?" ↑":" ↓") : ""}
                   </th>
                 ))}
-                <TH>Note</TH><TH></TH>
+                <TH>Modus fee</TH><TH>Your proceeds</TH><TH>Note</TH><TH></TH>
               </tr>
             </thead>
             <tbody>
               {filtered.map(p=>{
                 const tenant = tenantMap[p.tenant_id];
+                const feeCents = p.platform_fee_cents != null ? Number(p.platform_fee_cents) : (p.stripe_payment_intent_id ? Math.round(paymentCents(p) * 0.05) : null);
+                const proceeds = feeCents != null ? paymentCents(p) - feeCents : null;
                 return (
                   <tr key={p.id}
                     style={{ transition:"background 0.1s" }}
@@ -451,13 +453,19 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants }) {
                     onMouseOut={e=>e.currentTarget.style.background="transparent"}>
                     <TD bold label="Tenant">{tenant?.name||"—"}</TD>
                     <TD label="For">{p.category||"—"}</TD>
-                    <TD bold label="Amount">
+                    <TD bold label="Gross">
                       {fmtCents(paymentCents(p))}{paymentAmountConflict(p)&&<span title="amount and amount_cents disagree — see Reports → Income Statement → reconciliation" style={{ marginLeft:6,color:C.amber }}>⚠</span>}
                       {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
                     </TD>
                     <TD label="Date">{fmtDate(p.paid_at||p.created_at)}</TD>
-                    <TD label="Received through">{paymentChannel(p)}</TD>
+                    <TD label="Channel">{paymentChannel(p)}</TD>
                     <TD label="Status"><Badge status={p.voided_at?"void":p.status}/></TD>
+                    <TD muted label="Modus fee">
+                      {feeCents != null ? <span>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span> : <span style={{ color:C.textMuted }}>—</span>}
+                    </TD>
+                    <TD bold label="Your proceeds">
+                      {proceeds != null ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span> : <span style={{ color:C.textMuted }}>—</span>}
+                    </TD>
                     <TD muted label="Note">{p.voided_at?`Void: ${p.void_reason}`:"—"}</TD>
                     <TD label=""><PaymentActions payment={p} refundedCents={refunded[p.id]||0} onDone={onRefresh}/></TD>
                   </tr>

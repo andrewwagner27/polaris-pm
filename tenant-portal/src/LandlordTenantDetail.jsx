@@ -1036,24 +1036,47 @@ export default function LandlordTenantDetail() {
             {payments.length===0?(
               <div style={{ textAlign:"center",padding:32,color:C.textSub,fontSize:13 }}>No payment history yet.</div>
             ):(
-              <table style={{ width:"100%",borderCollapse:"collapse" }}>
-                <thead><tr><TH>Date</TH><TH>For</TH><TH right>Amount</TH><TH>Status</TH><TH>Received through</TH><TH></TH></tr></thead>
-                <tbody>
-                  {payments.map((p,i)=>(
-                    <tr key={i} className="m-row">
-                      <TD>{new Date(p.paid_at||p.created_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</TD>
-                      <TD>{p.category||"—"}</TD>
-                      <TD right bold>
-                        {fmtCents(paymentCents(p))}
-                        {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
-                      </TD>
-                      <TD>{p.voided_at?<span style={{ fontSize:10,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
-                      <TD>{paymentChannel(p)}</TD>
-                      <TD><PaymentActions payment={p} refundedCents={refunded[p.id]||0} onDone={fetchAll}/></TD>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <>
+                <table style={{ width:"100%",borderCollapse:"collapse" }}>
+                  <thead><tr><TH>Date</TH><TH>For</TH><TH right>Gross</TH><TH right>Modus fee</TH><TH right>Your proceeds</TH><TH>Status</TH><TH>Channel</TH><TH></TH></tr></thead>
+                  <tbody>
+                    {payments.map((p,i)=>{
+                      const gross = paymentCents(p);
+                      const feeCents = p.platform_fee_cents != null ? Number(p.platform_fee_cents) : (p.stripe_payment_intent_id ? Math.round(gross * 0.05) : null);
+                      const proceeds = feeCents != null ? gross - feeCents : null;
+                      const isStripe = !!p.stripe_payment_intent_id;
+                      return (
+                        <tr key={i} className="m-row">
+                          <TD>{new Date(p.paid_at||p.created_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</TD>
+                          <TD>{p.category||"—"}</TD>
+                          <TD right bold>
+                            {fmtCents(gross)}
+                            {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
+                          </TD>
+                          <TD right muted={!isStripe}>
+                            {feeCents != null
+                              ? <span style={{ color:C.textSub }}>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span>
+                              : <span style={{ color:C.textMuted,fontSize:12 }}>—</span>}
+                          </TD>
+                          <TD right bold={proceeds != null}>
+                            {proceeds != null
+                              ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span>
+                              : <span style={{ color:C.textMuted,fontSize:12 }} title="Offline payment — full amount goes to landlord">—</span>}
+                          </TD>
+                          <TD>{p.voided_at?<span style={{ fontSize:10,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
+                          <TD>{paymentChannel(p)}</TD>
+                          <TD><PaymentActions payment={p} refundedCents={refunded[p.id]||0} onDone={fetchAll}/></TD>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {payments.some(p=>p.stripe_payment_intent_id)&&(
+                  <div style={{ padding:"10px 16px",borderTop:`1px solid ${C.border}`,display:"flex",alignItems:"center",gap:6 }}>
+                    <span style={{ fontSize:11,color:C.textMuted }}>Modus fee: 5% all-inclusive. Stripe processing costs are absorbed by Modus — your proceeds are always 95% of gross.</span>
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
