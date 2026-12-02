@@ -8,6 +8,9 @@
     { "source": "/api/dispatch-vendor",     "destination": "/api/admin?_route=dispatch-vendor" },
     { "source": "/api/integrations-status", "destination": "/api/admin?_route=integrations-status" },
     { "source": "/api/send-email",          "destination": "/api/admin?_route=send-email" },
+    { "source": "/api/conversation-export", "destination": "/api/admin?_route=conversation-export" },
+    { "source": "/api/conversation-hold",   "destination": "/api/admin?_route=conversation-hold" },
+    { "source": "/api/message-hold",        "destination": "/api/admin?_route=message-hold" },
     { "source": "/api/(.*)",                "destination": "/api/$1" },
     { "source": "/(.*)",                    "destination": "/index.html" }
   ],
