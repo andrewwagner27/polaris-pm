@@ -5,6 +5,7 @@ import LandlordLayout from "./LandlordLayout";
 import { PrimaryBtn } from "./ui/Button";
 import { useMessageScroll } from "./lib/messageScroll";
 import { usePropertyScope, ALL } from "./lib/propertyScope";
+import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
 const C = {
@@ -150,6 +151,42 @@ export default function LandlordMessages() {
   const openThread = (id) => { setActiveId(id); setMobileThreadOpen(true); };
   const showList = !isMobile || !mobileThreadOpen;
   const showChat = !isMobile || mobileThreadOpen;
+
+  const [exporting, setExporting]       = useState(false);
+  const [holdToggles, setHoldToggles]   = useState({});
+
+  async function handleExportPDF() {
+    if (!activeTenant || exporting) return;
+    setExporting(true);
+    try {
+      const labeled = labelMessages(activeMessages, {
+        tenantName: activeTenant.name,
+        landlordName: "Management",
+      }).map(m => ({
+        ...m,
+        _isFromTenant: m.sender_id !== landlordId && !m.agent_name && m.sender_id !== null,
+      }));
+      const hasHold = activeMessages.some(m => m.legal_hold);
+      await exportConversationPDF(activeTenant, labeled, {
+        legalHold: hasHold,
+        exportedBy: "Modus Property Management",
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function handleToggleLegalHold(msgId, currentHold) {
+    const next = !currentHold;
+    setHoldToggles(prev => ({ ...prev, [msgId]: "pending" }));
+    const { error } = await supabase.from("messages").update({ legal_hold: next }).eq("id", msgId);
+    if (error) {
+      setHoldToggles(prev => { const n = { ...prev }; delete n[msgId]; return n; });
+      return;
+    }
+    setMessages(prev => prev.map(m => m.id === msgId ? { ...m, legal_hold: next } : m));
+    setHoldToggles(prev => { const n = { ...prev }; delete n[msgId]; return n; });
+  }
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -387,7 +424,12 @@ export default function LandlordMessages() {
                   </div>
                 </div>
               </div>
-              <GhostBtn small onClick={() => navigate(`/landlord/tenants/${activeTenant.id}`)}>View profile</GhostBtn>
+              <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+                <GhostBtn small onClick={handleExportPDF} disabled={exporting}>
+                  {exporting ? "Exporting…" : "Export PDF"}
+                </GhostBtn>
+                <GhostBtn small onClick={() => navigate(`/landlord/tenants/${activeTenant.id}`)}>View profile</GhostBtn>
+              </div>
             </div>
 
             {/* Messages */}
@@ -434,9 +476,21 @@ export default function LandlordMessages() {
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34 }}>
-                      {isAI && <span style={{ color: C.blue, marginRight: 6 }}>AI reply</span>}
+                    <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
+                      {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+                      {item.legal_hold && (
+                        <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
+                      )}
+                      <button
+                        type="button"
+                        title={item.legal_hold ? "Release legal hold" : "Place legal hold"}
+                        disabled={holdToggles[item.id] === "pending"}
+                        onClick={() => handleToggleLegalHold(item.id, item.legal_hold)}
+                        style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 10, color: item.legal_hold ? C.red : C.textMuted, padding: "0 2px", opacity: holdToggles[item.id] === "pending" ? 0.4 : 0.6, lineHeight: 1 }}
+                      >
+                        {item.legal_hold ? "🔒" : "🔓"}
+                      </button>
                     </div>
                   </div>
                 );

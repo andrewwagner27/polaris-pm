@@ -11,8 +11,9 @@
 |---|---|---|---|
 | `0001b_extend_leases_for_rpc.sql` | DDL — ADD COLUMN, RLS, FK | Yes — `0001b_rollback_extend_leases.sql` | `leases` + `lease_tenants` tables existing |
 | `0002_lease_financial_summary_rpc.sql` | CREATE FUNCTION (SECURITY DEFINER) | Yes — `DROP FUNCTION IF EXISTS get_lease_financial_summary(uuid, date)` | `0001b` + A2 accounting engine RPCs |
+| `0003_message_integrity.sql` | DDL — ADD COLUMN, trigger | Yes — see rollback below | `messages`, `auth.users`, `properties` tables existing |
 
-**Application order: `0001b` must run before `0002`.**
+**Application order: `0001b` → `0002` → `0003` (each is independently safe; 0003 does not depend on 0001b/0002).**
 
 ---
 
@@ -176,6 +177,27 @@ SELECT column_name FROM information_schema.columns
 -- Step 5: Smoke test (service-role context or landlord JWT)
 SELECT get_lease_financial_summary('<any-valid-lease-uuid>');
 -- Should return a JSON object; "Lease not found" error is expected for invalid UUIDs.
+
+-- Step 6: Run migration 3 (independently safe; order relative to 0001b/0002 does not matter)
+\i migrations/0003_message_integrity.sql
+
+-- Step 7: Verify columns
+SELECT column_name FROM information_schema.columns
+  WHERE table_name = 'messages'
+  AND column_name IN ('original_body','legal_hold','edited_at','edit_history','is_automated');
+-- Should return 5 rows.
+
+-- Step 8: Verify trigger
+SELECT tgname FROM pg_trigger WHERE tgname = 'protect_message_integrity';
+-- Should return 1 row.
+
+-- Step 9: Smoke test legal-hold enforcement
+-- (Run as service role; adjust ID to any real message row)
+BEGIN;
+  UPDATE messages SET legal_hold = true WHERE id = '<any-message-uuid>';
+  UPDATE messages SET body = 'tampered' WHERE id = '<any-message-uuid>';
+  -- Above UPDATE should RAISE EXCEPTION 'message_integrity: cannot modify body...'
+ROLLBACK;
 ```
 
 ---
@@ -194,6 +216,72 @@ Once both migrations are applied, the frontend integration can be completed:
 
 ---
 
+## Migration 3: `0003_message_integrity.sql`
+
+### What it adds (all additive, no existing data removed)
+
+**`messages` table — ADD COLUMN IF NOT EXISTS:**
+- `is_ai_message boolean GENERATED ALWAYS AS (sender_id IS NULL OR agent_name IS NOT NULL) STORED` — computed, immutable
+- `property_id uuid` — references `properties(id)`, backfilled from tenant→unit→property
+- `lease_id uuid` — soft ref (no FK; leases added in separate migration)
+- `delivered_at timestamptz` — delivery audit
+- `edited_at timestamptz` — when body was last changed
+- `edited_by uuid` — who changed it (references `auth.users`)
+- `edit_history jsonb DEFAULT '[]'` — append-only array of `{body, edited_at, edited_by}`
+- `is_automated boolean DEFAULT false` — workflow-generated messages
+- `original_body text` — first body value, captured automatically on first UPDATE by trigger
+- `legal_hold boolean DEFAULT false` — blocks body edits and DELETE via trigger
+
+**Trigger `protect_message_integrity` (BEFORE UPDATE OR DELETE):**
+- If `legal_hold = true` on the existing row: raises exception blocking DELETE and body changes
+- On first body UPDATE (while not held): sets `original_body` = old body, appends to `edit_history`, sets `edited_at`
+
+**Indexes:**
+- `idx_messages_property_created` — landlord export queries
+- `idx_messages_lease_id` — lease-scoped queries
+- `idx_messages_legal_hold` — partial index for held messages only
+
+### Safety analysis
+
+| Concern | Assessment |
+|---|---|
+| Data loss | None — ADD COLUMN only; trigger only affects new body edits |
+| Locking | Each `ADD COLUMN` takes a brief ACCESS EXCLUSIVE lock. `is_ai_message` is a computed column — Postgres rewrites no rows, adds metadata only. Expected < 2s. |
+| Backfill UPDATE | Sets `property_id` only where currently NULL — does not modify body or any financial data |
+| Trigger scope | Only fires on `UPDATE … SET body` or `DELETE`; row reads and `read`/`legal_hold`/`delivered_at` updates are unaffected |
+| Existing code | No existing code path sets `legal_hold = true`, so the trigger block cannot fire in production until a landlord explicitly toggles it |
+| Reversal | See rollback instructions below |
+
+### Rollback
+
+```sql
+DROP TRIGGER IF EXISTS protect_message_integrity ON messages;
+DROP FUNCTION IF EXISTS fn_protect_message_integrity();
+ALTER TABLE messages
+  DROP COLUMN IF EXISTS is_ai_message,
+  DROP COLUMN IF EXISTS property_id,
+  DROP COLUMN IF EXISTS lease_id,
+  DROP COLUMN IF EXISTS delivered_at,
+  DROP COLUMN IF EXISTS edited_at,
+  DROP COLUMN IF EXISTS edited_by,
+  DROP COLUMN IF EXISTS edit_history,
+  DROP COLUMN IF EXISTS is_automated,
+  DROP COLUMN IF EXISTS original_body,
+  DROP COLUMN IF EXISTS legal_hold;
+DROP INDEX IF EXISTS idx_messages_property_created;
+DROP INDEX IF EXISTS idx_messages_lease_id;
+DROP INDEX IF EXISTS idx_messages_legal_hold;
+```
+
+### Frontend changes (already committed, activate on migration apply)
+
+| File | Change |
+|---|---|
+| `src/lib/conversationExport.js` | New — PDF export helper using jspdf; client-side only, no external calls |
+| `src/LandlordMessages.jsx` | "Export PDF" button in chat header; per-message 🔒/🔓 legal-hold toggle |
+
+---
+
 ## Pre-deployment checklist
 
 - [ ] Run `0001b` on a staging/restore-test copy first and verify no errors
@@ -203,6 +291,9 @@ Once both migrations are applied, the frontend integration can be completed:
 - [ ] Verify Step 2 and Step 3 column checks
 - [ ] Apply `0002`
 - [ ] Run smoke test in Step 5
+- [ ] Apply `0003` (independent; any order after 0001b/0002, or alone)
+- [ ] Verify columns (Step 7) and trigger (Step 8)
+- [ ] Run legal-hold smoke test (Step 9) in a transaction that is rolled back
 - [ ] Deploy frontend integration code (separate PR after migration confirmed)
 
 ---
@@ -211,5 +302,8 @@ Once both migrations are applied, the frontend integration can be completed:
 
 **To authorize applying these migrations to production, reply:**
 > "Approved — apply 0001b and 0002 to production"
+
+To authorize migration 3 separately (communication record integrity):
+> "Approved — apply 0003 to production"
 
 The migrations will then be run via the Supabase SQL editor or `psql` with the production connection string. No other action will be taken on production data.
