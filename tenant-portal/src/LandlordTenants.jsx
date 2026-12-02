@@ -218,7 +218,7 @@ async function loadTenants(propertyId) {
   let tq = supabase.from("tenants").select(`*, units${scoped ? "!inner" : ""}(property_id)`);
   let uq = supabase.from("units").select("id, property_id, unit_number, rent_amount");
   let pq = supabase.from("properties").select("id, name, address, city, state");
-  let payq = supabase.from("payments").select(`id, tenant_id, lease_id, status, paid_at, created_at, voided_at, amount_cents, stripe_amount_cents, units${scoped ? "!inner" : ""}(property_id)`).order("created_at", { ascending: false }).limit(500);
+  let payq = supabase.from("payments").select(`id, tenant_id, lease_id, status, paid_at, created_at, voided_at, amount_cents, units${scoped ? "!inner" : ""}(property_id)`).order("created_at", { ascending: false }).limit(500);
   if (scoped) { tq = tq.eq("units.property_id", propertyId); uq = uq.eq("property_id", propertyId); pq = pq.eq("id", propertyId); payq = payq.eq("units.property_id", propertyId); }
   const [t, u, p, pay] = await Promise.all([tq, uq, pq, payq]);
   const err = t.error || u.error || p.error;
