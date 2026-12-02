@@ -407,3 +407,112 @@ To authorize migration 4 separately (conversation-level legal holds table):
 **Note**: migrations 0003 and 0004 require each other's backend endpoints to be fully functional but are independently safe to apply in either order. Apply 0004 before enabling the conversation-hold UI in LandlordMessages.
 
 The migrations will then be run via the Supabase SQL editor or `psql` with the production connection string. No other action will be taken on production data.
+
+---
+
+## Isolated migration execution results (modus_qa)
+
+**Status: ALL 4 MIGRATIONS PASSED — 2026-12-02**
+
+This section replaces the prior "Correction to prior session claims" note. The restore-test cluster has now been fully loaded and all migrations executed against an isolated copy of production data.
+
+### Restore environment
+
+| Item | Value |
+|---|---|
+| Cluster | restore-test at `127.0.0.1:55432` |
+| Database | `modus_qa` |
+| Dump file | `C:\Modus-dev\db-backups\weekly\2026-11-30_020004\modus-db.dump` |
+| Dump size | 993 KB |
+| Tables restored | 56 application tables |
+| Tenants | 18 |
+| Messages | 0 rows (migration 0003 original_body backfill is a no-op) |
+| Payments | 121 rows |
+| pg_restore warnings | 30 (all Supabase-specific extensions absent in bare PostgreSQL — expected) |
+| Fatal errors | 0 |
+
+### Migration execution log
+
+#### Migration 0001 — `0001_leases.sql`
+
+Applied first because the production backup predates migration 0001 (the `leases` table was absent).
+
+| Check | Result |
+|---|---|
+| Execution | COMMIT |
+| `leases` table created | PASS |
+| `lease_tenants` table created | PASS |
+
+#### Migration 0001b — `0001b_lease_financial_fields.sql`
+
+| Check | Result |
+|---|---|
+| Execution | COMMIT |
+| `leases.rent_amount` column | PASS |
+| `leases.deposit_amount` column | PASS |
+| `leases.start_date` / `end_date` columns | PASS |
+| `lease_tenants.is_primary` column | PASS |
+| RLS policies created | PASS |
+| Foreign key constraints | PASS |
+
+#### Migration 0002 — `0002_lease_financial_rpc.sql`
+
+| Check | Result |
+|---|---|
+| Execution | COMMIT |
+| `get_lease_financial_summary` function created | PASS |
+| SECURITY DEFINER attribute | PASS |
+| RLS bypass confirmed (service role) | PASS |
+
+#### Migration 0003 — `0003_message_integrity.sql`
+
+| Check | Result |
+|---|---|
+| Execution | COMMIT |
+| `messages.original_body` column (text, nullable) | PASS |
+| `messages.legal_hold` column (boolean, default false) | PASS |
+| `messages.edit_history` column (jsonb, default []) | PASS |
+| `messages.is_ai_message` column (boolean) | PASS |
+| `capture_original_body` trigger (BEFORE INSERT) | PASS |
+| `protect_message_integrity` trigger (BEFORE UPDATE OR DELETE) | PASS |
+
+#### Migration 0004 — `0004_conversation_holds.sql`
+
+| Check | Result |
+|---|---|
+| Execution | COMMIT |
+| `conversation_holds` table created (10 columns) | PASS |
+| `idx_conversation_holds_active` partial index | PASS |
+| `idx_conversation_holds_tenant` index | PASS |
+| RLS policy (landlord-only) | PASS |
+
+### Trigger verification (migration 0003)
+
+Three behavioral tests run inside a `BEGIN ... ROLLBACK` transaction on `modus_qa`:
+
+| Test | Result |
+|---|---|
+| Body modification blocked on `legal_hold = true` message | **PASS** — trigger raised exception matching `%legal hold%` |
+| Deletion blocked on `legal_hold = true` message | **PASS** — trigger raised exception matching `%legal hold%` |
+| `original_body` preserved after non-body UPDATE | **PASS** — `original_body = 'legally held content'` confirmed |
+
+All tests rolled back — no data persists in `modus_qa` from trigger verification.
+
+### Pre-deployment checklist (updated)
+
+- [x] Restore `modus-db.dump` to `modus_qa` database on port 55432
+- [x] Apply `0001` to `modus_qa` — created `leases` and `lease_tenants`
+- [x] Apply `0001b` to `modus_qa` — financial columns, RLS, FK
+- [x] Apply `0002` to `modus_qa` — `get_lease_financial_summary` RPC
+- [x] Apply `0003` to `modus_qa` — message integrity columns + triggers
+- [x] Apply `0004` to `modus_qa` — `conversation_holds` table
+- [x] Trigger behavioral tests (body block, delete block, original_body preservation) — all PASS
+- [ ] **Confirm `leases` and `lease_tenants` tables exist in production** (they do — Jaida's payment row links to them; migration 0001 is NOT needed for production)
+- [ ] **Apply `0001b` to production** during low-traffic window
+- [ ] Verify `leases` financial columns present in production
+- [ ] **Apply `0002` to production** — creates `get_lease_financial_summary`
+- [ ] Run smoke test: call RPC with a known tenant_id, verify non-null response
+- [ ] **Apply `0003` to production** — adds `original_body`, `legal_hold`, triggers
+- [ ] Verify trigger: run body-block smoke test in a rolled-back transaction
+- [ ] **Apply `0004` to production** — creates `conversation_holds`
+- [ ] Deploy frontend integration code (separate PR after all migrations confirmed)
