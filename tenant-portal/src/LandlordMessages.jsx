@@ -152,8 +152,10 @@ export default function LandlordMessages() {
   const showList = !isMobile || !mobileThreadOpen;
   const showChat = !isMobile || mobileThreadOpen;
 
-  const [exporting, setExporting]       = useState(false);
-  const [holdToggles, setHoldToggles]   = useState({});
+  const [exporting, setExporting]             = useState(false);
+  const [holdToggles, setHoldToggles]         = useState({});
+  // true only after a successful probe confirms the messages.legal_hold column exists in production.
+  const [integrityColumnsReady, setIntegrityColumnsReady] = useState(false);
 
   async function handleExportPDF() {
     if (!activeTenant || exporting) return;
@@ -187,6 +189,13 @@ export default function LandlordMessages() {
     setMessages(prev => prev.map(m => m.id === msgId ? { ...m, legal_hold: next } : m));
     setHoldToggles(prev => { const n = { ...prev }; delete n[msgId]; return n; });
   }
+
+  // Probe for integrity columns once at mount — hides legal-hold UI until migration 0003 is applied.
+  useEffect(() => {
+    supabase.from("messages").select("legal_hold").limit(1).then(({ error }) => {
+      if (!error) setIntegrityColumnsReady(true);
+    });
+  }, []);
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -479,18 +488,20 @@ export default function LandlordMessages() {
                     <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-                      {item.legal_hold && (
+                      {integrityColumnsReady && item.legal_hold && (
                         <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
                       )}
-                      <button
-                        type="button"
-                        title={item.legal_hold ? "Release legal hold" : "Place legal hold"}
-                        disabled={holdToggles[item.id] === "pending"}
-                        onClick={() => handleToggleLegalHold(item.id, item.legal_hold)}
-                        style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 10, color: item.legal_hold ? C.red : C.textMuted, padding: "0 2px", opacity: holdToggles[item.id] === "pending" ? 0.4 : 0.6, lineHeight: 1 }}
-                      >
-                        {item.legal_hold ? "🔒" : "🔓"}
-                      </button>
+                      {integrityColumnsReady && (
+                        <button
+                          type="button"
+                          title={item.legal_hold ? "Release legal hold" : "Place legal hold"}
+                          disabled={holdToggles[item.id] === "pending"}
+                          onClick={() => handleToggleLegalHold(item.id, item.legal_hold)}
+                          style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 10, color: item.legal_hold ? C.red : C.textMuted, padding: "0 2px", opacity: holdToggles[item.id] === "pending" ? 0.4 : 0.6, lineHeight: 1 }}
+                        >
+                          {item.legal_hold ? "🔒" : "🔓"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 );
