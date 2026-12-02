@@ -4,6 +4,8 @@ import { supabase } from "./supabase";
 
 const LANDLORD_EMAILS = [
   "moduspropmgmt@gmail.com",
+  // Dev/QA: allow test landlord when VITE_ALLOW_QA_LANDLORD is set
+  ...(import.meta.env.VITE_ALLOW_QA_LANDLORD ? ["landlord@modus.test"] : []),
 ];
 
 const C = {

@@ -3,21 +3,17 @@
     "api/classify-and-route.js": { "maxDuration": 60 }
   },
   "rewrites": [
-    { "source": "/api/(.*)", "destination": "/api/$1" },
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/api/vendor-ticket",       "destination": "/api/vendor?_route=ticket" },
+    { "source": "/api/vendor-verify-pin",   "destination": "/api/vendor?_route=verify-pin" },
+    { "source": "/api/dispatch-vendor",     "destination": "/api/admin?_route=dispatch-vendor" },
+    { "source": "/api/integrations-status", "destination": "/api/admin?_route=integrations-status" },
+    { "source": "/api/send-email",          "destination": "/api/admin?_route=send-email" },
+    { "source": "/api/(.*)",                "destination": "/api/$1" },
+    { "source": "/(.*)",                    "destination": "/index.html" }
   ],
   "crons": [
-    {
-      "path": "/api/daily-recap",
-      "schedule": "0 12 * * *"
-    },
-    {
-      "path": "/api/late-rent-reminder",
-      "schedule": "0 14 5 * *"
-    },
-    {
-      "path": "/api/autopay-collect",
-      "schedule": "0 14 1 * *"
-    }
+    { "path": "/api/cron?job=daily-recap",        "schedule": "0 12 * * *" },
+    { "path": "/api/cron?job=late-rent-reminder", "schedule": "0 14 5 * *" },
+    { "path": "/api/cron?job=autopay-collect",    "schedule": "0 14 1 * *" }
   ]
 }

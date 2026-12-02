@@ -12,9 +12,10 @@ process.env.LANDLORD_EMAIL = "manager@test.invalid";
 
 const { fakeSupabase } = await import("./helpers/fakeSupabase.mjs");
 const { supabaseAdmin } = await import("../api/_lib/auth.js");
-const verifyPin = (await import("../api/vendor-verify-pin.js")).default;
-const vendorTicketMod = await import("../api/vendor-ticket.js");
-const vendorTicket = vendorTicketMod.default;
+const vendorMod = await import("../api/vendor.js");
+const verifyPin = vendorMod.vendorVerifyPinHandler;
+const vendorTicketMod = { default: vendorMod.vendorTicketHandler, notifyDeps: vendorMod.notifyDeps };
+const vendorTicket = vendorMod.vendorTicketHandler;
 const { maintenanceCreated } = await import("../api/_lib/maintenanceNotify.js");
 const { sweepCompletionFollowups, handleCompletionReply } = await import("../api/_lib/maintenanceFollowup.js");
 const { applySafetyOverrides } = await import("../api/_lib/aiSafety.js");

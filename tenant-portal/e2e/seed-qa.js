@@ -51,7 +51,7 @@ async function seedProperty() {
   const { data: existing } = await admin.from("properties").select("id").eq("name", "QA Test Property").maybeSingle();
   if (existing) { log(`property exists  ${existing.id}`); return existing.id; }
 
-  const { data, error } = await admin.from("properties").insert({ name: "QA Test Property", address: "123 QA Lane, Testville, QA 00000" }).select("id").single();
+  const { data, error } = await admin.from("properties").insert({ name: "QA Test Property", address: "123 QA Lane", city: "Testville", state: "QA", zip: "00000" }).select("id").single();
   if (error) fail("insert property", error);
   log(`created property  ${data.id}`);
   return data.id;
@@ -65,6 +65,16 @@ async function seedUnit(propertyId) {
   if (error) fail("insert unit", error);
   log(`created unit  ${data.id}`);
   return data.id;
+}
+
+// ── Seed profiles ─────────────────────────────────────────────────────────────
+
+async function ensureProfile(userId, role) {
+  const { data: existing } = await admin.from("profiles").select("id").eq("id", userId).maybeSingle();
+  if (existing) { log(`profile exists  ${userId}  (${role})`); return; }
+  const { error } = await admin.from("profiles").insert({ id: userId, role });
+  if (error) fail(`insert profile ${userId}`, error);
+  log(`created profile  ${userId}  role=${role}`);
 }
 
 // ── Seed tenants ─────────────────────────────────────────────────────────────
@@ -124,15 +134,16 @@ async function seedPendingPayment(tenantId, leaseId) {
 async function main() {
   log("QA seed starting…");
 
-  const LEASE_B_ID = "qa-lease-b-current-00000000000";
-  const LEASE_A_ID = "qa-lease-a-historical-000000000";
-  const LEASE_C_ID = "qa-lease-c-future-000000000000";
+  const LEASE_A_ID = "00000001-0000-0000-0000-000000000001";
+  const LEASE_B_ID = "00000001-0000-0000-0000-000000000002";
+  const LEASE_C_ID = "00000001-0000-0000-0000-000000000003";
 
   const landlordId = await ensureUser("landlord@modus.test",  "MōdusTest123!", { role: "landlord" });
   const jaidaId    = await ensureUser("jaida@modus.test",    "MōdusTest123!", { role: "tenant" });
   const alisiaId   = await ensureUser("alisia@modus.test",   "MōdusTest123!", { role: "tenant" });
 
-  void landlordId; // landlord user created for auth; app role set separately
+  // Profiles: landlord role for the landlord user
+  await ensureProfile(landlordId, "landlord");
 
   const propertyId = await seedProperty();
   const unitId     = await seedUnit(propertyId);

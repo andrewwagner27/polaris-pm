@@ -43,7 +43,7 @@ const P = await import("../api/_lib/aiPrompt.js");
 const N = await import("../api/_lib/escalationNotify.js");
 const D = await import("../api/_lib/dailyRecap.js");
 const { supabaseAdmin } = await import("../api/_lib/auth.js");
-const sendEmailRoute = (await import("../api/send-email.js")).default;
+const { sendEmailHandler: sendEmailRoute } = await import("../api/admin.js");
 const notifyRoute = (await import("../api/notify.js")).default;
 const { failSafeEscalation } = await import("../api/classify-and-route.js");
 

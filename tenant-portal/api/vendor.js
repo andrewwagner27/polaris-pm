@@ -1,12 +1,11 @@
-// api/vendor-ticket.js
-// Vendor portal API. Every vendor read/write goes through here using the service-role
-// client, scoped to the ONE ticket bound into the signed vendor session.
+// api/vendor.js
+// Consolidated vendor handler: routes vendor-ticket and vendor-verify-pin actions.
+// Replaces api/vendor-ticket.js and api/vendor-verify-pin.js.
 //
-// Request:  POST { action: string, ...fields }
-// Auth:     header "X-Vendor-Session: <session from /api/vendor-verify-pin>"
-//           (except action "preview", which takes { token } and returns only the title)
+// Routing (via vercel.json rewrite):
+//   POST /api/vendor-ticket      → ?_route=ticket
+//   POST /api/vendor-verify-pin  → ?_route=verify-pin
 //
-// The ticket id is ALWAYS taken from the verified session — never from the request body.
 // ENV: VENDOR_SESSION_SECRET (required — fails closed with 500 if missing).
 
 /* global process */
@@ -14,15 +13,14 @@ import { rejectIfIsolated } from "./_lib/deployEnv.js";
 import crypto from "node:crypto";
 import { supabaseAdmin as supabase, timingSafeEqualStr } from "./_lib/auth.js";
 import {
-  verifyVendorSession, hashVendorToken, isVendorSessionConfigured,
+  verifyVendorSession, hashVendorToken, createVendorSession, isVendorSessionConfigured,
 } from "./_lib/vendorSession.js";
 import { sendEmail } from "./_lib/email.js";
 import { vendorQuoteSubmitted, vendorWorkCompleted } from "./_lib/maintenanceNotify.js";
 import { sweepCompletionFollowups } from "./_lib/maintenanceFollowup.js";
 
-// Management is emailed from here, after the vendor's change is saved: the vendor's browser never
-// sends email or chooses a recipient. A notification failure never fails the vendor's action; it is
-// recorded on the ticket (api/_lib/maintenanceNotify.js) and returned as `notification`.
+// ── vendor-ticket helpers ─────────────────────────────────────────────────
+
 export const notifyDeps = { send: sendEmail };
 async function notifyManagement(fn, args) {
   try { return (await fn({ db: supabase, send: notifyDeps.send, env: process.env, ...args })).status; }
@@ -30,10 +28,8 @@ async function notifyManagement(fn, args) {
 }
 
 const BUCKET = "maintenance-photos";
-const SIGNED_URL_TTL = 600; // 10 minutes, matches src/storageUtils.js
+const SIGNED_URL_TTL = 600;
 
-// Fields a vendor may see. vendor_pin / vendor_token / tenant_id / unit_id / landlord-only
-// fields are never returned. entry_instructions is added only after the work order is signed.
 const TICKET_FIELDS = [
   "id", "title", "description", "category", "priority", "status", "created_at",
   "scheduled_date", "scheduled_time", "vendor_name", "property_address",
@@ -42,9 +38,6 @@ const TICKET_FIELDS = [
 ];
 const COMMENT_FIELDS = ["id", "body", "author_type", "author_name", "created_at"];
 
-// Comment visibility for vendors: public (tenant-visible) comments, the vendor's own comments, and
-// landlord messages addressed to the vendor (e.g. rework requests). Landlord internal-only notes,
-// system notes and comments with unknown visibility are never sent to the vendor.
 export const VENDOR_VISIBLE_AUTHOR_TYPES = Object.freeze(["vendor", "pm_to_vendor"]);
 export function isVendorVisibleComment(c) {
   return c?.visible_to_tenant === true || VENDOR_VISIBLE_AUTHOR_TYPES.includes(c?.author_type);
@@ -64,8 +57,6 @@ class HttpError extends Error {
   constructor(status, message, code) { super(message); this.status = status; this.code = code; }
 }
 
-// ── helpers ──────────────────────────────────────────────────────────────
-
 function pick(obj, keys) {
   const out = {};
   for (const k of keys) if (obj && obj[k] !== undefined) out[k] = obj[k];
@@ -80,8 +71,8 @@ export function vendorView(ticket) {
   return view;
 }
 
-const isClosed   = (t) => t.status === "resolved" || t.status === "pending_review";
-const canQuote   = (t) => !isClosed(t) && t.status !== "quote_submitted" && !t.quote_approved_at;
+const isClosed    = (t) => t.status === "resolved" || t.status === "pending_review";
+const canQuote    = (t) => !isClosed(t) && t.status !== "quote_submitted" && !t.quote_approved_at;
 const canComplete = (t) => !!t.quote_approved_at && !isClosed(t);
 
 function requireAccepted(t) {
@@ -105,7 +96,6 @@ function sessionFromRequest(req) {
   return h["x-vendor-session"] || h["X-Vendor-Session"] || null;
 }
 
-// Verifies the signed session and loads the bound ticket. Throws HttpError(401) on any failure.
 async function loadSessionTicket(req) {
   const result = verifyVendorSession(sessionFromRequest(req));
   if (!result.ok) throw new HttpError(401, "Vendor session invalid or expired", result.reason);
@@ -117,7 +107,6 @@ async function loadSessionTicket(req) {
     .maybeSingle();
 
   if (!ticket || !ticket.vendor_token) throw new HttpError(401, "Vendor session invalid or expired", "revoked");
-  // Session must belong to the vendor token currently on the ticket (reassignment revokes it)
   if (!timingSafeEqualStr(hashVendorToken(ticket.vendor_token), result.claims.th)) {
     throw new HttpError(401, "Vendor session invalid or expired", "revoked");
   }
@@ -142,8 +131,6 @@ async function updateTicket(ticket, fields) {
   const { error } = await supabase.from("maintenance_requests").update(fields).eq("id", ticket.id);
   if (error) throw new HttpError(500, "Failed to update ticket");
 }
-
-// ── actions ──────────────────────────────────────────────────────────────
 
 async function actionPreview(body) {
   const token = body.token;
@@ -236,7 +223,6 @@ async function actionComplete(ticket, body) {
 
   let invoicePath = null;
   if (body.invoice_path !== undefined && body.invoice_path !== null && body.invoice_path !== "") {
-    // Only an invoice path issued by upload_url for THIS ticket is accepted
     const prefix = `${ticket.id}/`;
     const p = body.invoice_path;
     if (typeof p !== "string" || !p.startsWith(prefix) ||
@@ -254,9 +240,8 @@ async function actionComplete(ticket, body) {
   const name = ticket.vendor_name || "Vendor";
   await addVendorComment(ticket, `${name} marked work as complete and submitted for review.${notes ? ` Notes: ${notes}` : ""}`);
   const notification = await notifyManagement(vendorWorkCompleted, { ticket, actionAt: new Date().toISOString() });
-  // Ask the tenant now whether it's really fixed (the sweep is the backstop). Never fails the vendor's action.
   try { await sweepCompletionFollowups({ db: supabase, send: notifyDeps.send, env: process.env, ticketId: ticket.id }); }
-  catch (e) { console.error("[vendor-ticket] completion check failed:", e?.message || e); }
+  catch (e) { console.error("[vendor] completion check failed:", e?.message || e); }
   return { ok: true, invoice_path: invoicePath, notification };
 }
 
@@ -271,7 +256,7 @@ async function actionUploadUrl(ticket, body) {
   if (body.kind === "quote"   && !canQuote(ticket))    throw new HttpError(409, "Quote not allowed now", "bad_state");
   if (body.kind === "invoice" && !canComplete(ticket)) throw new HttpError(409, "Invoice not allowed now", "bad_state");
 
-  const rand = crypto.randomBytes(5).toString("hex"); // filename uniqueness only, not a secret
+  const rand = crypto.randomBytes(5).toString("hex");
   const path = `${ticket.id}/${prefix}-${Date.now()}-${rand}.${ext}`;
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUploadUrl(path);
   if (error || !data?.signedUrl) throw new HttpError(500, "Could not create upload URL");
@@ -287,12 +272,9 @@ const SESSION_ACTIONS = {
   upload_url:        (t, b) => actionUploadUrl(t, b),
 };
 
-// ── handler ──────────────────────────────────────────────────────────────
+// ── vendor-ticket sub-handler ─────────────────────────────────────────────
 
-export default async function handler(req, res) {
-  if (rejectIfIsolated(res)) return;   // Preview must not touch production data or payments (api/_lib/deployEnv.js)
-  if (req.method !== "POST") return res.status(405).end();
-
+async function handleTicket(req, res) {
   if (!isVendorSessionConfigured()) {
     console.error("VENDOR_SESSION_SECRET not configured — vendor portal disabled");
     return res.status(500).json({ error: "Vendor access is not configured" });
@@ -317,3 +299,68 @@ export default async function handler(req, res) {
     return res.status(500).json({ error: "Internal error" });
   }
 }
+
+// ── vendor-verify-pin sub-handler ─────────────────────────────────────────
+
+const FAILURE_DELAY_MS = 750;
+
+async function handleVerifyPin(req, res) {
+  if (!isVendorSessionConfigured()) {
+    console.error("VENDOR_SESSION_SECRET not configured — vendor login disabled");
+    return res.status(500).json({ error: "Vendor access is not configured" });
+  }
+
+  const { token, pin } = req.body || {};
+  if (typeof token !== "string" || !token || typeof pin !== "string" || !/^\d{4}$/.test(pin)) {
+    return res.status(400).json({ error: "token and 4-digit pin required" });
+  }
+
+  const { data: ticket } = await supabase
+    .from("maintenance_requests")
+    .select("id, vendor_token, vendor_pin, vendor_token_expires_at, work_order_accepted_at")
+    .eq("vendor_token", token)
+    .maybeSingle();
+
+  if (!ticket) {
+    await sleep(FAILURE_DELAY_MS);
+    return res.status(404).json({ error: "Invalid link" });
+  }
+
+  if (!ticket.vendor_token_expires_at || new Date(ticket.vendor_token_expires_at) < new Date()) {
+    return res.status(410).json({ error: "Link expired" });
+  }
+
+  if (!timingSafeEqualStr(String(ticket.vendor_pin || ""), pin)) {
+    await sleep(FAILURE_DELAY_MS);
+    return res.status(401).json({ error: "Incorrect PIN" });
+  }
+
+  const { session, expiresAt } = createVendorSession({
+    ticketId: ticket.id,
+    vendorToken: ticket.vendor_token,
+    tokenExpiresAt: ticket.vendor_token_expires_at,
+  });
+
+  return res.status(200).json({
+    ok: true,
+    ticket_id: ticket.id,
+    work_order_accepted_at: ticket.work_order_accepted_at,
+    session,
+    session_expires_at: expiresAt,
+  });
+}
+
+// ── main router ───────────────────────────────────────────────────────────
+
+export default async function handler(req, res) {
+  if (rejectIfIsolated(res)) return;
+  if (req.method !== "POST") return res.status(405).end();
+
+  const route = req.query?._route;
+  if (route === "verify-pin") return handleVerifyPin(req, res);
+  if (route === "ticket" || !route) return handleTicket(req, res);
+  return res.status(404).json({ error: "Unknown vendor route" });
+}
+
+// Named exports for tests that import the original file paths
+export { handleTicket as vendorTicketHandler, handleVerifyPin as vendorVerifyPinHandler };

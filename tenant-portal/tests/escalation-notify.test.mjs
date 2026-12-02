@@ -51,7 +51,9 @@ globalThis.fetch = async (url, init = {}) => {
 const N = await import("../api/_lib/escalationNotify.js");
 const { supabaseAdmin } = await import("../api/_lib/auth.js");
 const handler = (await import("../api/classify-and-route.js")).default;
-const recapHandler = (await import("../api/daily-recap.js")).default;
+const _cronHandler = (await import("../api/cron.js")).default;
+// Wrap cron handler to route to the daily-recap job transparently
+const recapHandler = (req, res) => _cronHandler({ ...req, query: { ...req.query, job: "daily-recap" } }, res);
 
 // ── in-memory database ──
 const T = "6a12a0b4-0000-4000-8000-000000000001", U = "user-1", P = "prop-1";
@@ -369,7 +371,7 @@ describe("daily recap backstop", () => {
     assert.ok(!s.html.includes("Quiet hours"));
   });
   test("the recap queries only the last 24 hours of routing rows and never sends per-escalation email", () => {
-    const recap = readFileSync(new URL("../api/daily-recap.js", import.meta.url), "utf8");
+    const recap = readFileSync(new URL("../api/cron.js", import.meta.url), "utf8");
     assert.match(recap, /ai_routing_logs\?select=[^`]*raw_openai_response[^`]*&created_at=gte\.\$\{encodeURIComponent\(recapSince\(\)\)\}/);
     assert.doesNotMatch(recap, /action_taken=eq\./, "emergencies routed as tickets must not be filtered out by the query");
     // The recap body is built by api/_lib/dailyRecap.js, which uses escalationRecapSection.
@@ -377,8 +379,10 @@ describe("daily recap backstop", () => {
     assert.match(recap, /buildDailyRecap\(/);
     assert.match(builder, /escalationRecapSection\(/);
     // It sends exactly one email (the recap itself) and never a per-escalation notification.
-    for (const src of [recap, builder]) assert.doesNotMatch(src, /notifyEscalation|sendEmail\(/);
-    assert.equal((recap.match(/sendEmailReliably\(/g) || []).length, 1);
+    // Extract just the daily-recap sub-handler section from the consolidated cron.js
+    const recapSection = recap.slice(recap.indexOf("async function handleDailyRecap("), recap.indexOf("async function handleLateRentReminder("));
+    for (const src of [recapSection, builder]) assert.doesNotMatch(src, /notifyEscalation|sendEmail\(/);
+    assert.equal((recapSection.match(/sendEmailReliably\(/g) || []).length, 1);
     const since = Date.parse(N.recapSince(Date.parse("2026-11-11T12:00:00Z")));
     assert.equal(since, Date.parse("2026-11-10T12:00:00Z"));
   });
@@ -504,7 +508,7 @@ describe("wiring", () => {
     assert.doesNotMatch(api, /from "resend"|resend\.emails|new Resend/);
   });
   test("nothing else in the API sends escalation notifications", () => {
-    for (const f of ["api/daily-recap.js", "api/send-email.js", "api/_lib/dispatchVendor.js", "api/stripe-webhook.js"]) {
+    for (const f of ["api/cron.js", "api/admin.js", "api/_lib/dispatchVendor.js", "api/stripe-webhook.js"]) {
       assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /notifyEscalation/, f);
     }
   });

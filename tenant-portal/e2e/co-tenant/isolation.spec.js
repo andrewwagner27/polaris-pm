@@ -7,20 +7,20 @@ import { test, expect } from "@playwright/test";
 
 test.describe("Co-tenant isolation — Alisia's view", () => {
   test("Alisia can access the tenant portal", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/home");
     await expect(page).not.toHaveURL(/login/);
     await expect(page.locator("body")).toBeVisible();
   });
 
   test("Alisia sees her own balance (Lease B), not Jaida's separate record", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/home");
     await expect(page).not.toHaveURL(/login/);
     // Balance should be visible (same lease-level obligation)
     await expect(page.getByText(/balance|rent due|amount due/i).first()).toBeVisible({ timeout: 15000 });
   });
 
   test("Alisia's payment screen does NOT expose Jaida's bank account", async ({ page }) => {
-    await page.goto("/rent");
+    await page.goto("/pay");
     await expect(page).not.toHaveURL(/login/);
     // Payment methods shown must belong only to Alisia — not Jaida
     const paymentMethods = page.locator("[class*='payment-method'], [class*='bank'], [class*='saved']");
@@ -32,8 +32,8 @@ test.describe("Co-tenant isolation — Alisia's view", () => {
   });
 
   test("Autopay shows not-available for Alisia too", async ({ page }) => {
-    await page.goto("/rent");
+    await page.goto("/pay");
     await expect(page).not.toHaveURL(/login/);
-    await expect(page.getByText(/not available yet/i)).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText(/not available yet|isn't available yet/i)).toBeVisible({ timeout: 10000 });
   });
 });

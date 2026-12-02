@@ -13,8 +13,9 @@ process.env.VENDOR_SESSION_SECRET = "test-secret-that-is-at-least-32-characters-
 
 const { supabaseAdmin } = await import("../api/_lib/auth.js");
 const session = await import("../api/_lib/vendorSession.js");
-const verifyPin = (await import("../api/vendor-verify-pin.js")).default;
-const vendorTicket = (await import("../api/vendor-ticket.js")).default;
+const { vendorVerifyPinHandler, vendorTicketHandler } = await import("../api/vendor.js");
+const verifyPin = vendorVerifyPinHandler;
+const vendorTicket = vendorTicketHandler;
 
 // ── in-memory fake database + storage ─────────────────────────────────────
 const HOUR = 3600e3;
@@ -428,7 +429,7 @@ describe("vendor comment visibility", () => {
     assert.ok((await bodies()).includes("On my way"));
   });
   test("visibility rule: only visible_to_tenant === true, or vendor / pm_to_vendor authors", async () => {
-    const { isVendorVisibleComment } = await import("../api/vendor-ticket.js");
+    const { isVendorVisibleComment } = await import("../api/vendor.js");
     assert.equal(isVendorVisibleComment({ visible_to_tenant: true, author_type: "tenant" }), true);
     assert.equal(isVendorVisibleComment({ visible_to_tenant: false, author_type: "vendor" }), true);
     assert.equal(isVendorVisibleComment({ visible_to_tenant: false, author_type: "pm_to_vendor" }), true);

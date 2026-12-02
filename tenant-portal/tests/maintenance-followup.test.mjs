@@ -107,7 +107,7 @@ describe("follow-up schedule", () => {
     db.tables.maintenance_comments.push({ id: "c-done-1", request_id: ticket().id, author_type: "vendor", body: "Handyman marked work as complete and submitted for review.", created_at: new Date(T0 - 5 * 60 * 1000).toISOString() });
     assert.equal((await run({ ticketId: ticket().id })).asked, 1);
     assert.match(tenantMsgs()[0].body, /marked your repair as complete/);
-    const vt = readFileSync(new URL("../api/vendor-ticket.js", import.meta.url), "utf8");
+    const vt = readFileSync(new URL("../api/vendor.js", import.meta.url), "utf8");
     assert.match(vt, /sweepCompletionFollowups\(\{ db: supabase, send: notifyDeps\.send, env: process\.env, ticketId: ticket\.id \}\)/);
   });
   test("archived tenants and tickets without a cycle are skipped; a tenant sweep only touches that tenant", async () => {

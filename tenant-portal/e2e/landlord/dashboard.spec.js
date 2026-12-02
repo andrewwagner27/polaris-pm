@@ -47,19 +47,14 @@ test.describe("Landlord Financials — lease-level payment filter", () => {
 
   test("filtering by Jaida shows Lease B payments including Jaida's pending ACH", async ({ page }) => {
     await page.goto("/landlord/financials");
-    // Find the tenant filter dropdown
-    const filterEl = page.locator("select, [role='listbox'], [role='combobox']").first();
+    // Find the tenant filter dropdown by label
+    const filterEl = page.getByLabel(/filter by tenant/i);
     if (await filterEl.isVisible({ timeout: 5000 }).catch(() => false)) {
-      // Try to select Jaida
-      const options = await filterEl.locator("option").all();
-      const jaidaOption = options.find(async (o) => /jaida/i.test(await o.textContent()));
-      if (jaidaOption) {
-        await filterEl.selectOption({ label: await jaidaOption.textContent() });
-        // Should show Lease B co-tenant banner
-        await expect(page.getByText(/lease members/i)).toBeVisible({ timeout: 5000 });
-        // Alisia should be mentioned (shared lease)
-        await expect(page.getByText(/alisia/i)).toBeVisible({ timeout: 5000 });
-      }
+      await filterEl.selectOption({ label: "Jaida Williams" });
+      // Jaida's pending payment row should appear in the table
+      const jaidaRow = page.locator("table tr").filter({ hasText: /jaida/i });
+      await expect(jaidaRow).toBeVisible({ timeout: 5000 });
+      await expect(jaidaRow.getByText(/pending/i)).toBeVisible({ timeout: 5000 });
     }
   });
 });

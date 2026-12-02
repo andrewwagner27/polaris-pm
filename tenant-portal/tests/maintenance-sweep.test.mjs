@@ -107,7 +107,7 @@ describe("wiring", () => {
     assert.ok(!("maintenance_sweep" in M.TENANT_EVENTS));
   });
   test("the daily recap runs the sweep before building the recap, and a sweep failure doesn't block it", () => {
-    const src = read("api/daily-recap.js");
+    const src = read("api/cron.js");
     const sweepAt = src.indexOf("await runSafetySweeps(");
     assert.ok(sweepAt > 0 && sweepAt < src.indexOf("buildDailyRecap("));
     assert.match(src, /catch \(e\) \{\s*console\.error\("\[daily-recap\] safety sweep failed:"/);
