@@ -221,7 +221,10 @@ async function loadTenants(propertyId) {
   let payq = supabase.from("payments").select(`id, tenant_id, lease_id, status, paid_at, created_at, voided_at, amount_cents, units${scoped ? "!inner" : ""}(property_id)`).order("created_at", { ascending: false }).limit(500);
   if (scoped) { tq = tq.eq("units.property_id", propertyId); uq = uq.eq("property_id", propertyId); pq = pq.eq("id", propertyId); payq = payq.eq("units.property_id", propertyId); }
   const [t, u, p, pay] = await Promise.all([tq, uq, pq, payq]);
-  const err = t.error || u.error || p.error;
+  // pay.error is included: a failed payments query produces empty pendingByLease, which silently
+  // shows "owes" instead of "processing" for in-flight ACH — incorrect financial data, not just
+  // missing detail. Surface the error rather than rendering a false balance standing.
+  const err = t.error || u.error || p.error || pay.error;
   if (err) throw new Error(err.message);
   return { tenants: t.data || [], units: u.data || [], properties: p.data || [], payments: (pay.data || []).filter((x) => !x.voided_at), balances: await fetchLandlordBalances(supabase) };
 }
@@ -352,13 +355,13 @@ export default function LandlordTenants() {
   }
 
   // Build pendingByLease so effectiveStanding can suppress "owes" → "processing" for in-flight ACH.
-  // Falls back to balances.leaseByTenant for payments created before lease_id was backfilled.
+  // Uses p.lease_id only — the edge function sets this on creation. A leaseByTenant fallback was
+  // removed because it risks associating a payment with the wrong lease (e.g., after a lease change).
   const pendingByLease = (() => {
     const m = new Map();
     for (const p of payments) {
-      if (p.status === "pending") {
-        const lId = p.lease_id || balances?.leaseByTenant?.get(p.tenant_id);
-        if (lId) m.set(lId, (m.get(lId) || 0) + paymentCents(p));
+      if (p.status === "pending" && p.lease_id) {
+        m.set(p.lease_id, (m.get(p.lease_id) || 0) + paymentCents(p));
       }
     }
     return m;

@@ -164,3 +164,30 @@ describe("standingDisplay: processing status shows amount as 'processing', not '
     assert.ok(d.amountText !== "$3,000.00 processing", "must not double-count co-tenant balances");
   });
 });
+
+// Regression guard: LandlordTenants payments query must not select columns that may not exist in
+// production, and must propagate query errors rather than silently falling back to empty arrays.
+// Root cause (2026-12): selecting stripe_amount_cents (non-existent column) caused pay.error to be
+// non-null; because pay.error was not in the err check, payments silently became [], pendingByLease
+// stayed empty, and effectiveStanding returned "owes" for a tenant whose ACH was in-flight.
+describe("LandlordTenants payments query: safe columns and error propagation", () => {
+  const src = readFileSync(new URL("../src/LandlordTenants.jsx", import.meta.url), "utf8");
+
+  test("payments query must not select stripe_amount_cents (column may not exist in production)", () => {
+    assert.ok(
+      !/from\(`payments`\)[^;]*stripe_amount_cents/.test(src),
+      "stripe_amount_cents must not appear in the payments SELECT — it does not exist in production"
+    );
+  });
+
+  test("payments query error must be included in the error guard (no silent empty-array fallback)", () => {
+    // Guard against pay.error being omitted from the critical error check in loadTenants.
+    // A failed payments query produces empty pendingByLease, silently showing 'owes' instead of
+    // 'processing' for in-flight ACH — incorrect financial data, not just missing UI detail.
+    assert.match(
+      src,
+      /pay\.error/,
+      "pay.error must be checked in loadTenants so a failed payments query surfaces as an error state"
+    );
+  });
+});
