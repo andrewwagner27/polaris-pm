@@ -95,9 +95,8 @@ async function handleDailyRecap(req, res) {
 // ── late-rent-reminder ────────────────────────────────────────────────────
 
 async function handleLateRentReminder(req, res) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = req.headers["authorization"];
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  // Fail closed: with CRON_SECRET unset these jobs used to run for anyone (tenant reminders / ACH debits).
+  if (!hasCronSecret(req)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
@@ -194,8 +193,8 @@ async function handleLateRentReminder(req, res) {
 const MAX_AMOUNT_CENTS = 10_000_000;
 
 async function handleAutopayCollect(req, res) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && req.headers["authorization"] !== `Bearer ${cronSecret}`) {
+  // Fail closed: with CRON_SECRET unset these jobs used to run for anyone (tenant reminders / ACH debits).
+  if (!hasCronSecret(req)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
