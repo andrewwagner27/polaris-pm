@@ -60,23 +60,38 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
   const [savedMethod,     setSavedMethod]     = useState(null);
   const [loadingMethod,   setLoadingMethod]   = useState(true);
 
+  // The tenant's active saved bank. Also re-read after a cancelled or failed re-link, so the still-active
+  // saved account comes back instead of disappearing until the page is reloaded.
+  async function readSaved() {
+    // Use maybeSingle + limit(1) so multiple active rows (caused by prior duplicate upserts)
+    // don't throw and silently hide the saved method.
+    const { data, error: loadError } = await supabase.from("tenant_payment_methods")
+      .select("*")
+      .eq("tenant_id", tenant.id)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (loadError) setError("We couldn't load your saved bank account. Refresh the page to try again.");
+    setSavedMethod(data || null);
+  }
+
   useEffect(() => {
     async function checkSaved() {
       if (!tenant?.id) { setLoadingMethod(false); return; }
-      // Use maybeSingle + limit(1) so multiple active rows (caused by prior duplicate upserts)
-      // don't throw and silently hide the saved method.
-      const { data } = await supabase.from("tenant_payment_methods")
-        .select("*")
-        .eq("tenant_id", tenant.id)
-        .eq("status", "active")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (data) setSavedMethod(data);
+      await readSaved();
       setLoadingMethod(false);
     }
     checkSaved();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- readSaved only reads tenant.id
   }, [tenant?.id]);
+
+  // Linking stopped without a new bank (closed the bank window, or Stripe returned no account).
+  function linkStopped(message) {
+    setError(message);
+    setStep("idle");
+    if (tenant?.id) readSaved();
+  }
 
   async function linkBank() {
     if (!stripe) return;
@@ -86,7 +101,7 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
       body: { tenant_id: tenant.id, customer_email: user.email, customer_name: tenant.name }
     });
 
-    if (fnError || data?.error) { setError(fnError?.message || data?.error); setStep("idle"); return; }
+    if (fnError || data?.error) { linkStopped(fnError?.message || data?.error); return; }
 
     setCustomerId(data.customer_id);
 
@@ -98,54 +113,60 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
       },
     });
 
-    if (stripeError) { setError(stripeError.message); setStep("idle"); return; }
+    if (stripeError) { linkStopped(stripeError.message); return; }
 
-    if (setupIntent?.status === "requires_confirmation") {
-      const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
-      if (confirmError) { setError(confirmError.message); setStep("idle"); return; }
-
-      const pm = confirmed?.payment_method;
-      if (pm) {
-        const pmId   = typeof pm === "string" ? pm : pm.id;
-        const pmData = typeof pm === "object" ? pm : null;
-        setPaymentMethodId(pmId);
-        setBankName(pmData?.us_bank_account?.bank_name || "Bank account");
-        setLast4(pmData?.us_bank_account?.last4 || "****");
-
-        // Atomic bank replacement: save the new method FIRST, then retire the old one.
-        // If the upsert fails the previous method stays active (no gap in coverage).
-        // If the deactivation fails there are two active rows, but checkSaved orders by
-        // created_at DESC so the new method is always returned first.
-        const { error: upsertError } = await supabase.from("tenant_payment_methods").upsert({
-          tenant_id:                tenant.id,
-          stripe_customer_id:       data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name: pmData?.us_bank_account?.bank_name || "Bank",
-          last4:     pmData?.us_bank_account?.last4 || "****",
-          status:    "active",
-        }, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
-
-        if (upsertError) { setError("Failed to save your bank account. Please try again."); setStep("idle"); return; }
-
-        // Only deactivate old methods after the new one is confirmed saved.
-        await supabase.from("tenant_payment_methods")
-          .update({ status: "inactive" })
-          .eq("tenant_id", tenant.id)
-          .eq("status", "active")
-          .neq("stripe_payment_method_id", pmId);
-
-        setSavedMethod({
-          tenant_id: tenant.id,
-          stripe_customer_id: data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name: pmData?.us_bank_account?.bank_name || "Bank",
-          last4: pmData?.us_bank_account?.last4 || "****",
-          status: "active",
-        });
-
-        setStep("linked");
-      }
+    // Closing Stripe's bank window returns the SetupIntent unconfirmed with no error.
+    if (setupIntent?.status !== "requires_confirmation") {
+      linkStopped(setupIntent?.status === "requires_payment_method" ? "Bank linking was cancelled. Nothing was saved." : "Your bank couldn't be linked. Please try again.");
+      return;
     }
+
+    const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
+    if (confirmError) { linkStopped(confirmError.message); return; }
+
+    const pm = confirmed?.payment_method;
+    if (!pm || confirmed?.status !== "succeeded") {
+      linkStopped("Your bank couldn't be verified. Nothing was saved. Please try again, or contact management.");
+      return;
+    }
+    const pmId   = typeof pm === "string" ? pm : pm.id;
+    const pmData = typeof pm === "object" ? pm : null;
+    setPaymentMethodId(pmId);
+    setBankName(pmData?.us_bank_account?.bank_name || "Bank account");
+    setLast4(pmData?.us_bank_account?.last4 || "****");
+
+    // Atomic bank replacement: save the new method FIRST, then retire the old one.
+    // If the upsert fails the previous method stays active (no gap in coverage).
+    // If the deactivation fails there are two active rows, but checkSaved orders by
+    // created_at DESC so the new method is always returned first.
+    const { error: upsertError } = await supabase.from("tenant_payment_methods").upsert({
+      tenant_id:                tenant.id,
+      stripe_customer_id:       data.customer_id,
+      stripe_payment_method_id: pmId,
+      bank_name: pmData?.us_bank_account?.bank_name || "Bank",
+      last4:     pmData?.us_bank_account?.last4 || "****",
+      status:    "active",
+    }, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
+
+    if (upsertError) { linkStopped("Failed to save your bank account. Please try again."); return; }
+
+    // Only deactivate old methods after the new one is confirmed saved.
+    await supabase.from("tenant_payment_methods")
+      .update({ status: "inactive" })
+      .eq("tenant_id", tenant.id)
+      .eq("status", "active")
+      .neq("stripe_payment_method_id", pmId);
+
+    setSavedMethod({
+      tenant_id: tenant.id,
+      stripe_customer_id: data.customer_id,
+      stripe_payment_method_id: pmId,
+      bank_name: pmData?.us_bank_account?.bank_name || "Bank",
+      last4: pmData?.us_bank_account?.last4 || "****",
+      status: "active",
+    });
+
+    setStep("linked");
   }
 
   async function payNow() {
@@ -248,7 +269,7 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
           <div style={{ width:52,height:52,borderRadius:"50%",background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px",fontSize:22 }}>🏦</div>
           <div style={{ fontSize:14,fontWeight:500,color:C.text,marginBottom:8 }}>Link your bank account</div>
           <div style={{ fontSize:13,color:C.textSub,lineHeight:1.6,marginBottom:24 }}>
-            Connect your bank via ACH for free transfers.<br/>No fees — funds arrive in 2–3 business days.
+            Connect your bank via ACH for free transfers.<br/>No fees — payments usually settle in 3–5 business days.
           </div>
           <button onClick={linkBank} style={{ width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em" }}>
             Link bank account →
