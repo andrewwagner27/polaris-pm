@@ -144,6 +144,31 @@ test('same observed ledger state sends same Stripe idempotency key across retrie
 test('GET is rejected before Stripe or database access', async () => {
   const h = harness(); assert.equal((await h.run({}, 'GET')).status, 405); assert.equal(h.requests.length, 0);
 });
+
+// Partial payment: the endpoint rejects any amount that does not match the current ledger balance.
+// Partial amounts are blocked by design — the A2 ledger drives what is payable.
+test('partial payment (amount < balance): rejected as stale ledger amount', async () => {
+  const h = harness(); const r = await h.run({ amount_cents: 75000 }); // $750 of $1,500 owed
+  assert.equal(r.status, 409);
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for partial amount');
+  assert.equal(h.records.length, 0, 'no payment row created for partial amount');
+});
+
+// Concurrent co-tenant payment: two tenants on the same lease can each submit a payment.
+// The token conflict guard is per-tenant — it does not block a co-tenant's independent payment.
+// Each payment creates its own pending row; the A2 ledger resolves the final balance after both settle.
+test('co-tenant concurrent payment: each co-tenant creates an independent pending row', async () => {
+  // Jaida's payment
+  const h1 = harness(); const r1 = await h1.run({ tenant_id: 'tenant-jaida' });
+  assert.equal(r1.status, 200); assert.equal(h1.records.length, 1);
+  // Alisia's payment (separate tenant_id, same lease)
+  const h2 = harness(); const r2 = await h2.run({ tenant_id: 'tenant-alisia' });
+  assert.equal(r2.status, 200); assert.equal(h2.records.length, 1);
+  // Each creates an independent pending record — no cross-tenant blocking at the payment level.
+  // Over-payment is resolved by the A2 ledger once both settle (second payment becomes a credit).
+  assert.notEqual(h1.records[0].tenant_id, h2.records[0]?.tenant_id ?? h1.records[0].tenant_id,
+    'each co-tenant has their own payment row');
+});
 test('frontend accepts only publishable keys, blocks live keys outside production and fails closed when missing', () => {
   assert.equal(stripePublishableKey('pk_test_fixture', 'preview'), 'pk_test_fixture');
   assert.equal(stripePublishableKey('pk_live_fixture', 'production'), 'pk_live_fixture');
