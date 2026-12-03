@@ -229,7 +229,7 @@ async function handleConversationHold(req, res, caller) {
       return res.status(400).json({ error: "tenant_id is required (UUID)" });
     }
     const { error: probeErr } = await supabase.from("conversation_holds").select("id").limit(1);
-    if (probeErr?.code === "42P01") {
+    if (probeErr?.code === "42P01" || probeErr?.code === "PGRST205") {   // PostgREST reports a missing table as PGRST205
       return res.status(503).json({ error: "conversation_holds table not yet available", migration_required: "0004_conversation_holds.sql" });
     }
     const { data: history, error } = await supabase
@@ -249,7 +249,7 @@ async function handleConversationHold(req, res, caller) {
     if (!reason || typeof reason !== "string" || reason.trim().length < 10) return res.status(400).json({ error: "reason is required (at least 10 characters)" });
 
     const { error: probeErr } = await supabase.from("conversation_holds").select("id").limit(1);
-    if (probeErr?.code === "42P01") {
+    if (probeErr?.code === "42P01" || probeErr?.code === "PGRST205") {   // PostgREST reports a missing table as PGRST205
       return res.status(503).json({ error: "conversation_holds table not yet available", migration_required: "0004_conversation_holds.sql" });
     }
 
