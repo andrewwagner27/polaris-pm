@@ -147,6 +147,20 @@ export function balancePresentation(balance) {
   return { amountText: formatCents(0), detail: "Account current", tone: "clear", available: true };
 }
 
+// What the Activity balance card adds while a payment is in flight. `due` is the a2_pay_rent_due result
+// (the figures Home and Pay Rent use). The posted balance doesn't drop until the payment settles, so without
+// this the same tenant sees "Processing — nothing more due" on Home and "$1,500 Amount due" on Activity.
+// → null (nothing in flight / no ledger) | { text, covered } where covered = nothing more is payable.
+export function processingNote(due) {
+  if (!due?.ledger_active) return null;
+  const pending = Number(due.pending_cents) || 0;
+  if (pending <= 0) return null;
+  const payable = Math.max(0, Number(due.payable_cents) || 0);
+  return payable === 0
+    ? { text: `${formatCents(pending)} payment processing — nothing more due right now. Your balance updates when it settles.`, covered: true }
+    : { text: `${formatCents(pending)} payment processing · ${formatCents(payable)} still due.`, covered: false };
+}
+
 // ── Per-lease authoritative summary (get_lease_financial_summary RPC) ────────
 // Wraps the SECURITY DEFINER RPC that returns a complete financial snapshot for one lease.
 // Falls back to null gracefully if the RPC doesn't exist yet (migration not yet applied).
@@ -331,13 +345,32 @@ export const STANDING = Object.freeze({
   archived:   { label: "Past tenant",    tone: "muted" },
 });
 
+// In-flight (pending, not voided) payments keyed by the obligation they pay: the payment's own lease_id, or —
+// for a payment with no lease (a tenant who isn't on a lease record) — "tenant:<id>". A payment is never mapped
+// to a lease through the tenant (that fallback could attach it to the wrong lease after a lease change).
+export function pendingByObligation(payments) {
+  const m = new Map();
+  for (const p of payments || []) {
+    if (String(p?.status || "").toLowerCase() !== "pending" || p.voided_at) continue;
+    const key = p.lease_id || (p.tenant_id ? `tenant:${p.tenant_id}` : null);
+    if (key) m.set(key, (m.get(key) || 0) + paymentCents(p));
+  }
+  return m;
+}
+
+// The pending amount that applies to a tenant's balance: their lease's, or (no lease) their own.
+export function pendingCentsFor(tenantId, leaseId, pendingByLease) {
+  if (!pendingByLease) return 0;
+  return (leaseId ? pendingByLease.get(leaseId) : pendingByLease.get(`tenant:${tenantId}`)) || 0;
+}
+
 // Like rentStanding but returns "processing" when pending ACH fully covers the outstanding balance.
 // Use for rent roll display, owing count, and attention logic.
 export function effectiveStanding(tenant, balances, { pendingByLease, leaseByTenant, today } = {}) {
   const raw = rentStanding(tenant, balances, { today: today || new Date() });
   if (raw.status === "owes") {
     const leaseId = leaseByTenant?.get(tenant.id);
-    const pendingCents = (leaseId && pendingByLease?.get(leaseId)) || 0;
+    const pendingCents = pendingCentsFor(tenant.id, leaseId, pendingByLease);
     if (pendingCents >= raw.cents) {
       return { ...raw, status: "processing", pendingCents };
     }

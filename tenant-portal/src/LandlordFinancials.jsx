@@ -12,7 +12,7 @@ import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
-import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
 
 const C = {
   bg:       "#0B0D10",
@@ -804,11 +804,7 @@ export default function LandlordFinancials() {
   const ledger = balances.mode === "ledger";
   // pendingByLeaseLocal: use authoritative RPC value when available for selected lease;
   // fall back to client-side sum from payment rows for other leases.
-  const pendingByLeaseLocal = new Map();
-  for (const p of payments) {
-    if (p.status === "pending" && p.lease_id)
-      pendingByLeaseLocal.set(p.lease_id, (pendingByLeaseLocal.get(p.lease_id) || 0) + paymentCents(p));
-  }
+  const pendingByLeaseLocal = pendingByObligation(payments);
   if (selectedLeaseId && leaseSummary?.pending_cents != null) {
     pendingByLeaseLocal.set(selectedLeaseId, Number(leaseSummary.pending_cents));
   }

@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import { paymentCents } from "./lib/accounting";
-import { fetchLandlordBalances, rentStanding, effectiveStanding, STANDING } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, rentStanding, effectiveStanding, pendingByObligation, STANDING } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
 import { buildAttention } from "./lib/attention";
 import { DARK as C } from "./lib/tokens";
@@ -105,12 +105,7 @@ export default function LandlordDashboard() {
 
   const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
   const now = new Date();
-  const pendingByLease = new Map();
-  for (const p of d.payments) {
-    if (p.status === "pending" && p.lease_id) {
-      pendingByLease.set(p.lease_id, (pendingByLease.get(p.lease_id) || 0) + paymentCents(p));
-    }
-  }
+  const pendingByLease = pendingByObligation(d.payments);
   const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, pendingByLease, leaseByTenant: d.balances?.leaseByTenant, now });
   const shown = showAllAttention ? attention : attention.slice(0, 6);
 

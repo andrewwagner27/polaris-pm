@@ -1,7 +1,7 @@
 // "Needs Attention" for the management dashboard (pure; unit-tested in tests/attention.test.mjs).
 // Only facts the database records are listed. Nothing is inferred about money: balance items appear only when the
 // receivables ledger is active (balances.mode === "ledger"); otherwise no overdue/unpaid claim is made at all.
-import { rentStanding, standingDisplay } from "./tenantFinancials.js";
+import { rentStanding, standingDisplay, pendingCentsFor } from "./tenantFinancials.js";
 
 const DAY = 864e5;
 const INCIDENT_LABEL = { PARKING_DISPUTE: "Parking", TRASH: "Trash / dumpster", NOISE_COMPLAINT: "Noise", LEASE_VIOLATION: "Lease issue", TENANT_DAMAGE: "Damage", OTHER: "Owner action" };
@@ -58,7 +58,7 @@ export function buildAttention({ tickets = [], incidents = [], tenants = [], bal
       const s = rentStanding(t, balances, { today: now });
       if (s.status === "owes") {
         const leaseId = leaseByTenant?.get(t.id);
-        const pendingCents = (leaseId && pendingByLease?.get(leaseId)) || 0;
+        const pendingCents = pendingCentsFor(t.id, leaseId, pendingByLease);
         const remainingCents = Math.max(0, s.cents - pendingCents);
         if (remainingCents > 0) {
           items.push({ id: `bal-${t.id}`, kind: "finance", severity: 1, title: `Balance due: ${name}`, detail: `${standingDisplay(s).amountText || "Ledger balance outstanding"}${unit}`, action: { label: "View ledger", to: `/landlord/financials/${t.id}` }, at: null });

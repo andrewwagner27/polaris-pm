@@ -398,3 +398,29 @@ describe("Activity screen: no fabricated accounting", () => {
     assert.match(activity, /We couldn't load your payment records\./);
   });
 });
+
+// Activity and Home must agree while a payment is processing (Home says "nothing more due";
+// Activity used to show the full posted balance as "Amount due" in red).
+describe("processingNote (Activity during a processing payment)", async () => {
+  const { processingNote } = await import("../src/lib/tenantFinancials.js");
+  test("no ledger or nothing pending -> no note", () => {
+    assert.equal(processingNote(null), null);
+    assert.equal(processingNote({ ledger_active: false, pending_cents: 150000, payable_cents: 0 }), null);
+    assert.equal(processingNote({ ledger_active: true, pending_cents: 0, payable_cents: 150000 }), null);
+  });
+  test("full balance processing (incl. co-tenant payment) -> covered", () => {
+    const n = processingNote({ ledger_active: true, pending_cents: 150000, payable_cents: 0 });
+    assert.equal(n.covered, true);
+    assert.match(n.text, /\$1,500\.00 payment processing — nothing more due/);
+  });
+  test("still something due -> not covered, shows remaining", () => {
+    const n = processingNote({ ledger_active: true, pending_cents: 150000, payable_cents: 5000 });
+    assert.equal(n.covered, false);
+    assert.match(n.text, /\$50\.00 still due/);
+  });
+  test("Activity screen uses the same Pay Rent figures as Home", () => {
+    const src = readFileSync(new URL("../src/ActivityLedger.jsx", import.meta.url), "utf8");
+    assert.match(src, /a2_pay_rent_due/);
+    assert.match(src, /processingNote\(/);
+  });
+});

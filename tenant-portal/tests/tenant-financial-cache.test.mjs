@@ -160,3 +160,14 @@ describe("tenantFinancialCache: invalidation", () => {
     assert.ok(v1 > v0, `version should increment: ${v0} → ${v1}`);
   });
 });
+
+// Cached tenant profile must not survive a session that ended without signOut(), nor a new sign-in.
+import { readFileSync as __rf } from "node:fs";
+import { test as __t } from "node:test";
+import __a from "node:assert/strict";
+__t("tenant profile cache is cleared on SIGNED_OUT and before sign-in", () => {
+  const hook = __rf(new URL("../src/useTenant.js", import.meta.url), "utf8");
+  const login = __rf(new URL("../src/LoginScreen.jsx", import.meta.url), "utf8");
+  __a.match(hook, /event === "SIGNED_OUT"\) \{ clearTenantCache\(\)/);
+  __a.match(login, /clearTenantCache\(\);[^\n]*\n\s*const \{ data, error:authError \} = await supabase\.auth\.signInWithPassword/);
+});

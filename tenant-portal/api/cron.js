@@ -95,9 +95,8 @@ async function handleDailyRecap(req, res) {
 // ── late-rent-reminder ────────────────────────────────────────────────────
 
 async function handleLateRentReminder(req, res) {
-  const cronSecret = process.env.CRON_SECRET;
-  const authHeader = req.headers["authorization"];
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  // Fail closed: with CRON_SECRET unset these jobs used to run for anyone (tenant reminders / ACH debits).
+  if (!hasCronSecret(req)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
@@ -194,8 +193,8 @@ async function handleLateRentReminder(req, res) {
 const MAX_AMOUNT_CENTS = 10_000_000;
 
 async function handleAutopayCollect(req, res) {
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && req.headers["authorization"] !== `Bearer ${cronSecret}`) {
+  // Fail closed: with CRON_SECRET unset these jobs used to run for anyone (tenant reminders / ACH debits).
+  if (!hasCronSecret(req)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
 
@@ -246,6 +245,29 @@ async function handleAutopayCollect(req, res) {
     }
 
     try {
+      // A lease is one obligation. Autopay has no per-lease payment slot, so it never debits a shared lease
+      // (two co-tenants with autopay would each be charged the full rent); a lookup failure also skips.
+      const { data: leaseLinks, error: leaseErr } = await supabase.from("lease_tenants").select("lease_id").eq("tenant_id", tenant.id);
+      if (leaseErr) {
+        results.skipped++;
+        results.details.push({ tenant: tenant.name, result: "skipped", reason: "lease lookup failed" });
+        continue;
+      }
+      const leaseId = leaseLinks?.length === 1 ? leaseLinks[0].lease_id : null;
+      if ((leaseLinks?.length || 0) > 1) {
+        results.skipped++;
+        results.details.push({ tenant: tenant.name, result: "skipped", reason: "multiple leases" });
+        continue;
+      }
+      if (leaseId) {
+        const { count: members, error: memErr } = await supabase.from("lease_tenants").select("tenant_id", { count: "exact", head: true }).eq("lease_id", leaseId);
+        if (memErr || members == null || members > 1) {
+          results.skipped++;
+          results.details.push({ tenant: tenant.name, result: "skipped", reason: memErr ? "lease lookup failed" : "shared lease: autopay not supported" });
+          continue;
+        }
+      }
+
       const { data: due, error: dueError } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant.id });
 
       if (dueError || !due?.ledger_active || !due?.online_available) {
@@ -301,6 +323,7 @@ async function handleAutopayCollect(req, res) {
 
       await supabase.from("payments").upsert([{
         tenant_id: tenant.id,
+        lease_id: leaseId,
         unit_id: tenantRow?.unit_id || null,
         amount_cents: payableCents,
         platform_fee_cents: platformFee,
