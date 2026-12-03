@@ -39,15 +39,20 @@ export function useTenant() {
 
     async function fetchTenantData() {
       try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+        // A failed lookup (network, outage) is an error, not "signed out": screens must not show empty
+        // lists or stay on "Loading…" as if the tenant simply had nothing.
+        if (authError && !authUser) throw new Error("We couldn't load your account. Check your connection and refresh.");
         if (!authUser || !mounted) { setLoading(false); return; }
         setUser(authUser);
 
         // Fetch tenant + profile in parallel
-        const [{ data: tenantData }, { data: profileData }] = await Promise.all([
+        const [{ data: tenantData, error: tenantError }, { data: profileData }] = await Promise.all([
           supabase.from("tenants").select("*").eq("user_id", authUser.id).maybeSingle(),
           supabase.from("profiles").select("role").eq("id", authUser.id).maybeSingle(),
         ]);
+
+        if (tenantError) throw new Error("We couldn't load your account. Check your connection and refresh.");
 
         const role     = profileData?.role || "tenant";
         const tenantId = tenantData?.id || authUser.id;

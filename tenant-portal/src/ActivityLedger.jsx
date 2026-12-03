@@ -3,8 +3,8 @@ import { supabase } from "./supabase";
 import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import { ledgerToActivity } from "./lib/accounting";
-import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents } from "./lib/tenantFinancials";
-import { getCachedLedger, setCachedLedger, getLedgerVersion } from "./lib/tenantFinancialCache";
+import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents, processingNote } from "./lib/tenantFinancials";
+import { getCachedLedger, setCachedLedger, getLedgerVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 
 const C = {
   bg:"#F5F3EE",surface:"#FFFFFF",raised:"#F8F7F4",border:"#E4E1DA",
@@ -31,6 +31,20 @@ export default function ActivityLedger() {
   // Legacy payment records (receivables inactive or unreadable): { rows } or { error: true }. Records only, never a balance.
   const [records, setRecords] = useState(null);
   const [fetching, setFetching] = useState(true);
+  // Pay Rent figures (same source and cache as Home), only to recognise a payment that is still processing.
+  const [due, setDue] = useState(null);
+
+  useEffect(() => {
+    if (!tenant?.id) return;
+    let active = true;
+    const version = getRentDueVersion();
+    supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id }).then(({ data, error }) => {
+      if (!active || error || !data) return;
+      setCachedRentDue(tenant.id, data, version);
+      setDue({ tenantId: tenant.id, data });
+    });
+    return () => { active = false; };
+  }, [tenant?.id]);
 
   useEffect(() => {
     if (!tenant?.id) return;
@@ -66,6 +80,8 @@ export default function ActivityLedger() {
   const isLedger = ledger?.mode === "ledger";
   const entries  = isLedger ? ledgerToActivity(ledger.rows) : [];
   const bal      = balancePresentation(ledger ? ledger.balance : { state: "loading" });
+  const dueData = !tenant?.id ? null : due?.tenantId === tenant.id ? due.data : getCachedRentDue(tenant.id);
+  const processing = processingNote(dueData);
   const monthly  = monthlyChargesSummary(tenant?.recurringCharges);
 
   return (
@@ -107,13 +123,18 @@ export default function ActivityLedger() {
           <div className="a-card" style={{ padding:"20px 22px" }}>
             <div style={cardLabel}>Current Balance</div>
             {bal.available ? (
-              <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-stat)", fontVariantNumeric:"tabular-nums",fontWeight:600,color:bal.tone==="due"?C.red:bal.tone==="clear"?C.green:C.textSub }}>
+              <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-stat)", fontVariantNumeric:"tabular-nums",fontWeight:600,color:bal.tone==="due"?(processing?.covered?C.textSub:C.red):bal.tone==="clear"?C.green:C.textSub }}>
                 {ledger.balance.cents<0?"CR ":""}{bal.amountText}
               </div>
             ) : (
               <div data-balance-state={ledger ? ledger.balance.state : "loading"} style={{ fontSize:17,fontWeight:500,color:C.textSub,lineHeight:1.3 }}>{bal.amountText}</div>
             )}
-            <div role={ledger && !bal.available ? "status" : undefined} style={{ fontSize:13,color:C.textMuted,marginTop:6,lineHeight:1.5 }}>{bal.detail}</div>
+            <div role={ledger && !bal.available ? "status" : undefined} style={{ fontSize:13,color:C.textMuted,marginTop:6,lineHeight:1.5 }}>
+              {bal.available && processing ? "Posted balance" : bal.detail}
+            </div>
+            {bal.available && processing && (
+              <div role="status" style={{ fontSize:13,color:C.blue,marginTop:6,lineHeight:1.5 }}>{processing.text}</div>
+            )}
           </div>
           <div className="a-card" style={{ padding:"20px 22px" }}>
             <div style={cardLabel}>Monthly Recurring Charges</div>

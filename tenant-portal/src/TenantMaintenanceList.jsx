@@ -43,7 +43,7 @@ const CATEGORY_ICON = {
 
 export default function TenantMaintenanceList() {
   const navigate = useNavigate();
-  const { tenant } = useTenant();
+  const { tenant, loading: tenantLoading } = useTenant();
   const [tickets, setTickets] = useState([]);
   const [loading, setLoading] = useState(true);
   const [params, setParams] = useSearchParams();
@@ -51,6 +51,8 @@ export default function TenantMaintenanceList() {
   const [error, setError] = useState(false);
 
   useEffect(() => { if (tenant?.id) fetchTickets(); }, [tenant?.id]);
+  // The account itself couldn't be loaded: say so instead of spinning forever.
+  const noAccount = !tenantLoading && !tenant?.id;
 
   async function fetchTickets() {
     setLoading(true); setError(false);
@@ -88,7 +90,7 @@ export default function TenantMaintenanceList() {
           <div>
             <h1 style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-title)", fontWeight: 600, color: C.text, margin: 0 }}>Maintenance</h1>
             <div style={{ fontSize: 13, color: C.textSub, marginTop: 2 }}>
-              {loading ? "Loading…" : error ? "Counts unavailable" : `${activeCount} active request${activeCount !== 1 ? "s" : ""}`}
+              {noAccount || error ? "Counts unavailable" : loading ? "Loading…" : `${activeCount} active request${activeCount !== 1 ? "s" : ""}`}
             </div>
           </div>
           <button type="button" className="t-new" onClick={() => navigate("/maintenance/new")}>+ New request</button>
@@ -102,7 +104,13 @@ export default function TenantMaintenanceList() {
           ))}
         </div>
 
-        {loading && (
+        {noAccount && (
+          <p role="alert" style={{ padding:"20px", background:C.surface, borderRadius:16, fontSize:14, color:C.textSub }}>
+            Your requests couldn’t be loaded right now. Refresh the page — for anything urgent, call management.
+          </p>
+        )}
+
+        {loading && !noAccount && (
           <>
             <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
             {[1,2,3].map(i=>(

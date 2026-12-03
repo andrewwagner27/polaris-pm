@@ -194,7 +194,7 @@ function WalletContent({ tenant, user }) {
         <div>
           <div style={{ fontSize:12,fontWeight:600,color:C.text,marginBottom:3 }}>ACH bank accounts only</div>
           <div style={{ fontSize:11,color:C.textSub,lineHeight:1.6 }}>
-            Modus accepts bank account payments via ACH transfer only. No credit cards or debit cards are accepted. ACH transfers are free and arrive in 2–3 business days.
+            Modus accepts bank account payments via ACH transfer only. No credit cards or debit cards are accepted. ACH transfers are free and usually take 3–5 business days to settle.
           </div>
         </div>
       </div>

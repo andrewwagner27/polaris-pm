@@ -90,6 +90,12 @@ export default function DocumentsScreen() {
         <div style={{ padding: "16px 20px 0" }}>
           {loading ? (
             <div style={{ textAlign: "center", padding: "60px 0", color: C.textMuted, fontSize: 13 }}>Loading…</div>
+          ) : !tenant ? (
+            // The account couldn't be loaded: never claim there are no documents.
+            <div role="alert" style={{ textAlign:"center", padding:"60px 20px" }}>
+              <h2 style={{ fontSize:16, marginBottom:8 }}>Documents unavailable right now</h2>
+              <p style={{ fontSize:13, color:C.textSub }}>Refresh the page to try again, or contact your property manager for a copy.</p>
+            </div>
           ) : showLease ? (
             <div style={{ background:C.surface, border:"1px solid " + C.border, borderRadius:12, padding:18 }}>
               <h2 style={{ fontSize:16 }}>Lease agreement</h2>

@@ -147,6 +147,20 @@ export function balancePresentation(balance) {
   return { amountText: formatCents(0), detail: "Account current", tone: "clear", available: true };
 }
 
+// What the Activity balance card adds while a payment is in flight. `due` is the a2_pay_rent_due result
+// (the figures Home and Pay Rent use). The posted balance doesn't drop until the payment settles, so without
+// this the same tenant sees "Processing — nothing more due" on Home and "$1,500 Amount due" on Activity.
+// → null (nothing in flight / no ledger) | { text, covered } where covered = nothing more is payable.
+export function processingNote(due) {
+  if (!due?.ledger_active) return null;
+  const pending = Number(due.pending_cents) || 0;
+  if (pending <= 0) return null;
+  const payable = Math.max(0, Number(due.payable_cents) || 0);
+  return payable === 0
+    ? { text: `${formatCents(pending)} payment processing — nothing more due right now. Your balance updates when it settles.`, covered: true }
+    : { text: `${formatCents(pending)} payment processing · ${formatCents(payable)} still due.`, covered: false };
+}
+
 // ── Per-lease authoritative summary (get_lease_financial_summary RPC) ────────
 // Wraps the SECURITY DEFINER RPC that returns a complete financial snapshot for one lease.
 // Falls back to null gracefully if the RPC doesn't exist yet (migration not yet applied).
