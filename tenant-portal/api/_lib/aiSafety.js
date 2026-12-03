@@ -13,10 +13,19 @@ export const AI_ASSISTANT_NAME = "Modus AI Assistant";
 // due: the jsonb returned by a2_pay_rent_internal(p_tenant), or null/undefined on error.
 export function buildRentContext(due) {
   if (!due || due.ledger_active !== true) return "";
+  const usd = (c) => (c / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
   const pastDueCents = Number(due.past_due_cents);
-  if (!Number.isFinite(pastDueCents) || pastDueCents <= 0) return "";
-  const amount = (pastDueCents / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
-  return `[CONFIRMED LEDGER — only use if the tenant asks about rent or payments]: The tenant's account shows ${amount} past due. Do not state any other amount, date, or fee.`;
+  // An in-flight ACH (this tenant's or a co-tenant's on the same lease) is not arrears: past_due_cents from the
+  // ledger does not net it out, so the AI must not call that amount "past due" while it is processing.
+  const pendingCents = Math.max(0, Number(due.pending_cents) || 0);
+  const lines = [];
+  if (pendingCents > 0) {
+    lines.push(`A payment of ${usd(pendingCents)} on this lease is processing (ACH, usually 3–5 business days). It may have been made by a co-tenant. Do not tell the tenant to pay that amount again.`);
+  }
+  const uncovered = Number.isFinite(pastDueCents) ? pastDueCents - pendingCents : 0;
+  if (uncovered > 0) lines.push(`The tenant's account shows ${usd(uncovered)} past due beyond any processing payment.`);
+  if (!lines.length) return "";
+  return `[CONFIRMED LEDGER — only use if the tenant asks about rent or payments]: ${lines.join(" ")} Do not state any other amount, date, or fee.`;
 }
 
 const HUMAN_REQUEST = [

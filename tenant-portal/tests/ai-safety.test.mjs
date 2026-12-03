@@ -36,6 +36,16 @@ describe("1. rent status comes only from the active A2 ledger", () => {
     assert.match(c, /Do not state any other amount, date, or fee/);
     assert.doesNotMatch(c, /has not been paid|3-day notice|late fee of/i);
   });
+  test("a processing payment (e.g. the co-tenant's) is not reported as past due", () => {
+    const c = buildRentContext({ ledger_active: true, past_due_cents: 150000, pending_cents: 150000 });
+    assert.match(c, /\$1,500\.00 on this lease is processing/);
+    assert.match(c, /co-tenant/);
+    assert.doesNotMatch(c, /past due/);
+    const partial = buildRentContext({ ledger_active: true, past_due_cents: 150000, pending_cents: 100000 });
+    assert.match(partial, /\$500\.00 past due beyond any processing payment/);
+    const onlyPending = buildRentContext({ ledger_active: true, past_due_cents: 0, pending_cents: 150000 });
+    assert.match(onlyPending, /processing/);
+  });
   test("the handler reads the A2 ledger and never the legacy rent_payments table", () => {
     assert.match(api, /rpc\("a2_pay_rent_internal", \{ p_tenant: tenant_id \}\)/);
     assert.match(api, /buildRentContext\(/);
