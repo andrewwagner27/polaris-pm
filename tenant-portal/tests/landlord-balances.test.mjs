@@ -218,3 +218,14 @@ describe("pending ACH for a tenant without a lease record", () => {
     assert.equal(s.status, "owes");
   });
 });
+
+describe("LandlordTenantDetail standing matches the Tenants list", () => {
+  const src = readFileSync(new URL("../src/LandlordTenantDetail.jsx", import.meta.url), "utf8");
+  test("uses pending-aware effectiveStanding, not raw rentStanding", () => {
+    assert.match(src, /effectiveStanding\(tenant, balances, \{ pendingByLease: pendingByObligation\(payments\)/);
+    assert.doesNotMatch(src, /=\s*rentStanding\(/);
+  });
+  test("loading / load failure never shows 'Balance not tracked'", () => {
+    assert.match(src, /balances\.mode==="loading" \? "balance_loading" : standing\.reason==="error" \? "balance_unavailable"/);
+  });
+});

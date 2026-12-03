@@ -9,7 +9,7 @@ import { paidAtFromDate, paymentCents, fmtCents, receiptLinesFromForm, refundsBy
 import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import TenantLedger from "./TenantLedger";
-import { fetchLandlordBalances, rentStanding, standingDisplay } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, effectiveStanding, pendingByObligation, standingDisplay } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
 
 const C = {
@@ -42,6 +42,9 @@ const STATUS = {
   owes:        { label:"Balance due",         color:"#F07070", bg:"rgba(224,85,85,0.13)"   },
   credit:      { label:"Credit",              color:"#72B02A", bg:"rgba(114,176,42,0.13)"  },
   untracked:   { label:"Balance not tracked", color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
+  processing:  { label:"Payment processing",  color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
+  balance_loading:     { label:"Loading balance…",     color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
+  balance_unavailable: { label:"Balance unavailable",  color:"#F0A430", bg:"rgba(240,164,48,0.13)"  },
   priority_high:   { label:"High priority", color:"#F07070", bg:"rgba(224,85,85,0.13)"  },
   priority_normal: { label:"Normal",        color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
   archived:    { label:"Past tenant",         color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
@@ -803,9 +806,11 @@ export default function LandlordTenantDetail() {
   // Standing and balance come only from the receivables ledger: never from lease rent or legacy payment records
   // (a new tenant with no charges used to show its rent as an overdue amount).
   const leaseStarted = leaseStart ? leaseStart.getTime() <= Date.now() : true;
-  const standing    = rentStanding(tenant, balances);
+  // Same pending-aware standing as the Tenants list: a co-tenant's in-flight payment on this lease shows
+  // "processing", not "Balance due". Loading and load failures never read as "not tracked".
+  const standing    = effectiveStanding(tenant, balances, { pendingByLease: pendingByObligation(payments), leaseByTenant: balances?.leaseByTenant });
   const balanceView = standingDisplay(standing);
-  const status      = standing.status;
+  const status      = balances.mode==="loading" ? "balance_loading" : standing.reason==="error" ? "balance_unavailable" : standing.status;
   const toneColor   = balanceView.tone==="red" ? C.red : balanceView.tone==="green" ? C.green : C.textSub;
   const daysLeft   = leaseEnd ? Math.ceil((leaseEnd.getTime()-Date.now())/86400000) : null;
   const progress   = leaseStart&&leaseEnd ? Math.min(100,Math.max(0,Math.round(((Date.now()-leaseStart.getTime())/(leaseEnd.getTime()-leaseStart.getTime()))*100))) : 0;
