@@ -36,6 +36,12 @@ const money = (cents) => {
 };
 const monthOf = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
+function displayBank(pm) {
+  const name = pm?.bank_name && pm.bank_name !== "Bank" ? pm.bank_name : "Bank account";
+  const last = pm?.last4 && pm.last4 !== "****" ? pm.last4 : null;
+  return { name, last };
+}
+
 function AutopayUnavailable() {
   return (
     <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 1px 2px rgba(24,24,27,0.04), 0 4px 16px rgba(24,24,27,0.04)",padding:"16px 20px",marginBottom:16 }}>
@@ -47,32 +53,77 @@ function AutopayUnavailable() {
   );
 }
 
-function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
+function ConfirmModal({ pm, amountCents, onConfirm, onCancel }) {
+  const { name, last } = displayBank(pm);
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Confirm payment"
+      style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:300,display:"flex",alignItems:"center",justifyContent:"center",padding:16 }}
+      onClick={onCancel}>
+      <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 8px 32px rgba(24,24,27,0.18)",maxWidth:380,width:"100%",padding:"24px 24px 20px" }}
+        onClick={e=>e.stopPropagation()}>
+        <div style={{ fontSize:16,fontWeight:600,color:C.text,marginBottom:4 }}>Confirm payment</div>
+        <div style={{ fontSize:13,color:C.textSub,marginBottom:16,lineHeight:1.5 }}>
+          Review the details below before submitting.
+        </div>
+        <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:14 }}>
+          <div style={{ display:"flex",justifyContent:"space-between",marginBottom:6 }}>
+            <span style={{ fontSize:12,color:C.textSub }}>Amount</span>
+            <span style={{ fontSize:14,fontWeight:600,color:C.text }}>{money(amountCents)}</span>
+          </div>
+          <div style={{ display:"flex",justifyContent:"space-between",marginBottom:6 }}>
+            <span style={{ fontSize:12,color:C.textSub }}>From account</span>
+            <span style={{ fontSize:13,color:C.text }}>{name}{last ? ` ···· ${last}` : ""}</span>
+          </div>
+          <div style={{ display:"flex",justifyContent:"space-between" }}>
+            <span style={{ fontSize:12,color:C.textSub }}>Method</span>
+            <span style={{ fontSize:13,color:C.text }}>ACH bank transfer</span>
+          </div>
+        </div>
+        <div style={{ fontSize:12,color:C.textMuted,marginBottom:16,lineHeight:1.5 }}>
+          ACH payments take 2–3 business days to settle and cannot be cancelled after submission.
+        </div>
+        <div style={{ display:"flex",gap:10 }}>
+          <button onClick={onCancel} style={{ flex:1,padding:"11px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            Cancel
+          </button>
+          <button onClick={onConfirm} style={{ flex:1,padding:"11px",background:C.gold,border:"none",borderRadius:8,fontSize:13,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            Confirm payment
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) {
   const stripe   = useStripe();
   const navigate = useNavigate();
 
-  const [step,            setStep]            = useState("idle");
-  const [error,           setError]           = useState("");
-  const [customerId,      setCustomerId]      = useState("");
-  const [paymentMethodId, setPaymentMethodId] = useState("");
-  const [bankName,        setBankName]        = useState("");
-  const [last4,           setLast4]           = useState("");
-  const [savedMethod,     setSavedMethod]     = useState(null);
-  const [loadingMethod,   setLoadingMethod]   = useState(true);
+  const [step,             setStep]             = useState("idle");
+  const [error,            setError]            = useState("");
+  const [customerId,       setCustomerId]       = useState("");
+  const [newPmId,          setNewPmId]          = useState("");
+  const [newBankName,      setNewBankName]      = useState("");
+  const [newLast4,         setNewLast4]         = useState("");
+  // All active saved PMs; selectedMethodId is the one the user picks.
+  const [savedMethods,     setSavedMethods]     = useState([]);
+  const [selectedMethodId, setSelectedMethodId] = useState(null);
+  const [loadingMethod,    setLoadingMethod]    = useState(true);
+  const [showConfirm,      setShowConfirm]      = useState(false);
 
   useEffect(() => {
     async function checkSaved() {
       if (!tenant?.id) { setLoadingMethod(false); return; }
-      // Use maybeSingle + limit(1) so multiple active rows (caused by prior duplicate upserts)
-      // don't throw and silently hide the saved method.
       const { data } = await supabase.from("tenant_payment_methods")
         .select("*")
         .eq("tenant_id", tenant.id)
         .eq("status", "active")
-        .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      if (data) setSavedMethod(data);
+        .order("created_at", { ascending: false });
+      const methods = data || [];
+      setSavedMethods(methods);
+      // Auto-select only when there is exactly one method so the user never has to pick.
+      // With two or more methods the user must make an explicit choice.
+      if (methods.length === 1) setSelectedMethodId(methods[0].stripe_payment_method_id);
       setLoadingMethod(false);
     }
     checkSaved();
@@ -108,57 +159,85 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
       if (pm) {
         const pmId   = typeof pm === "string" ? pm : pm.id;
         const pmData = typeof pm === "object" ? pm : null;
-        setPaymentMethodId(pmId);
-        setBankName(pmData?.us_bank_account?.bank_name || "Bank account");
-        setLast4(pmData?.us_bank_account?.last4 || "****");
 
-        // Atomic bank replacement: save the new method FIRST, then retire the old one.
-        // If the upsert fails the previous method stays active (no gap in coverage).
-        // If the deactivation fails there are two active rows, but checkSaved orders by
-        // created_at DESC so the new method is always returned first.
-        const { error: upsertError } = await supabase.from("tenant_payment_methods").upsert({
+        // Stripe often returns payment_method as a string ID after confirmation.
+        // Always try to retrieve full details from the backend so bank_name and
+        // last4 are stored accurately instead of falling back to placeholders.
+        let bankName = pmData?.us_bank_account?.bank_name || null;
+        let last4    = pmData?.us_bank_account?.last4     || null;
+
+        setNewPmId(pmId);
+
+        // Save with what we have, then enrich with real values from Stripe.
+        const upsertPayload = {
           tenant_id:                tenant.id,
           stripe_customer_id:       data.customer_id,
           stripe_payment_method_id: pmId,
-          bank_name: pmData?.us_bank_account?.bank_name || "Bank",
-          last4:     pmData?.us_bank_account?.last4 || "****",
+          bank_name: bankName || "Bank",
+          last4:     last4    || "****",
           status:    "active",
-        }, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
+        };
+        const { error: upsertError } = await supabase.from("tenant_payment_methods")
+          .upsert(upsertPayload, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
 
         if (upsertError) { setError("Failed to save your bank account. Please try again."); setStep("idle"); return; }
 
-        // Only deactivate old methods after the new one is confirmed saved.
-        await supabase.from("tenant_payment_methods")
-          .update({ status: "inactive" })
-          .eq("tenant_id", tenant.id)
-          .eq("status", "active")
-          .neq("stripe_payment_method_id", pmId);
-
-        setSavedMethod({
-          tenant_id: tenant.id,
-          stripe_customer_id: data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name: pmData?.us_bank_account?.bank_name || "Bank",
-          last4: pmData?.us_bank_account?.last4 || "****",
-          status: "active",
+        // Fetch real bank_name and last4 from Stripe via the backend.
+        const { data: pmInfo } = await supabase.functions.invoke("get-payment-method-info", {
+          body: { tenant_id: tenant.id, payment_method_id: pmId }
         });
+        if (pmInfo?.bank_name) {
+          bankName = pmInfo.bank_name;
+          last4    = pmInfo.last4 || last4;
+          await supabase.from("tenant_payment_methods")
+            .update({ bank_name: bankName, last4: last4 || "****" })
+            .eq("stripe_payment_method_id", pmId)
+            .eq("tenant_id", tenant.id);
+        }
 
+        const resolvedBankName = bankName || "Bank account";
+        const resolvedLast4    = last4    || "****";
+
+        setNewBankName(resolvedBankName);
+        setNewLast4(resolvedLast4);
+
+        // Add the new PM to the list and select it without deactivating existing PMs.
+        // Deactivation on add was a root cause of "wrong bank auto-selected":
+        // adding a second bank silently removed the first, leaving only one choice.
+        const newMethod = {
+          tenant_id:                tenant.id,
+          stripe_customer_id:       data.customer_id,
+          stripe_payment_method_id: pmId,
+          bank_name:                resolvedBankName,
+          last4:                    resolvedLast4,
+          status:                   "active",
+        };
+        setSavedMethods(prev => {
+          const existing = prev.find(m => m.stripe_payment_method_id === pmId);
+          if (existing) return prev.map(m => m.stripe_payment_method_id === pmId ? newMethod : m);
+          return [newMethod, ...prev];
+        });
+        setSelectedMethodId(pmId);
         setStep("linked");
       }
     }
   }
 
   async function payNow() {
-    const pmId   = paymentMethodId || savedMethod?.stripe_payment_method_id;
-    const custId = customerId      || savedMethod?.stripe_customer_id;
+    const pmId   = selectedMethodId || newPmId;
+    const pm     = savedMethods.find(m => m.stripe_payment_method_id === pmId)
+                   || (step === "linked" ? { stripe_payment_method_id: newPmId, stripe_customer_id: customerId, bank_name: newBankName, last4: newLast4 } : null);
+    const custId = pm?.stripe_customer_id || customerId;
+
+    setShowConfirm(false);
     setStep("paying"); setError("");
 
     const { data, error: fnError } = await supabase.functions.invoke("create-payment-intent", {
       body: {
         tenant_id:         tenant.id,
         unit_id:           tenant.unit_id,
-        amount_cents:      payableCents,   // the server refuses anything but the ledger's own figure
-        purpose:           "rent",   // explicit Pay Rent workflow → categorised as Rent server-side
+        amount_cents:      payableCents,
+        purpose:           "rent",
         payment_method_id: pmId,
         customer_id:       custId,
       }
@@ -166,9 +245,8 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
 
     if (fnError || data?.error) {
       let details = data;
-      // Supabase returns non-2xx function bodies on FunctionsHttpError.context.
       if (fnError?.context?.clone) {
-        try { details = await fnError.context.clone().json(); } catch { /* Keep generic error below. */ }
+        try { details = await fnError.context.clone().json(); } catch { /* fall through */ }
       }
       if (details?.payment_intent_id) {
         setError(details.error || "Your payment needs reconciliation. Do not pay again. Contact your property manager.");
@@ -176,17 +254,16 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
         return;
       }
       setError(details?.error || fnError?.message);
-      setStep(savedMethod ? "idle" : "linked");
+      setStep(savedMethods.length > 0 ? "idle" : "linked");
       onAmountChanged();
       return;
     }
 
     if (!["processing", "succeeded"].includes(data?.status)) {
       setError("Payment wasn't submitted. Please check your bank account before trying again.");
-      setStep(savedMethod ? "idle" : "linked");
+      setStep(savedMethods.length > 0 ? "idle" : "linked");
       return;
     }
-    // Invalidate cached financial data so Home and Pay Rent refresh after payment.
     invalidateTenantFinancials(tenant?.id);
     setStep("success");
   }
@@ -214,36 +291,133 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
     </div>
   );
 
-  const effectiveSaved = savedMethod || (step === "linked" ? { bank_name: bankName, last4 } : null);
+  // Determine which PM to use in the confirmation modal.
+  const confirmPm = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId)
+    || (step === "linked" ? { bank_name: newBankName, last4: newLast4 } : null);
+
+  // A pending ACH payment is in-flight — the bank cannot be changed retroactively.
+  if (pendingCents > 0 && payableCents === 0 && step === "idle") return (
+    <div>
+      <div style={{ background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"14px 16px",marginBottom:12,fontSize:13,color:C.amber,lineHeight:1.6 }}>
+        <div style={{ fontWeight:600,marginBottom:4 }}>ACH payment in progress</div>
+        <div style={{ color:C.textSub }}>
+          Your {money(pendingCents)} rent payment is being processed by your bank. ACH transfers take 2–3 business days to settle.
+          If this was sent to the wrong bank account, contact your property manager — ACH payments cannot be recalled after submission.
+        </div>
+      </div>
+    </div>
+  );
 
   return (
     <div>
+      {showConfirm && confirmPm && (
+        <ConfirmModal
+          pm={confirmPm}
+          amountCents={payableCents}
+          onConfirm={payNow}
+          onCancel={()=>setShowConfirm(false)}
+        />
+      )}
+
       {error&&(
         <div style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C.red }}>{error}</div>
       )}
 
-      {effectiveSaved && step !== "linking" && step !== "paying" && (
+      {/* Multiple saved methods — require explicit selection */}
+      {savedMethods.length > 1 && step !== "linking" && step !== "paying" && (
         <>
-          <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
-            <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
-            <div style={{ flex:1 }}>
-              <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{effectiveSaved.bank_name}</div>
-              <div style={{ fontSize:11,color:C.textSub }}>Account ending ···· {effectiveSaved.last4}</div>
-            </div>
-            <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5 }}>Linked</span>
+          <div style={{ fontSize:13,fontWeight:500,color:C.textSub,marginBottom:10 }}>
+            Select a bank account to pay with:
           </div>
-          <button onClick={payNow} disabled={!(payableCents > 0)} style={{ opacity:payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}>
+          {savedMethods.map(pm => {
+            const { name, last } = displayBank(pm);
+            const isSelected = pm.stripe_payment_method_id === selectedMethodId;
+            return (
+              <button
+                key={pm.stripe_payment_method_id}
+                onClick={()=>setSelectedMethodId(pm.stripe_payment_method_id)}
+                style={{ width:"100%",display:"flex",alignItems:"center",gap:12,background:isSelected ? `${C.green}08` : C.raised,border:`1px solid ${isSelected ? C.green : C.border}`,borderRadius:9,padding:"12px 14px",marginBottom:8,cursor:"pointer",textAlign:"left",fontFamily:"var(--m-font)" }}
+                aria-pressed={isSelected}
+              >
+                <div style={{ width:36,height:36,borderRadius:8,background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0 }}>🏦</div>
+                <div style={{ flex:1,minWidth:0 }}>
+                  <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
+                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+                </div>
+                {isSelected && (
+                  <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Selected</span>
+                )}
+              </button>
+            );
+          })}
+          <button
+            onClick={()=>setShowConfirm(true)}
+            disabled={!selectedMethodId || !(payableCents > 0)}
+            style={{ opacity:selectedMethodId && payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:selectedMethodId && payableCents > 0 ? "pointer" : "default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+          >
             Pay {money(payableCents)} →
           </button>
-          {savedMethod && (
-            <button onClick={()=>{ setSavedMethod(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
-              Use a different bank account
-            </button>
-          )}
+          <button onClick={linkBank} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            + Add another bank account
+          </button>
         </>
       )}
 
-      {!effectiveSaved && step === "idle" && (
+      {/* Single saved method */}
+      {savedMethods.length === 1 && step !== "linking" && step !== "paying" && (
+        <>
+          {(()=>{
+            const { name, last } = displayBank(savedMethods[0]);
+            return (
+              <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
+                <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
+                <div style={{ flex:1,minWidth:0 }}>
+                  <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
+                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+                </div>
+                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
+              </div>
+            );
+          })()}
+          <button
+            onClick={()=>setShowConfirm(true)}
+            disabled={!(payableCents > 0)}
+            style={{ opacity:payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+          >
+            Pay {money(payableCents)} →
+          </button>
+          <button onClick={()=>{ setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            Use a different bank account
+          </button>
+        </>
+      )}
+
+      {/* Newly-linked method (not yet reflected in savedMethods from DB) */}
+      {savedMethods.length === 0 && step === "linked" && (
+        <>
+          <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
+            <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
+            <div style={{ flex:1,minWidth:0 }}>
+              <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{newBankName || "Bank account"}</div>
+              <div style={{ fontSize:11,color:C.textSub }}>{newLast4 && newLast4 !== "****" ? `Account ending ···· ${newLast4}` : "Account details not available"}</div>
+            </div>
+            <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
+          </div>
+          <button
+            onClick={()=>setShowConfirm(true)}
+            disabled={!(payableCents > 0)}
+            style={{ opacity:payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+          >
+            Pay {money(payableCents)} →
+          </button>
+          <button onClick={()=>{ setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            Use a different bank account
+          </button>
+        </>
+      )}
+
+      {/* No saved methods */}
+      {savedMethods.length === 0 && step === "idle" && (
         <div style={{ textAlign:"center",padding:"16px 0" }}>
           <div style={{ width:52,height:52,borderRadius:"50%",background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px",fontSize:22 }}>🏦</div>
           <div style={{ fontSize:14,fontWeight:500,color:C.text,marginBottom:8 }}>Link your bank account</div>
@@ -277,11 +451,10 @@ function ACHForm({ tenant, user, payableCents, onAmountChanged }) {
 
 export default function RentPaymentScreen() {
   const { tenant, user } = useTenant();
-  const [due, setDue] = useState(null);   // from the tenant's ledger; null while loading
+  const [due, setDue] = useState(null);
 
   async function loadDue(background = false) {
     if (!background) {
-      // Show cached data immediately if available; fall through to fetch regardless.
       const cached = tenant?.id ? getCachedRentDue(tenant.id) : null;
       if (cached) setDue(cached);
       else setDue(null);
@@ -300,7 +473,7 @@ export default function RentPaymentScreen() {
     const cached = getCachedRentDue(tenant.id);
     if (cached) {
       setDue(cached);
-      loadDue(true);   // background refresh
+      loadDue(true);
     } else {
       loadDue();
     }
@@ -317,7 +490,6 @@ export default function RentPaymentScreen() {
   return (
     <TenantLayout tenantName={tenant?.name}>
       <style>{`
-        
         @keyframes spin { to { transform: rotate(360deg); } }
         @media(max-width:767px){.pay-wrap{padding:16px 14px 24px!important;}}
         *,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
@@ -331,11 +503,10 @@ export default function RentPaymentScreen() {
           {new Date().toLocaleDateString("en-US",{month:"long",year:"numeric"})}
         </div>
 
-        {/* Receivables not active: one short explanation instead of an empty amount and a repeated notice below it */}
         {due && (!due.ledger_active || due.online_available === false) && (
           <div role="status" style={{ background:C.surface,borderRadius:16,boxShadow:"0 1px 2px rgba(24,24,27,0.04), 0 4px 16px rgba(24,24,27,0.04)",padding:"20px 22px",marginBottom:14 }}>
             <div style={{ fontSize:16,fontWeight:600,color:C.text,marginBottom:6 }}>
-              {due.unavailable ? "Payment availability couldn’t be verified" : "Online payment isn't available yet"}
+              {due.unavailable ? "Payment availability couldn't be verified" : "Online payment isn't available yet"}
             </div>
             <div style={{ fontSize:14,color:C.textSub,lineHeight:1.6 }}>
               {due.unavailable
@@ -346,7 +517,6 @@ export default function RentPaymentScreen() {
           </div>
         )}
 
-        {/* Amount summary */}
         {due?.ledger_active && due.online_available !== false && (
         <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 1px 2px rgba(24,24,27,0.04), 0 4px 16px rgba(24,24,27,0.04)",padding:"20px 22px",marginBottom:14 }}>
           <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between" }}>
@@ -355,7 +525,13 @@ export default function RentPaymentScreen() {
               <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-stat)", fontVariantNumeric:"tabular-nums",fontWeight:600,color:C.gold,lineHeight:1 }}>
                 {due?.ledger_active ? money(payableCents) : "—"}
               </div>
-              {due?.ledger_active && payableCents===0 && <div style={{ fontSize:12,color:C.green,marginTop:6 }}>{pendingCents>0 ? `Your ${money(pendingCents)} payment is processing. Nothing more to pay right now.` : "Nothing to pay right now."}</div>}
+              {due?.ledger_active && payableCents===0 && (
+                <div style={{ fontSize:12,color:pendingCents>0 ? C.amber : C.green,marginTop:6 }}>
+                  {pendingCents>0
+                    ? `Your ${money(pendingCents)} ACH payment is processing — nothing more to pay right now.`
+                    : "Nothing to pay right now."}
+                </div>
+              )}
               <div style={{ fontSize:12,color:C.textSub,marginTop:6 }}>
                 Unit {tenant?.unit||"—"} · {tenant?.property||"—"}
               </div>
@@ -389,10 +565,8 @@ export default function RentPaymentScreen() {
         </div>
         )}
 
-        {/* Autopay toggle — only where online payment is available */}
         {due?.ledger_active && due.online_available !== false && <AutopayUnavailable/>}
 
-        {/* Payment form (only where a payment can actually be made or its absence explained) */}
         {(!due || (due.ledger_active && due.online_available !== false)) && (
         <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 1px 2px rgba(24,24,27,0.04), 0 4px 16px rgba(24,24,27,0.04)",padding:"20px 22px" }}>
           {!due ? (
@@ -406,13 +580,12 @@ export default function RentPaymentScreen() {
             <div role="status" style={{ fontSize:13,color:C.textSub }}>Online payments are unavailable in this environment. Please contact your property manager.</div>
           ) : (
             <Elements stripe={stripePromise}>
-              <ACHForm tenant={tenant} user={user} payableCents={payableCents} onAmountChanged={loadDue}/>
+              <ACHForm tenant={tenant} user={user} payableCents={payableCents} pendingCents={pendingCents} onAmountChanged={loadDue}/>
             </Elements>
           )}
         </div>
         )}
 
-        {/* Wallet link: only when online payment is actually available */}
         {due?.ledger_active && due.online_available !== false && (
           <div style={{ marginTop:12,textAlign:"center" }}>
             <a href="/wallet" style={{ display:"inline-flex",alignItems:"center",minHeight:44,fontSize:13,color:C.gold,textDecoration:"none" }}>
