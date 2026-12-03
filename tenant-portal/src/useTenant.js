@@ -92,8 +92,11 @@ export function useTenant() {
     // If we had a cache hit, refresh in background without showing spinner
     fetchTenantData();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session) { clearTenantCache(); fetchTenantData(); }
+      // Session ended without signOut() (expired/revoked token): drop the cached profile so the next
+      // person to sign in on this tab never sees it.
+      else if (event === "SIGNED_OUT") { clearTenantCache(); if (mounted) setTenant(null); }
     });
 
     return () => {

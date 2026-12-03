@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
+import { clearTenantCache } from "./useTenant";
 
 const C = {
   bg:       "#0B0D10",
@@ -54,6 +55,7 @@ export default function LoginScreen({ onSuccess }) {
   async function handleSubmit() {
     if (!email||!password) { setError("Please enter your email and password."); return; }
     setLoading(true); setError("");
+    clearTenantCache();   // never show a previous user's cached profile after this sign-in
     const { data, error:authError } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (authError) { setError(authError.message); return; }
