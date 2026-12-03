@@ -331,13 +331,32 @@ export const STANDING = Object.freeze({
   archived:   { label: "Past tenant",    tone: "muted" },
 });
 
+// In-flight (pending, not voided) payments keyed by the obligation they pay: the payment's own lease_id, or —
+// for a payment with no lease (a tenant who isn't on a lease record) — "tenant:<id>". A payment is never mapped
+// to a lease through the tenant (that fallback could attach it to the wrong lease after a lease change).
+export function pendingByObligation(payments) {
+  const m = new Map();
+  for (const p of payments || []) {
+    if (String(p?.status || "").toLowerCase() !== "pending" || p.voided_at) continue;
+    const key = p.lease_id || (p.tenant_id ? `tenant:${p.tenant_id}` : null);
+    if (key) m.set(key, (m.get(key) || 0) + paymentCents(p));
+  }
+  return m;
+}
+
+// The pending amount that applies to a tenant's balance: their lease's, or (no lease) their own.
+export function pendingCentsFor(tenantId, leaseId, pendingByLease) {
+  if (!pendingByLease) return 0;
+  return (leaseId ? pendingByLease.get(leaseId) : pendingByLease.get(`tenant:${tenantId}`)) || 0;
+}
+
 // Like rentStanding but returns "processing" when pending ACH fully covers the outstanding balance.
 // Use for rent roll display, owing count, and attention logic.
 export function effectiveStanding(tenant, balances, { pendingByLease, leaseByTenant, today } = {}) {
   const raw = rentStanding(tenant, balances, { today: today || new Date() });
   if (raw.status === "owes") {
     const leaseId = leaseByTenant?.get(tenant.id);
-    const pendingCents = (leaseId && pendingByLease?.get(leaseId)) || 0;
+    const pendingCents = pendingCentsFor(tenant.id, leaseId, pendingByLease);
     if (pendingCents >= raw.cents) {
       return { ...raw, status: "processing", pendingCents };
     }

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const F = await import("../src/lib/tenantFinancials.js");
+const { buildAttention } = await import("../src/lib/attention.js");
 const T1 = "11111111-1111-4111-8111-111111111111", T2 = "22222222-2222-4222-8222-222222222222";
 const TODAY = new Date(2026, 10, 14);
 const tenant = (over = {}) => ({ id: T1, archived: false, lease_start: "2026-11-01", ...over });
@@ -189,5 +190,31 @@ describe("LandlordTenants payments query: safe columns and error propagation", (
       /pay\.error/,
       "pay.error must be checked in loadTenants so a failed payments query surfaces as an error state"
     );
+  });
+});
+
+// Overnight QA 2026-12-03: a tenant with no lease record (anyone onboarded after the 12-01 lease
+// migration) paying by ACH was shown as "owes" and listed as "Balance due" on the dashboard, because
+// in-flight payments were only recognised when they carried a lease_id.
+describe("pending ACH for a tenant without a lease record", () => {
+
+  const solo = { id: T1, name: "Solo", archived: false, lease_start: "2026-11-01" };
+  const balances = { mode: "ledger", byTenant: new Map([[T1, 90000]]), leaseByTenant: new Map(), coTenantIds: new Set() };
+  const payments = [{ id: "p1", tenant_id: T1, lease_id: null, status: "pending", amount_cents: 90000 }];
+
+  test("pendingByObligation keys a lease-less payment by its tenant, a lease payment by its lease", () => {
+    const m = F.pendingByObligation([...payments, { tenant_id: T2, lease_id: "L", status: "Pending", amount_cents: 5 }, { tenant_id: T2, lease_id: "L", status: "pending", amount_cents: 7, voided_at: "x" }]);
+    assert.deepEqual([...m], [[`tenant:${T1}`, 90000], ["L", 5]]);
+  });
+  test("standing is 'processing', and no 'Balance due' action item is raised", () => {
+    const pendingByLease = F.pendingByObligation(payments);
+    assert.equal(F.effectiveStanding(solo, balances, { pendingByLease, leaseByTenant: balances.leaseByTenant }).status, "processing");
+    const items = buildAttention({ tenants: [solo], balances, pendingByLease, leaseByTenant: balances.leaseByTenant });
+    assert.equal(items.filter((i) => i.kind === "finance").length, 0);
+  });
+  test("a tenant on a lease is never credited with a lease-less payment (no tenant→lease mapping)", () => {
+    const onLease = { mode: "ledger", byTenant: new Map([[T1, 90000]]), leaseByTenant: new Map([[T1, "L9"]]), coTenantIds: new Set() };
+    const s = F.effectiveStanding(solo, onLease, { pendingByLease: F.pendingByObligation(payments), leaseByTenant: onLease.leaseByTenant });
+    assert.equal(s.status, "owes");
   });
 });

@@ -201,7 +201,8 @@ export default function LandlordProperties() {
   const [units,       setUnits]       = useState([]);
   const [tenants,     setTenants]     = useState([]);
   const [payments,    setPayments]    = useState([]);
-  const [balances,    setBalances]    = useState({ mode: "loading", byTenant: new Map() });
+  const [paymentsFailed, setPaymentsFailed] = useState(false);
+  const [balances,   setBalances]    = useState({ mode: "loading", byTenant: new Map() });
   const [maintenance, setMaintenance] = useState([]);
   const [loading,     setLoading]     = useState(true);
   const [selected,    setSelected]    = useState(null);
@@ -217,7 +218,7 @@ export default function LandlordProperties() {
       { data: propsData },
       { data: unitsData },
       { data: tenantsData },
-      { data: paymentsData },
+      { data: paymentsData, error: paymentsError },
       { data: maintData },
     ] = await Promise.all([
       supabase.from("properties").select("*"),
@@ -230,6 +231,7 @@ export default function LandlordProperties() {
     setUnits(unitsData || []);
     setTenants((tenantsData || []).filter(t => !t.archived)); // archived (past) tenants no longer occupy a unit
     setPayments((paymentsData || []).filter(p => !p.voided_at));
+    setPaymentsFailed(!!paymentsError);   // a failed read must never show as $0 collected
     setMaintenance(maintData || []);
     setBalances(await fetchLandlordBalances(supabase));
     setLoading(false);
@@ -246,6 +248,7 @@ export default function LandlordProperties() {
   function propTenantsFor(id)  { return tenants.filter(t => propUnitsFor(id).some(u => u.id === t.unit_id)); }
   function propMaintFor(id)    { return maintenance.filter(m => propUnitsFor(id).some(u => u.id === m.unit_id)); }
   function propCollectedFor(id) {
+    if (paymentsFailed) return null;   // unavailable, not $0
     const ids = propUnitsFor(id).map(u => u.id);
     return payments.filter(p => ids.includes(p.unit_id) && p.status === "paid").reduce((s, p) => s + paymentCents(p), 0) / 100;
   }
@@ -360,7 +363,7 @@ export default function LandlordProperties() {
 
                     <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:7,marginBottom:14 }}>
                       {[
-                        { label:"Collected",    value:`$${collected.toLocaleString()}`,  color },
+                        { label:"Collected",    value:collected == null ? "Unavailable" : `$${collected.toLocaleString()}`,  color },
                         { label:"Total units",  value:total,                             color:C.text },
                         { label:"Open tickets", value:pMaint.length,                    color:pMaint.length>0?C.amber:C.textSub },
                         { label:"Vacant",       value:total-occupied,                   color:total-occupied>0?C.red:C.textSub },
@@ -419,7 +422,7 @@ export default function LandlordProperties() {
                       ["Occupied",      propUnitsFor(prop.id).filter(u=>propTenantsFor(prop.id).some(t=>t.unit_id===u.id)).length],
                       ["Vacant",        propUnitsFor(prop.id).filter(u=>!propTenantsFor(prop.id).some(t=>t.unit_id===u.id)).length],
                       ["Open tickets",  propMaintFor(prop.id).length],
-                      ["Collected",     `$${propCollectedFor(prop.id).toLocaleString()}`],
+                      ["Collected",     propCollectedFor(prop.id) == null ? "Unavailable" : `$${propCollectedFor(prop.id).toLocaleString()}`],
                       ["Property code", prop.property_code||"Not set"],
                     ].map(([k,v])=>(
                       <div key={k} style={{ background:C.raised,borderRadius:8,padding:"11px 14px" }}>

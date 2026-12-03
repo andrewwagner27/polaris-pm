@@ -688,7 +688,8 @@ export default function LandlordTenantDetail() {
   const [unit,         setUnit]         = useState(null);
   const [property,     setProperty]     = useState(null);
   const [payments,     setPayments]     = useState([]);
-  const [refunded,     setRefunded]     = useState({});
+  const [paymentsError,setPaymentsError]= useState("");
+  const [refunded,    setRefunded]     = useState({});
   const [maintenance,  setMaintenance]  = useState([]);
   const [checklist,    setChecklist]    = useState([]);
   const [loading,      setLoading]      = useState(true);
@@ -712,9 +713,16 @@ export default function LandlordTenantDetail() {
     if (!tenantData) { setLoading(false); return; }
     setTenant(tenantData);
     setNotes(tenantData.notes||"");
-    const [{ data:unitData },{ data:paymentsData },{ data:maintData },{ data:checklistData }] = await Promise.all([
+    // A shared lease's rent may be paid by any member: show the lease's payments too, with the payer named.
+    // lease_tenants doesn't exist before the lease migration (42P01): then only the tenant's own payments.
+    const { data:leaseRows, error:leaseErr } = await supabase.from("lease_tenants").select("lease_id").eq("tenant_id",id);
+    const leaseIds = leaseErr ? [] : (leaseRows||[]).map(r => r.lease_id).filter(Boolean);
+    const paymentsQuery = leaseIds.length
+      ? supabase.from("payments").select("*").or(`tenant_id.eq.${id},lease_id.in.(${leaseIds.join(",")})`).order("created_at",{ascending:false})
+      : supabase.from("payments").select("*").eq("tenant_id",id).order("created_at",{ascending:false});
+    const [{ data:unitData },{ data:paymentsData, error:paymentsError },{ data:maintData },{ data:checklistData }] = await Promise.all([
       supabase.from("units").select("*, properties(*)").eq("id",tenantData.unit_id).single(),
-      supabase.from("payments").select("*").eq("tenant_id",id).order("created_at",{ascending:false}),
+      paymentsQuery,
       supabase.from("maintenance_requests").select(TICKET_COLUMNS).eq("tenant_id",id).order("created_at",{ascending:false}),
       supabase.from("move_in_checklist").select("*").eq("tenant_id",id).order("created_at",{ascending:true}),
     ]);
@@ -731,6 +739,7 @@ export default function LandlordTenantDetail() {
       setCoTenants(unitTenants || []);
     }
     setPayments(paymentsData||[]);
+    setPaymentsError(paymentsError ? "Payment history couldn't be loaded. Refresh to try again — this is not an empty history." : "");
     const { data:refundsData } = await supabase.from("payment_refunds").select("*");   // not there before A2: treated as none
     setRefunded(refundsByPayment(refundsData));
     setMaintenance(maintData||[]);
@@ -1033,7 +1042,9 @@ export default function LandlordTenantDetail() {
               </div>
               <PrimaryBtn onClick={()=>setShowRecordPmt(true)}>+ Record Payment</PrimaryBtn>
             </div>
-            {payments.length===0?(
+            {paymentsError?(
+              <div role="alert" style={{ textAlign:"center",padding:32,color:C.red,fontSize:13 }}>{paymentsError}</div>
+            ):payments.length===0?(
               <div style={{ textAlign:"center",padding:32,color:C.textSub,fontSize:13 }}>No payment history yet.</div>
             ):(
               <>
@@ -1048,7 +1059,14 @@ export default function LandlordTenantDetail() {
                       return (
                         <tr key={i} className="m-row">
                           <TD>{new Date(p.paid_at||p.created_at).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}</TD>
-                          <TD>{p.category||"—"}</TD>
+                          <TD>
+                            {p.category||"—"}
+                            {p.tenant_id && p.tenant_id!==id && (
+                              <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>
+                                Paid by {coTenants.find(c=>c.id===p.tenant_id)?.name || "co-tenant"} · shared lease
+                              </div>
+                            )}
+                          </TD>
                           <TD right bold>
                             {fmtCents(gross)}
                             {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
