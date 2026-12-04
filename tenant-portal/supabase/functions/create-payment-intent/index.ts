@@ -61,41 +61,33 @@ serve(async (req) => {
       return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
     }
 
-    // The Stripe customer must belong to this tenant (created by create-setup-intent
-    // with metadata.tenant_id, or recorded in tenant_payment_methods).
-    // Fetch customer and payment method in parallel to save one round-trip (~150-200ms).
-    const [customerRes, methodRes] = await Promise.all([
-      fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(customer_id)}`, {
-        headers: { Authorization: `Bearer ${stripeSecretKey}` },
-      }),
-      fetch(`https://api.stripe.com/v1/payment_methods/${encodeURIComponent(payment_method_id)}`, {
-        headers: { Authorization: `Bearer ${stripeSecretKey}` },
-      }),
-    ]);
-    const [customer, method] = await Promise.all([customerRes.json(), methodRes.json()]);
-
-    let ownsCustomer = !customer.error && customer?.metadata?.tenant_id === tenant_id;
-    if (!ownsCustomer) {
-      const { data: savedMethod } = await supabase
+    // Always require an exact active payment-method record regardless of Stripe
+    // customer metadata — a removed or inactive method must be blocked even if
+    // it was once attached to the right customer.
+    // Fetch the DB record and the Stripe payment method object in parallel.
+    const [savedMethodResult, methodRes] = await Promise.all([
+      supabase
         .from("tenant_payment_methods")
         .select("id")
         .eq("tenant_id", tenant_id)
         .eq("stripe_customer_id", customer_id)
         .eq("stripe_payment_method_id", payment_method_id)
-        .eq("status", "verified")
+        .eq("status", "active")
         .limit(1)
-        .maybeSingle();
-      ownsCustomer = !!savedMethod;
+        .maybeSingle(),
+      fetch(`https://api.stripe.com/v1/payment_methods/${encodeURIComponent(payment_method_id)}`, {
+        headers: { Authorization: `Bearer ${stripeSecretKey}` },
+      }),
+    ]);
+    if (!savedMethodResult.data) {
+      return json(req, { error: "Payment method does not belong to this tenant" }, 403);
     }
-    if (!ownsCustomer) return json(req, { error: "Payment method does not belong to this tenant" }, 403);
+    const method = await methodRes.json();
 
-    // Verify the bank account is actually attached to the authenticated tenant's
-    // Stripe customer. A client-supplied payment_method_id must never select
-    // an unrelated account, even if the customer ID itself is legitimate.
-    // Reject inactive or removed methods: us_bank_account must be populated
-    // (a detached method returns a null us_bank_account object).
+    // Verify the bank account is active on Stripe: type, customer attachment,
+    // and last4 must all be present (last4 is absent on a detached or non-ACH method).
     if (!methodRes.ok || method.error || method.type !== "us_bank_account"
-        || method.customer !== customer_id || !method.us_bank_account?.account_number_last4) {
+        || method.customer !== customer_id || !method.us_bank_account?.last4) {
       return json(req, { error: "Choose a verified bank account linked to your tenant profile." }, 403);
     }
 

@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const paymentSource = readFileSync(new URL('../supabase/functions/create-payment-intent/index.ts', import.meta.url), 'utf8');
+const uiSource      = readFileSync(new URL('../src/RentPaymentScreen.jsx', import.meta.url), 'utf8');
+
+test('client amount parsing: strict regex rejects scientific notation, mixed chars, extra decimals', () => {
+  // DOLLARS_RE must be present; loose replace-then-parseFloat must not be used.
+  assert.match(uiSource, /DOLLARS_RE/);
+  assert.doesNotMatch(uiSource, /replace\s*\(\s*\/\[/); // no stripping transform before parse
+});
 
 test('ACH only: no card or other payment methods accepted by rent endpoint', () => {
   assert.match(paymentSource, /"payment_method_types\[\]": "us_bank_account"/);
@@ -12,7 +19,8 @@ test('ACH only: no card or other payment methods accepted by rent endpoint', () 
 test('bank payment method must be attached to the authenticated tenant customer', () => {
   assert.match(paymentSource, /method\.customer !== customer_id/);
   assert.match(paymentSource, /tenant\.user_id !== caller\.user\.id/);
-  assert.match(paymentSource, /ownsCustomer/);
+  // ownsCustomer (metadata-based) is replaced by an unconditional DB record check.
+  assert.match(paymentSource, /savedMethodResult/);
 });
 
 test('never fabricate online ACH mandate acceptance evidence', () => {
@@ -28,15 +36,21 @@ test('server controls rent due, requires a connected owner, and allocates 5 perc
   assert.match(paymentSource, /application_fee_amount/);
   assert.match(paymentSource, /transfer_data\[destination\]/);
 });
-test('inactive payment method guard: rejects when us_bank_account is absent', () => {
-  assert.match(paymentSource, /us_bank_account.*account_number_last4/);
+test('inactive payment method guard: rejects when us_bank_account.last4 is absent', () => {
+  // last4 is the correct Stripe field; account_number_last4 does not exist on PaymentMethod objects.
+  assert.match(paymentSource, /us_bank_account\?\.last4/);
+  assert.doesNotMatch(paymentSource, /account_number_last4/);
 });
 test('integer amount guard: rejects non-integer amount_cents before processing', () => {
   assert.match(paymentSource, /Number\.isInteger\(rawAmountCents\)/);
 });
-test('inactive payment method DB guard: requires specific payment method id and verified status', () => {
-  assert.match(paymentSource, /stripe_payment_method_id.*payment_method_id|payment_method_id.*stripe_payment_method_id/);
-  assert.match(paymentSource, /status.*verified|verified.*status/);
+test('DB guard: unconditional active-record check; no customer-metadata bypass path', () => {
+  // The ownsCustomer metadata branch is gone — DB check is always required.
+  assert.match(paymentSource, /stripe_payment_method_id/);
+  assert.match(paymentSource, /"active"/);
+  assert.doesNotMatch(paymentSource, /ownsCustomer/);
+  // customer?.metadata?.tenant_id was the bypass path — must be gone.
+  assert.doesNotMatch(paymentSource, /metadata\?\.tenant_id/);
 });
 
 test('representative rent allocations preserve gross rent exactly', () => {

@@ -207,7 +207,8 @@ describe("the corrected business rules", () => {
   test("the payment function checks the ledger before it calls Stripe, and sends a key", () => {
     const fn = src("supabase/functions/create-payment-intent/index.ts");
     const check = fn.indexOf('supabase.rpc("a2_pay_rent_internal"'), stripe = fn.indexOf('"https://api.stripe.com/v1/payment_intents"');
-    assert.ok(check > 0 && check < fn.indexOf("/v1/customers/") && check < stripe);
+    // /v1/customers is no longer fetched — auth uses the DB record unconditionally.
+    assert.ok(check > 0 && check < stripe);
     assert.match(fn, /amount_cents > payableCents/); assert.match(fn, /"Idempotency-Key": idempotencyKey/); assert.match(fn, /if \(!isPayRent\) return/);
   });
   test("Autopay is shown as unavailable and nothing saves it or claims it's on", () => {

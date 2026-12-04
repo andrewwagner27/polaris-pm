@@ -123,7 +123,7 @@ function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, pa
       </div>
       {amountInput && !amountValid && (
         <div style={{ fontSize:11,color:C.red,marginTop:3 }}>
-          {amountCents <= 0 ? ((amountInput.includes(".") ? (amountInput.split(".")[1] ?? "").length : 0) > 2 ? "Use at most two decimal places (e.g. 500.00)." : "Enter an amount greater than $0.") : `Amount cannot exceed ${money(payableCents)}.`}
+          {amountCents <= 0 ? (!/^\d+(\.\d{1,2})?$/.test(amountInput.trim()) ? "Enter a valid dollar amount (e.g. 500.00)." : "Enter an amount greater than $0.") : `Amount cannot exceed ${money(payableCents)}.`}
         </div>
       )}
       {amountValid && amountCents < payableCents && (
@@ -156,11 +156,13 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
   useEffect(() => { setAmountInput((payableCents / 100).toFixed(2)); }, [payableCents]);
 
-  const parsedAmount   = parseFloat(amountInput.replace(/[^0-9.]/g, ""));
-  const decimalPlaces  = amountInput.includes(".") ? (amountInput.split(".")[1] ?? "").length : 0;
-  const amountCents    = Number.isFinite(parsedAmount) && parsedAmount > 0 && decimalPlaces <= 2
-                           ? Math.round(parsedAmount * 100) : 0;
-  const amountValid    = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
+  // Strict whole-string validator: digits, optional decimal point, 1-2 decimal digits.
+  // Rejects scientific notation (1e3), mixed chars (12abc), and extra decimals (1.234).
+  const DOLLARS_RE   = /^\d+(\.\d{1,2})?$/;
+  const trimmed      = amountInput.trim();
+  const parsedAmount = DOLLARS_RE.test(trimmed) ? parseFloat(trimmed) : NaN;
+  const amountCents  = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) : 0;
+  const amountValid  = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
 
   useEffect(() => {
     async function checkSaved() {

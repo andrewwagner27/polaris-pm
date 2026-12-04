@@ -14,7 +14,8 @@ function harness(options = {}) {
   const tenant = { user_id: 'user-test', unit_id: 'unit-test' };
   const rows = {
     tenants: options.foreignTenant ? { ...tenant, user_id: 'other-user' } : tenant,
-    tenant_payment_methods: options.foreignCustomer ? null : { id: 'saved-test' },
+    // unregisteredMethod simulates a removed/inactive/unowned payment method (no active DB record).
+    tenant_payment_methods: options.unregisteredMethod ? null : { id: 'saved-test' },
     units: { property_id: 'property-test' }, properties: { owner_email: 'owner@example.invalid' },
     landlords: options.noOwner ? null : { stripe_account_id: 'acct_test_owner', stripe_onboarded: true },
   };
@@ -58,8 +59,8 @@ function harness(options = {}) {
     fetch: async (url, init = {}) => {
       requests.push({ url, ...init });
       const path = new URL(url).pathname;
-      if (path === '/v1/customers/cus_test') return Response.json({ metadata: { tenant_id: options.foreignCustomer ? 'other' : 'tenant-test' } });
-      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test', us_bank_account: options.removedMethod ? null : { account_number_last4: '6789' } });
+      // Note: /v1/customers is no longer fetched — auth uses the DB record unconditionally.
+      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test', us_bank_account: options.removedMethod ? null : { last4: '6789', bank_name: 'Test Bank' } });
       if (path === '/v1/accounts/acct_test_owner') return Response.json({ id: 'acct_test_owner', details_submitted: true, charges_enabled: !options.unreadyOwner, payouts_enabled: true, capabilities: { transfers: 'active' } }, { status: options.missingOwner ? 404 : 200 });
       if (path === '/v1/payment_intents') {
         if (options.networkError) throw new Error('unreachable');
@@ -98,7 +99,7 @@ test('$1,500 ACH processing: actual endpoint requests $75 fee and connected dest
 for (const [name, options, body, expected] of [
   ['no session', { unauthenticated: true }, {}, 401],
   ['wrong tenant', { foreignTenant: true }, {}, 403],
-  ['wrong customer', { foreignCustomer: true }, {}, 403],
+  ['unregistered or inactive payment method', { unregisteredMethod: true }, {}, 403],
   ['wrong bank owner', { foreignMethod: true }, {}, 403],
   ['card instead of ACH', { card: true }, {}, 403],
   ['overpayment (amount > balance)', {}, { amount_cents: 999999 }, 409],
@@ -175,13 +176,14 @@ test('removed payment method (null us_bank_account) rejected before Stripe', asy
   assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for removed method');
   assert.equal(h.records.length, 0, 'no payment row for removed method');
 });
-test('unverified/removed DB record: foreignCustomer without matching verified PM is rejected', async () => {
-  // foreignCustomer=true makes customer metadata not match tenant_id,
-  // forcing the fallback to tenant_payment_methods — which returns null (not verified).
-  const h = harness({ foreignCustomer: true }); const r = await h.run();
-  assert.equal(r.status, 403, 'unverified customer ownership rejected');
-  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge');
-  assert.equal(h.records.length, 0, 'no payment row');
+test('no active DB record: payment method blocked even when Stripe method is valid', async () => {
+  // The DB check is unconditional — customer metadata cannot bypass it.
+  // unregisteredMethod=true returns null from tenant_payment_methods, simulating a
+  // removed, deactivated, or never-registered payment method.
+  const h = harness({ unregisteredMethod: true }); const r = await h.run();
+  assert.equal(r.status, 403, 'missing DB record is rejected unconditionally');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for unregistered method');
+  assert.equal(h.records.length, 0, 'no payment row for unregistered method');
 });
 
 // Co-tenant payment exclusivity: once one lease member's payment is pending,
