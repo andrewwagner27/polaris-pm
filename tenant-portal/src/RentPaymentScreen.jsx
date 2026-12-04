@@ -42,6 +42,16 @@ function displayBank(pm) {
   return { name, last };
 }
 
+// A PM is trusted for payment when at least one real identifier is known.
+// If both bank_name and last4 are placeholder values, the user cannot verify
+// which account will be charged — confirmation must be blocked.
+function isTrustedPm(pm) {
+  if (!pm) return false;
+  const hasName  = !!(pm.bank_name && pm.bank_name !== "Bank");
+  const hasLast4 = !!(pm.last4    && pm.last4    !== "****");
+  return hasName || hasLast4;
+}
+
 function AutopayUnavailable() {
   return (
     <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 1px 2px rgba(24,24,27,0.04), 0 4px 16px rgba(24,24,27,0.04)",padding:"16px 20px",marginBottom:16 }}>
@@ -324,7 +334,11 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       )}
 
       {/* Multiple saved methods — require explicit selection */}
-      {savedMethods.length > 1 && step !== "linking" && step !== "paying" && (
+      {savedMethods.length > 1 && step !== "linking" && step !== "paying" && (()=>{
+        const selectedPm   = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId);
+        const pmTrusted    = isTrustedPm(selectedPm);
+        const payEnabled   = !!(selectedMethodId && payableCents > 0 && pmTrusted);
+        return (
         <>
           <div style={{ fontSize:13,fontWeight:500,color:C.textSub,marginBottom:10 }}>
             Select a bank account to pay with:
@@ -350,10 +364,15 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
               </button>
             );
           })}
+          {selectedMethodId && !pmTrusted && (
+            <div style={{ background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.red,lineHeight:1.5 }}>
+              The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
+            </div>
+          )}
           <button
             onClick={()=>setShowConfirm(true)}
-            disabled={!selectedMethodId || !(payableCents > 0)}
-            style={{ opacity:selectedMethodId && payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:selectedMethodId && payableCents > 0 ? "pointer" : "default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+            disabled={!payEnabled}
+            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled ? "pointer" : "default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
             Pay {money(payableCents)} →
           </button>
@@ -361,28 +380,34 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             + Add another bank account
           </button>
         </>
-      )}
+        );
+      })()}
 
       {/* Single saved method */}
-      {savedMethods.length === 1 && step !== "linking" && step !== "paying" && (
+      {savedMethods.length === 1 && step !== "linking" && step !== "paying" && (()=>{
+        const pm1       = savedMethods[0];
+        const { name, last } = displayBank(pm1);
+        const pmTrusted = isTrustedPm(pm1);
+        const payEnabled = !!(payableCents > 0 && pmTrusted);
+        return (
         <>
-          {(()=>{
-            const { name, last } = displayBank(savedMethods[0]);
-            return (
-              <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
-                <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
-                <div style={{ flex:1,minWidth:0 }}>
-                  <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
-                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
-                </div>
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
-              </div>
-            );
-          })()}
+          <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
+            <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
+            <div style={{ flex:1,minWidth:0 }}>
+              <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
+              <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+            </div>
+            <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
+          </div>
+          {!pmTrusted && (
+            <div style={{ background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.red,lineHeight:1.5 }}>
+              The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
+            </div>
+          )}
           <button
             onClick={()=>setShowConfirm(true)}
-            disabled={!(payableCents > 0)}
-            style={{ opacity:payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+            disabled={!payEnabled}
+            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
             Pay {money(payableCents)} →
           </button>
@@ -390,10 +415,14 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             Use a different bank account
           </button>
         </>
-      )}
+        );
+      })()}
 
       {/* Newly-linked method (not yet reflected in savedMethods from DB) */}
-      {savedMethods.length === 0 && step === "linked" && (
+      {savedMethods.length === 0 && step === "linked" && (()=>{
+        const newPmTrusted = isTrustedPm({ bank_name: newBankName, last4: newLast4 });
+        const payEnabled   = !!(payableCents > 0 && newPmTrusted);
+        return (
         <>
           <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
             <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
@@ -403,10 +432,15 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             </div>
             <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
           </div>
+          {!newPmTrusted && (
+            <div style={{ background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.red,lineHeight:1.5 }}>
+              Your bank account was linked but we couldn't retrieve the account details. Try linking again, or contact your property manager.
+            </div>
+          )}
           <button
             onClick={()=>setShowConfirm(true)}
-            disabled={!(payableCents > 0)}
-            style={{ opacity:payableCents > 0 ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
+            disabled={!payEnabled}
+            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
             Pay {money(payableCents)} →
           </button>
@@ -414,7 +448,8 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             Use a different bank account
           </button>
         </>
-      )}
+        );
+      })()}
 
       {/* No saved methods */}
       {savedMethods.length === 0 && step === "idle" && (

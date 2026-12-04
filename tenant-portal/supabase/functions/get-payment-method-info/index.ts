@@ -25,24 +25,41 @@ serve(async (req) => {
     const pm = await pmRes.json();
     if (pm.error) return json(req, { error: "Payment method not found" }, 404);
 
-    // Verify the PM's customer belongs to this tenant.
+    // A PM must be attached to a Stripe Customer to have any ownership claim.
+    // Unattached PMs have no tenant association and must never be returned.
     const customerId = pm.customer;
-    if (customerId) {
-      const { data: saved } = await supabase
-        .from("tenant_payment_methods")
-        .select("id")
-        .eq("tenant_id", tenant_id)
-        .eq("stripe_customer_id", customerId)
-        .limit(1)
-        .maybeSingle();
-      if (!saved) {
-        const custRes = await fetch(
-          `https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}`,
-          { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
-        );
-        const cust = await custRes.json();
-        if (cust.metadata?.tenant_id !== tenant_id)
-          return json(req, { error: "Not authorized for this payment method" }, 403);
+    if (!customerId) {
+      return json(req, { error: "Not authorized for this payment method" }, 403);
+    }
+
+    // Verify ownership via two independent checks (both are required to pass at
+    // least one). The exact-triple DB check catches all PMs saved through the
+    // normal link-bank flow. The customer-metadata fallback covers PMs that were
+    // just confirmed in the browser and whose DB row was written milliseconds ago
+    // (race condition) or whose row was inserted by create-setup-intent.
+    // A PM under a customer that belongs to a DIFFERENT tenant must be rejected
+    // even if the calling tenant happens to share that customer — checking the
+    // exact (tenant_id, customer_id, pm_id) triple prevents any cross-PM leakage.
+    const { data: exactMatch } = await supabase
+      .from("tenant_payment_methods")
+      .select("id")
+      .eq("tenant_id", tenant_id)
+      .eq("stripe_customer_id", customerId)
+      .eq("stripe_payment_method_id", payment_method_id)
+      .limit(1)
+      .maybeSingle();
+
+    if (!exactMatch) {
+      // Fall back to customer metadata for PMs being enrolled right now (the
+      // DB row may not yet be committed when this request arrives).
+      const custRes = await fetch(
+        `https://api.stripe.com/v1/customers/${encodeURIComponent(customerId)}`,
+        { headers: { Authorization: `Bearer ${stripeSecretKey}` } }
+      );
+      const cust = await custRes.json();
+      // Reject if the customer is deleted, errored, or belongs to a different tenant.
+      if (cust.deleted || cust.error || cust.metadata?.tenant_id !== tenant_id) {
+        return json(req, { error: "Not authorized for this payment method" }, 403);
       }
     }
 
