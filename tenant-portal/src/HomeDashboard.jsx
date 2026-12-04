@@ -253,6 +253,16 @@ export default function HomeDashboard() {
     setBalance(result);
   }
 
+  // The account couldn't be loaded (network/outage): say so instead of an empty dashboard stuck on "Loading…".
+  if (!loading && !tenant?.id) return (
+    <TenantLayout>
+      <div role="alert" style={{ padding:"48px 20px", maxWidth:600, margin:"0 auto", textAlign:"center" }}>
+        <h1 style={{ fontSize:18, fontWeight:600, marginBottom:8 }}>We couldn’t load your account</h1>
+        <p style={{ fontSize:14, color:C.textSub, lineHeight:1.5 }}>Check your connection and refresh the page. Nothing about your balance or requests has changed. For anything urgent, call management.</p>
+      </div>
+    </TenantLayout>
+  );
+
   if (loading) return (
     <TenantLayout>
       <style>{`@keyframes m-shimmer{0%{opacity:.35}50%{opacity:.65}100%{opacity:.35}}`}</style>

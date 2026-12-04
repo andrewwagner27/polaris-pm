@@ -267,3 +267,33 @@ describe("wiring (static)", () => {
     assert.doesNotMatch(m, /cron\.schedule/);
   });
 });
+
+describe("delivery order and duplicates (overnight QA 2026-12-03)", () => {
+  test("a repeated payment_intent.succeeded is 'already paid', so no second receipt is sent", async () => {
+    const first = await applyStripePaymentEvent(succeeded, deps());
+    assert.equal(first.action, "paid");
+    const again = await applyStripePaymentEvent(succeeded, deps());
+    assert.equal(again.action, "already paid");
+    assert.equal(tables.payments.find(p => p.id === "p1").status, "paid");
+  });
+
+  test("success arriving before the Pay Rent row exists fails so Stripe redelivers it", async () => {
+    const early = { type: "payment_intent.succeeded", created: 1796736000, data: { object: { id: "pi_new", latest_charge: "ch_1", metadata: { tenant_id: "t1" } } } };
+    await assert.rejects(() => applyStripePaymentEvent(early, deps()), /no payments row yet/);
+    // Once the row exists, the redelivery is applied.
+    tables.payments.push({ id: "p9", tenant_id: "t1", amount_cents: 150000, status: "pending", stripe_payment_intent_id: "pi_new", paid_at: null });
+    assert.equal((await applyStripePaymentEvent(early, deps())).action, "paid");
+  });
+
+  test("failure arriving before the Pay Rent row exists fails so Stripe redelivers it", async () => {
+    const early = { type: "payment_intent.payment_failed", created: 1796736000, data: { object: { id: "pi_new", metadata: { tenant_id: "t1" } } } };
+    await assert.rejects(() => applyStripePaymentEvent(early, deps()), /no payments row yet/);
+  });
+
+  test("events for payments Modus did not create are acknowledged and ignored", async () => {
+    const foreign = { type: "payment_intent.succeeded", created: 1796736000, data: { object: { id: "pi_other", latest_charge: null } } };
+    assert.equal((await applyStripePaymentEvent(foreign, deps())).action, "ignored");
+    const foreignFail = { type: "payment_intent.payment_failed", created: 1796736000, data: { object: { id: "pi_other" } } };
+    assert.equal((await applyStripePaymentEvent(foreignFail, deps())).action, "ignored");
+  });
+});

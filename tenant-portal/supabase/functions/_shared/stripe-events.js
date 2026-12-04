@@ -39,11 +39,25 @@ const A2_COLUMNS = ["stripe_charge_id", "stripe_fee_cents", "stripe_net_cents", 
 const iso = (unixSeconds) => new Date(unixSeconds * 1000).toISOString();
 const idOf = (x) => (typeof x === "string" ? x : x?.id) || null;
 
+// The event arrived before create-payment-intent saved the payments row (Stripe can deliver within
+// seconds), or the row was never saved. For a payment Pay Rent created (metadata.tenant_id), fail so
+// Stripe redelivers later instead of the outcome being lost and the row staying "pending". Anything
+// else (a payment Modus didn't create) is acknowledged and ignored.
+function unrecorded(pi, what) {
+  if (pi?.metadata?.tenant_id) throw new Error(`no payments row yet for ${pi.id} (${what}); Stripe will retry`);
+  return { action: "ignored", reason: "unknown payment intent", paymentIntentId: pi?.id };
+}
+
 async function markSucceeded(event, { db, stripeGet, log }) {
   const pi = event.data.object;
   // A late or repeated success must not undo a refund status set since (it would post the income again).
-  const { data: current } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  const { data: current, error: readError } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
+  if (!current) return unrecorded(pi, "succeeded");
   if (/refund|returned/i.test(current?.status || "")) return { action: "ignored", reason: `payment already ${current.status}`, paymentIntentId: pi.id };
+  // A repeated delivery still refreshes the Stripe fee fields below, but reports "already paid" so the
+  // handlers don't send the tenant a second receipt.
+  const alreadyPaid = String(current.status).toLowerCase() === "paid";
 
   // Stripe's own success timestamp (the event's creation time), not the time this handler runs.
   const update = { status: "paid", paid_at: iso(event.created) };
@@ -82,14 +96,16 @@ async function markSucceeded(event, { db, stripeGet, log }) {
   if (error) throw new Error(`payments update failed: ${error.message}`);
   const { data: payment } = await db.from("payments").select("id, tenant_id, amount_cents")
     .eq("stripe_payment_intent_id", pi.id).maybeSingle();
-  return { action: "paid", paymentIntentId: pi.id, paidAt: update.paid_at, feeCents: update.stripe_fee_cents ?? null, payment };
+  return { action: alreadyPaid ? "already paid" : "paid", paymentIntentId: pi.id, paidAt: update.paid_at, feeCents: update.stripe_fee_cents ?? null, payment };
 }
 
 async function markFailed(event, { db, log }) {
   const pi = event.data.object;
   // Only a payment still in progress can fail. A failed attempt delivered after a later success must not undo it.
-  const { data: current } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
-  if (current && String(current.status).toLowerCase() !== "pending") {
+  const { data: current, error: readError } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
+  if (!current) return unrecorded(pi, "payment_failed");
+  if (String(current.status).toLowerCase() !== "pending") {
     log.error(`[stripe-events] ignored payment_failed for ${pi.id}: payment is ${current.status}`);
     return { action: "ignored", reason: `payment is ${current.status}`, paymentIntentId: pi.id };
   }

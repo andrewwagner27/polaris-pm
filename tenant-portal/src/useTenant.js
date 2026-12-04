@@ -39,15 +39,20 @@ export function useTenant() {
 
     async function fetchTenantData() {
       try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+        // A failed lookup (network, outage) is an error, not "signed out": screens must not show empty
+        // lists or stay on "Loading…" as if the tenant simply had nothing.
+        if (authError && !authUser) throw new Error("We couldn't load your account. Check your connection and refresh.");
         if (!authUser || !mounted) { setLoading(false); return; }
         setUser(authUser);
 
         // Fetch tenant + profile in parallel
-        const [{ data: tenantData }, { data: profileData }] = await Promise.all([
+        const [{ data: tenantData, error: tenantError }, { data: profileData }] = await Promise.all([
           supabase.from("tenants").select("*").eq("user_id", authUser.id).maybeSingle(),
           supabase.from("profiles").select("role").eq("id", authUser.id).maybeSingle(),
         ]);
+
+        if (tenantError) throw new Error("We couldn't load your account. Check your connection and refresh.");
 
         const role     = profileData?.role || "tenant";
         const tenantId = tenantData?.id || authUser.id;
@@ -87,8 +92,11 @@ export function useTenant() {
     // If we had a cache hit, refresh in background without showing spinner
     fetchTenantData();
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (session) { clearTenantCache(); fetchTenantData(); }
+      // Session ended without signOut() (expired/revoked token): drop the cached profile so the next
+      // person to sign in on this tab never sees it.
+      else if (event === "SIGNED_OUT") { clearTenantCache(); if (mounted) setTenant(null); }
     });
 
     return () => {

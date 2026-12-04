@@ -2,8 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
-import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay } from "./lib/tenantFinancials";
-import { paymentCents } from "./lib/accounting";
+import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
@@ -354,18 +353,10 @@ export default function LandlordTenants() {
     });
   }
 
-  // Build pendingByLease so effectiveStanding can suppress "owes" → "processing" for in-flight ACH.
-  // Uses p.lease_id only — the edge function sets this on creation. A leaseByTenant fallback was
-  // removed because it risks associating a payment with the wrong lease (e.g., after a lease change).
-  const pendingByLease = (() => {
-    const m = new Map();
-    for (const p of payments) {
-      if (p.status === "pending" && p.lease_id) {
-        m.set(p.lease_id, (m.get(p.lease_id) || 0) + paymentCents(p));
-      }
-    }
-    return m;
-  })();
+  // In-flight ACH by obligation so effectiveStanding can show "processing" instead of "owes".
+  // Keyed by the payment's own lease_id (or, with no lease, its tenant) — never mapped through leaseByTenant,
+  // which could attach a payment to the wrong lease after a lease change.
+  const pendingByLease = pendingByObligation(payments);
 
   const enriched = tenants.map((t,i) => {
     const unit        = units.find(u=>u.id===t.unit_id);
