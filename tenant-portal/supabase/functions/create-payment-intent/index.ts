@@ -15,8 +15,14 @@ serve(async (req) => {
     const { tenant_id, payment_method_id, customer_id } = body;
     // Only the tenant Pay Rent screen sends purpose "rent"; only then is the payment categorised as Rent.
     const isPayRent = body.purpose === "rent";
-    // Client sends rentAmount * 100, which can carry float error (e.g. 123455.99999)
-    const amount_cents = Math.round(Number(body.amount_cents));
+    // amount_cents must already be a whole integer — the client rounds before sending.
+    // Reject fractional cents (e.g. 1234.5) so malformed or crafted requests are
+    // refused rather than silently rounded to a different amount.
+    const rawAmountCents = Number(body.amount_cents);
+    if (!Number.isInteger(rawAmountCents)) {
+      return json(req, { error: "Invalid amount" }, 400);
+    }
+    const amount_cents = rawAmountCents;
 
     const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY");
     if (!stripeSecretKey) throw new Error("STRIPE_SECRET_KEY not set");
@@ -51,40 +57,37 @@ serve(async (req) => {
     }
     const payableCents = Number(due.payable_cents);
     if (!(payableCents > 0)) return json(req, { error: "There's no rent to pay right now." }, 409);
-    if (amount_cents !== payableCents) {
+    if (amount_cents > payableCents) {
       return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
     }
 
-    // The Stripe customer must belong to this tenant (created by create-setup-intent
-    // with metadata.tenant_id, or recorded in tenant_payment_methods).
-    // Fetch customer and payment method in parallel to save one round-trip (~150-200ms).
-    const [customerRes, methodRes] = await Promise.all([
-      fetch(`https://api.stripe.com/v1/customers/${encodeURIComponent(customer_id)}`, {
-        headers: { Authorization: `Bearer ${stripeSecretKey}` },
-      }),
-      fetch(`https://api.stripe.com/v1/payment_methods/${encodeURIComponent(payment_method_id)}`, {
-        headers: { Authorization: `Bearer ${stripeSecretKey}` },
-      }),
-    ]);
-    const [customer, method] = await Promise.all([customerRes.json(), methodRes.json()]);
-
-    let ownsCustomer = !customer.error && customer?.metadata?.tenant_id === tenant_id;
-    if (!ownsCustomer) {
-      const { data: savedMethod } = await supabase
+    // Always require an exact active payment-method record regardless of Stripe
+    // customer metadata — a removed or inactive method must be blocked even if
+    // it was once attached to the right customer.
+    // Fetch the DB record and the Stripe payment method object in parallel.
+    const [savedMethodResult, methodRes] = await Promise.all([
+      supabase
         .from("tenant_payment_methods")
         .select("id")
         .eq("tenant_id", tenant_id)
         .eq("stripe_customer_id", customer_id)
+        .eq("stripe_payment_method_id", payment_method_id)
+        .eq("status", "active")
         .limit(1)
-        .maybeSingle();
-      ownsCustomer = !!savedMethod;
+        .maybeSingle(),
+      fetch(`https://api.stripe.com/v1/payment_methods/${encodeURIComponent(payment_method_id)}`, {
+        headers: { Authorization: `Bearer ${stripeSecretKey}` },
+      }),
+    ]);
+    if (!savedMethodResult.data) {
+      return json(req, { error: "Payment method does not belong to this tenant" }, 403);
     }
-    if (!ownsCustomer) return json(req, { error: "Payment method does not belong to this tenant" }, 403);
+    const method = await methodRes.json();
 
-    // Verify the bank account is actually attached to the authenticated tenant's
-    // Stripe customer. A client-supplied payment_method_id must never select
-    // an unrelated account, even if the customer ID itself is legitimate.
-    if (!methodRes.ok || method.error || method.type !== "us_bank_account" || method.customer !== customer_id) {
+    // Verify the bank account is active on Stripe: type, customer attachment,
+    // and last4 must all be present (last4 is absent on a detached or non-ACH method).
+    if (!methodRes.ok || method.error || method.type !== "us_bank_account"
+        || method.customer !== customer_id || !method.us_bank_account?.last4) {
       return json(req, { error: "Choose a verified bank account linked to your tenant profile." }, 403);
     }
 

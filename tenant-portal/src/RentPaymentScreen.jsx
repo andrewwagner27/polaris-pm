@@ -105,6 +105,36 @@ function ConfirmModal({ pm, amountCents, onConfirm, onCancel }) {
   );
 }
 
+function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, payableCents }) {
+  return (
+    <div style={{ marginBottom:12 }}>
+      <label style={{ fontSize:12,color:C.textSub,display:"block",marginBottom:4 }}>Amount to pay</label>
+      <div style={{ position:"relative" }}>
+        <span style={{ position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",fontSize:14,color:C.textSub,pointerEvents:"none" }}>$</span>
+        <input
+          type="number"
+          min="0.01"
+          max={(payableCents / 100).toFixed(2)}
+          step="0.01"
+          value={amountInput}
+          onChange={e => setAmountInput(e.target.value)}
+          style={{ width:"100%",padding:"10px 10px 10px 24px",background:C.raised,border:`1px solid ${amountInput && !amountValid ? C.red : C.border}`,borderRadius:8,fontSize:14,color:C.text,fontFamily:"var(--m-font)",outline:"none" }}
+        />
+      </div>
+      {amountInput && !amountValid && (
+        <div style={{ fontSize:11,color:C.red,marginTop:3 }}>
+          {amountCents <= 0 ? (!/^\d+(\.\d{1,2})?$/.test(amountInput.trim()) ? "Enter a valid dollar amount (e.g. 500.00)." : "Enter an amount greater than $0.") : `Amount cannot exceed ${money(payableCents)}.`}
+        </div>
+      )}
+      {amountValid && amountCents < payableCents && (
+        <div style={{ fontSize:11,color:C.amber,marginTop:3 }}>
+          Partial payment — {money(payableCents - amountCents)} will remain. Only one bank transfer can be in progress at a time; the next payment can be submitted after this one settles (2–3 business days).
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) {
   const stripe   = useStripe();
   const navigate = useNavigate();
@@ -120,7 +150,19 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   const [selectedMethodId, setSelectedMethodId] = useState(null);
   const [loadingMethod,    setLoadingMethod]    = useState(true);
   const [showConfirm,      setShowConfirm]      = useState(false);
+  const [amountInput,      setAmountInput]      = useState((payableCents / 100).toFixed(2));
+  const [submittedAmountCents, setSubmittedAmountCents] = useState(0);
   const submittingRef = useRef(false);
+
+  useEffect(() => { setAmountInput((payableCents / 100).toFixed(2)); }, [payableCents]);
+
+  // Strict whole-string validator: digits, optional decimal point, 1-2 decimal digits.
+  // Rejects scientific notation (1e3), mixed chars (12abc), and extra decimals (1.234).
+  const DOLLARS_RE   = /^\d+(\.\d{1,2})?$/;
+  const trimmed      = amountInput.trim();
+  const parsedAmount = DOLLARS_RE.test(trimmed) ? parseFloat(trimmed) : NaN;
+  const amountCents  = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) : 0;
+  const amountValid  = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
 
   useEffect(() => {
     async function checkSaved() {
@@ -268,7 +310,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         body: {
           tenant_id:         tenant.id,
           unit_id:           tenant.unit_id,
-          amount_cents:      payableCents,
+          amount_cents:      amountCents,
           purpose:           "rent",
           payment_method_id: pmId,
           customer_id:       custId,
@@ -297,6 +339,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         return;
       }
       invalidateTenantFinancials(tenant?.id);
+      setSubmittedAmountCents(amountCents);
       setStep("success");
     } finally {
       submittingRef.current = false;
@@ -318,7 +361,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
     <div style={{ textAlign:"center",padding:"32px 0" }}>
       <div style={{ width:64,height:64,borderRadius:"50%",background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 18px",fontSize:26,color:C.green }}>✓</div>
       <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-title)",fontWeight:600,color:C.text,marginBottom:6 }}>Payment submitted</div>
-      <div style={{ fontSize:13,color:C.textSub,marginBottom:6 }}>{money(payableCents)} via ACH bank transfer</div>
+      <div style={{ fontSize:13,color:C.textSub,marginBottom:6 }}>{money(submittedAmountCents)} via ACH bank transfer</div>
       <div style={{ fontSize:12,color:C.textMuted,marginBottom:28 }}>Your payment is processing. Your balance updates after Stripe confirms settlement.</div>
       <button onClick={()=>navigate("/home")} style={{ padding:"11px 28px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
         ← Back to home
@@ -348,7 +391,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       {showConfirm && confirmPm && (
         <ConfirmModal
           pm={confirmPm}
-          amountCents={payableCents}
+          amountCents={amountCents}
           onConfirm={payNow}
           onCancel={()=>setShowConfirm(false)}
         />
@@ -362,7 +405,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       {savedMethods.length > 1 && step !== "linking" && step !== "paying" && (()=>{
         const selectedPm   = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId);
         const pmTrusted    = isTrustedPm(selectedPm);
-        const payEnabled   = !!(selectedMethodId && payableCents > 0 && pmTrusted);
+        const payEnabled   = !!(selectedMethodId && amountValid && pmTrusted);
         return (
         <>
           <div style={{ fontSize:13,fontWeight:500,color:C.textSub,marginBottom:10 }}>
@@ -394,12 +437,13 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
               The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
             </div>
           )}
+          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
           <button
             onClick={()=>setShowConfirm(true)}
             disabled={!payEnabled}
             style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled ? "pointer" : "default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
-            Pay {money(payableCents)} →
+            Pay {money(amountCents || payableCents)} →
           </button>
           <button onClick={linkBank} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             + Add another bank account
@@ -413,7 +457,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         const pm1       = savedMethods[0];
         const { name, last } = displayBank(pm1);
         const pmTrusted = isTrustedPm(pm1);
-        const payEnabled = !!(payableCents > 0 && pmTrusted);
+        const payEnabled = !!(amountValid && pmTrusted);
         return (
         <>
           <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
@@ -429,12 +473,13 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
               The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
             </div>
           )}
+          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
           <button
             onClick={()=>setShowConfirm(true)}
             disabled={!payEnabled}
             style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
-            Pay {money(payableCents)} →
+            Pay {money(amountCents || payableCents)} →
           </button>
           <button onClick={()=>{ setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Use a different bank account
@@ -446,7 +491,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       {/* Newly-linked method (not yet reflected in savedMethods from DB) */}
       {savedMethods.length === 0 && step === "linked" && (()=>{
         const newPmTrusted = isTrustedPm({ bank_name: newBankName, last4: newLast4 });
-        const payEnabled   = !!(payableCents > 0 && newPmTrusted);
+        const payEnabled   = !!(amountValid && newPmTrusted);
         return (
         <>
           <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:16,display:"flex",alignItems:"center",gap:12 }}>
@@ -462,12 +507,13 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
               Your bank account was linked but we couldn't retrieve the account details. Try linking again, or contact your property manager.
             </div>
           )}
+          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
           <button
             onClick={()=>setShowConfirm(true)}
             disabled={!payEnabled}
             style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
           >
-            Pay {money(payableCents)} →
+            Pay {money(amountCents || payableCents)} →
           </button>
           <button onClick={()=>{ setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Use a different bank account

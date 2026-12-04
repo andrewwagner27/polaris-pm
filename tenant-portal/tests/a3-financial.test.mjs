@@ -199,7 +199,7 @@ describe("the corrected business rules", () => {
   });
   test("Pay Rent takes its amount from the ledger, never from recurring charges", () => {
     const r = src("src/RentPaymentScreen.jsx");
-    assert.match(r, /supabase\.rpc\("a3_pay_rent_due"/); assert.match(r, /payableCents > 0/); assert.match(r, /amount_cents:\s+payableCents/);
+    assert.match(r, /supabase\.rpc\("a3_pay_rent_due"/); assert.match(r, /payableCents > 0/); assert.match(r, /amount_cents:\s+amountCents/);
     assert.doesNotMatch(r, /recurringCharges|tenant\?\.rent|grossRent/);
     assert.match(r, /Not included in this payment/);
     assert.match(r, /error \|\| !data \? \{ ledger_active: false, unavailable: true \}/, "no ledger figure means no online payment");
@@ -207,8 +207,9 @@ describe("the corrected business rules", () => {
   test("the payment function checks the ledger before it calls Stripe, and sends a key", () => {
     const fn = src("supabase/functions/create-payment-intent/index.ts");
     const check = fn.indexOf('supabase.rpc("a2_pay_rent_internal"'), stripe = fn.indexOf('"https://api.stripe.com/v1/payment_intents"');
-    assert.ok(check > 0 && check < fn.indexOf("/v1/customers/") && check < stripe);
-    assert.match(fn, /amount_cents !== payableCents/); assert.match(fn, /"Idempotency-Key": idempotencyKey/); assert.match(fn, /if \(!isPayRent\) return/);
+    // /v1/customers is no longer fetched — auth uses the DB record unconditionally.
+    assert.ok(check > 0 && check < stripe);
+    assert.match(fn, /amount_cents > payableCents/); assert.match(fn, /"Idempotency-Key": idempotencyKey/); assert.match(fn, /if \(!isPayRent\) return/);
   });
   test("Autopay is shown as unavailable and nothing saves it or claims it's on", () => {
     for (const f of ["src/RentPaymentScreen.jsx", "src/Wallet.jsx"]) {

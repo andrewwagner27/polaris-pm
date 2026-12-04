@@ -14,7 +14,8 @@ function harness(options = {}) {
   const tenant = { user_id: 'user-test', unit_id: 'unit-test' };
   const rows = {
     tenants: options.foreignTenant ? { ...tenant, user_id: 'other-user' } : tenant,
-    tenant_payment_methods: options.foreignCustomer ? null : { id: 'saved-test' },
+    // unregisteredMethod simulates a removed/inactive/unowned payment method (no active DB record).
+    tenant_payment_methods: options.unregisteredMethod ? null : { id: 'saved-test' },
     units: { property_id: 'property-test' }, properties: { owner_email: 'owner@example.invalid' },
     landlords: options.noOwner ? null : { stripe_account_id: 'acct_test_owner', stripe_onboarded: true },
   };
@@ -22,7 +23,8 @@ function harness(options = {}) {
   const db = {
     rpc: async (fn, params) => {
       if (fn === 'a2_pay_rent_internal') {
-        return { data: { ledger_active: true, payable_cents: 150000, open_rent_cents: 150000, pending_cents: 0 }, error: options.ledgerError ? { message: 'unavailable' } : null };
+        const payable = options.payableCentsOverride ?? 150000;
+        return { data: { ledger_active: true, payable_cents: payable, open_rent_cents: 150000, pending_cents: 150000 - payable }, error: options.ledgerError ? { message: 'unavailable' } : null };
       }
       if (fn === 'acquire_payment_token') {
         if (options.tokenError) return { data: null, error: { message: 'DB error' } };
@@ -57,8 +59,8 @@ function harness(options = {}) {
     fetch: async (url, init = {}) => {
       requests.push({ url, ...init });
       const path = new URL(url).pathname;
-      if (path === '/v1/customers/cus_test') return Response.json({ metadata: { tenant_id: options.foreignCustomer ? 'other' : 'tenant-test' } });
-      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test' });
+      // Note: /v1/customers is no longer fetched — auth uses the DB record unconditionally.
+      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test', us_bank_account: options.removedMethod ? null : { last4: '6789', bank_name: 'Test Bank' } });
       if (path === '/v1/accounts/acct_test_owner') return Response.json({ id: 'acct_test_owner', details_submitted: true, charges_enabled: !options.unreadyOwner, payouts_enabled: true, capabilities: { transfers: 'active' } }, { status: options.missingOwner ? 404 : 200 });
       if (path === '/v1/payment_intents') {
         if (options.networkError) throw new Error('unreachable');
@@ -97,10 +99,10 @@ test('$1,500 ACH processing: actual endpoint requests $75 fee and connected dest
 for (const [name, options, body, expected] of [
   ['no session', { unauthenticated: true }, {}, 401],
   ['wrong tenant', { foreignTenant: true }, {}, 403],
-  ['wrong customer', { foreignCustomer: true }, {}, 403],
+  ['unregistered or inactive payment method', { unregisteredMethod: true }, {}, 403],
   ['wrong bank owner', { foreignMethod: true }, {}, 403],
   ['card instead of ACH', { card: true }, {}, 403],
-  ['stale ledger amount', {}, { amount_cents: 1 }, 409],
+  ['overpayment (amount > balance)', {}, { amount_cents: 999999 }, 409],
   ['ledger failure', { ledgerError: true }, {}, 409],
   ['token acquisition failure', { tokenError: true }, {}, 409],
   ['owner not mapped', { noOwner: true }, {}, 409],
@@ -145,29 +147,62 @@ test('GET is rejected before Stripe or database access', async () => {
   const h = harness(); assert.equal((await h.run({}, 'GET')).status, 405); assert.equal(h.requests.length, 0);
 });
 
-// Partial payment: the endpoint rejects any amount that does not match the current ledger balance.
-// Partial amounts are blocked by design — the A2 ledger drives what is payable.
-test('partial payment (amount < balance): rejected as stale ledger amount', async () => {
+// Partial payment: tenants may pay any positive amount up to the full balance.
+// The ledger tracks pending_cents so co-tenants automatically see the reduced payable amount.
+test('partial payment (amount < balance): accepted and recorded', async () => {
   const h = harness(); const r = await h.run({ amount_cents: 75000 }); // $750 of $1,500 owed
-  assert.equal(r.status, 409);
-  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for partial amount');
-  assert.equal(h.records.length, 0, 'no payment row created for partial amount');
+  assert.equal(r.status, 200, 'partial payment is accepted');
+  assert.equal(h.requests.some(x => x.method === 'POST'), true, 'Stripe charge created for partial amount');
+  assert.equal(h.records.length, 1, 'payment row created for partial amount');
+  assert.equal(h.records[0].amount_cents, 75000, 'recorded amount matches partial request');
+});
+test('overpayment (amount > balance): rejected before Stripe', async () => {
+  const h = harness(); const r = await h.run({ amount_cents: 999999 }); // $9999.99 against $1,500 owed
+  assert.equal(r.status, 409, 'overpayment is rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for overpayment');
+  assert.equal(h.records.length, 0, 'no payment row for overpayment');
 });
 
-// Concurrent co-tenant payment: two tenants on the same lease can each submit a payment.
-// The token conflict guard is per-tenant — it does not block a co-tenant's independent payment.
-// Each payment creates its own pending row; the A2 ledger resolves the final balance after both settle.
-test('co-tenant concurrent payment: each co-tenant creates an independent pending row', async () => {
-  // Jaida's payment
+// Input strictness: fractional cents, removed payment methods, unverified DB records.
+test('fractional cents rejected before Stripe', async () => {
+  const h = harness(); const r = await h.run({ amount_cents: 1234.5 });
+  assert.equal(r.status, 400, 'fractional amount_cents is rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for fractional amount');
+  assert.equal(h.records.length, 0, 'no payment row for fractional amount');
+});
+test('removed payment method (null us_bank_account) rejected before Stripe', async () => {
+  const h = harness({ removedMethod: true }); const r = await h.run();
+  assert.equal(r.status, 403, 'removed payment method is rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for removed method');
+  assert.equal(h.records.length, 0, 'no payment row for removed method');
+});
+test('no active DB record: payment method blocked even when Stripe method is valid', async () => {
+  // The DB check is unconditional — customer metadata cannot bypass it.
+  // unregisteredMethod=true returns null from tenant_payment_methods, simulating a
+  // removed, deactivated, or never-registered payment method.
+  const h = harness({ unregisteredMethod: true }); const r = await h.run();
+  assert.equal(r.status, 403, 'missing DB record is rejected unconditionally');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for unregistered method');
+  assert.equal(h.records.length, 0, 'no payment row for unregistered method');
+});
+
+// Co-tenant payment exclusivity: once one lease member's payment is pending,
+// the lease's payable_cents drops to 0, blocking the other co-tenant.
+// The real guard is in a2_pay_rent_internal (lease-scoped pending check) backed
+// by a unique partial index on payment_idempotency_tokens (lease_id, status=pending).
+// This test simulates the shared-lease state by configuring the second harness to
+// report payable_cents=0 (as the real RPC does once a pending payment exists).
+test('co-tenant payment: second co-tenant blocked while first payment is pending', async () => {
+  // Jaida submits first — succeeds.
   const h1 = harness(); const r1 = await h1.run({ tenant_id: 'tenant-jaida' });
   assert.equal(r1.status, 200); assert.equal(h1.records.length, 1);
-  // Alisia's payment (separate tenant_id, same lease)
-  const h2 = harness(); const r2 = await h2.run({ tenant_id: 'tenant-alisia' });
-  assert.equal(r2.status, 200); assert.equal(h2.records.length, 1);
-  // Each creates an independent pending record — no cross-tenant blocking at the payment level.
-  // Over-payment is resolved by the A2 ledger once both settle (second payment becomes a credit).
-  assert.notEqual(h1.records[0].tenant_id, h2.records[0]?.tenant_id ?? h1.records[0].tenant_id,
-    'each co-tenant has their own payment row');
+  // Alisia attempts while Jaida's is pending: ledger returns payable_cents=0.
+  // The real a2_pay_rent_internal scans by lease_id and subtracts pending amounts.
+  const h2 = harness({ ledgerError: false, payableCentsOverride: 0 });
+  const r2 = await h2.run({ tenant_id: 'tenant-alisia', amount_cents: 150000 });
+  assert.equal(r2.status, 409, 'second co-tenant is blocked when first payment is pending');
+  assert.equal(h2.records.length, 0, 'no payment row created for blocked co-tenant');
+  assert.equal(h2.requests.some(x => x.method === 'POST'), false, 'no Stripe charge attempted');
 });
 test('frontend accepts only publishable keys, blocks live keys outside production and fails closed when missing', () => {
   assert.equal(stripePublishableKey('pk_test_fixture', 'preview'), 'pk_test_fixture');
