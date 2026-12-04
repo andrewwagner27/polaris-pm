@@ -59,7 +59,7 @@ function harness(options = {}) {
       requests.push({ url, ...init });
       const path = new URL(url).pathname;
       if (path === '/v1/customers/cus_test') return Response.json({ metadata: { tenant_id: options.foreignCustomer ? 'other' : 'tenant-test' } });
-      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test' });
+      if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test', us_bank_account: options.removedMethod ? null : { account_number_last4: '6789' } });
       if (path === '/v1/accounts/acct_test_owner') return Response.json({ id: 'acct_test_owner', details_submitted: true, charges_enabled: !options.unreadyOwner, payouts_enabled: true, capabilities: { transfers: 'active' } }, { status: options.missingOwner ? 404 : 200 });
       if (path === '/v1/payment_intents') {
         if (options.networkError) throw new Error('unreachable');
@@ -160,6 +160,28 @@ test('overpayment (amount > balance): rejected before Stripe', async () => {
   assert.equal(r.status, 409, 'overpayment is rejected');
   assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for overpayment');
   assert.equal(h.records.length, 0, 'no payment row for overpayment');
+});
+
+// Input strictness: fractional cents, removed payment methods, unverified DB records.
+test('fractional cents rejected before Stripe', async () => {
+  const h = harness(); const r = await h.run({ amount_cents: 1234.5 });
+  assert.equal(r.status, 400, 'fractional amount_cents is rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for fractional amount');
+  assert.equal(h.records.length, 0, 'no payment row for fractional amount');
+});
+test('removed payment method (null us_bank_account) rejected before Stripe', async () => {
+  const h = harness({ removedMethod: true }); const r = await h.run();
+  assert.equal(r.status, 403, 'removed payment method is rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge for removed method');
+  assert.equal(h.records.length, 0, 'no payment row for removed method');
+});
+test('unverified/removed DB record: foreignCustomer without matching verified PM is rejected', async () => {
+  // foreignCustomer=true makes customer metadata not match tenant_id,
+  // forcing the fallback to tenant_payment_methods — which returns null (not verified).
+  const h = harness({ foreignCustomer: true }); const r = await h.run();
+  assert.equal(r.status, 403, 'unverified customer ownership rejected');
+  assert.equal(h.requests.some(x => x.method === 'POST'), false, 'no Stripe charge');
+  assert.equal(h.records.length, 0, 'no payment row');
 });
 
 // Co-tenant payment exclusivity: once one lease member's payment is pending,

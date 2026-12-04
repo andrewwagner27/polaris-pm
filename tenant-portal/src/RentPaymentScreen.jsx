@@ -123,12 +123,12 @@ function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, pa
       </div>
       {amountInput && !amountValid && (
         <div style={{ fontSize:11,color:C.red,marginTop:3 }}>
-          {amountCents <= 0 ? "Enter an amount greater than $0." : `Amount cannot exceed ${money(payableCents)}.`}
+          {amountCents <= 0 ? ((amountInput.includes(".") ? (amountInput.split(".")[1] ?? "").length : 0) > 2 ? "Use at most two decimal places (e.g. 500.00)." : "Enter an amount greater than $0.") : `Amount cannot exceed ${money(payableCents)}.`}
         </div>
       )}
       {amountValid && amountCents < payableCents && (
         <div style={{ fontSize:11,color:C.amber,marginTop:3 }}>
-          Partial payment — {money(payableCents - amountCents)} will remain outstanding.
+          Partial payment — {money(payableCents - amountCents)} will remain. Only one bank transfer can be in progress at a time; the next payment can be submitted after this one settles (2–3 business days).
         </div>
       )}
     </div>
@@ -156,9 +156,11 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
   useEffect(() => { setAmountInput((payableCents / 100).toFixed(2)); }, [payableCents]);
 
-  const parsedAmount = parseFloat(amountInput.replace(/[^0-9.]/g, ""));
-  const amountCents  = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) : 0;
-  const amountValid  = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
+  const parsedAmount   = parseFloat(amountInput.replace(/[^0-9.]/g, ""));
+  const decimalPlaces  = amountInput.includes(".") ? (amountInput.split(".")[1] ?? "").length : 0;
+  const amountCents    = Number.isFinite(parsedAmount) && parsedAmount > 0 && decimalPlaces <= 2
+                           ? Math.round(parsedAmount * 100) : 0;
+  const amountValid    = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
 
   useEffect(() => {
     async function checkSaved() {

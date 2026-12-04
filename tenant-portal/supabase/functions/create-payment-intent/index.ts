@@ -15,8 +15,14 @@ serve(async (req) => {
     const { tenant_id, payment_method_id, customer_id } = body;
     // Only the tenant Pay Rent screen sends purpose "rent"; only then is the payment categorised as Rent.
     const isPayRent = body.purpose === "rent";
-    // Client sends rentAmount * 100, which can carry float error (e.g. 123455.99999)
-    const amount_cents = Math.round(Number(body.amount_cents));
+    // amount_cents must already be a whole integer — the client rounds before sending.
+    // Reject fractional cents (e.g. 1234.5) so malformed or crafted requests are
+    // refused rather than silently rounded to a different amount.
+    const rawAmountCents = Number(body.amount_cents);
+    if (!Number.isInteger(rawAmountCents)) {
+      return json(req, { error: "Invalid amount" }, 400);
+    }
+    const amount_cents = rawAmountCents;
 
     const stripeSecretKey = Deno.env.get("STRIPE_SECRET_KEY");
     if (!stripeSecretKey) throw new Error("STRIPE_SECRET_KEY not set");
@@ -75,6 +81,8 @@ serve(async (req) => {
         .select("id")
         .eq("tenant_id", tenant_id)
         .eq("stripe_customer_id", customer_id)
+        .eq("stripe_payment_method_id", payment_method_id)
+        .eq("status", "verified")
         .limit(1)
         .maybeSingle();
       ownsCustomer = !!savedMethod;
@@ -84,7 +92,10 @@ serve(async (req) => {
     // Verify the bank account is actually attached to the authenticated tenant's
     // Stripe customer. A client-supplied payment_method_id must never select
     // an unrelated account, even if the customer ID itself is legitimate.
-    if (!methodRes.ok || method.error || method.type !== "us_bank_account" || method.customer !== customer_id) {
+    // Reject inactive or removed methods: us_bank_account must be populated
+    // (a detached method returns a null us_bank_account object).
+    if (!methodRes.ok || method.error || method.type !== "us_bank_account"
+        || method.customer !== customer_id || !method.us_bank_account?.account_number_last4) {
       return json(req, { error: "Choose a verified bank account linked to your tenant profile." }, 403);
     }
 

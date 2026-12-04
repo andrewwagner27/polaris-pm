@@ -28,6 +28,16 @@ test('server controls rent due, requires a connected owner, and allocates 5 perc
   assert.match(paymentSource, /application_fee_amount/);
   assert.match(paymentSource, /transfer_data\[destination\]/);
 });
+test('inactive payment method guard: rejects when us_bank_account is absent', () => {
+  assert.match(paymentSource, /us_bank_account.*account_number_last4/);
+});
+test('integer amount guard: rejects non-integer amount_cents before processing', () => {
+  assert.match(paymentSource, /Number\.isInteger\(rawAmountCents\)/);
+});
+test('inactive payment method DB guard: requires specific payment method id and verified status', () => {
+  assert.match(paymentSource, /stripe_payment_method_id.*payment_method_id|payment_method_id.*stripe_payment_method_id/);
+  assert.match(paymentSource, /status.*verified|verified.*status/);
+});
 
 test('representative rent allocations preserve gross rent exactly', () => {
   for (const cents of [100, 10000, 150000, 175025, 999999]) {
