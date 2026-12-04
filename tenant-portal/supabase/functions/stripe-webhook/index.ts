@@ -51,6 +51,15 @@ serve(async (req) => {
       console.error("[stripe-webhook] neither STRIPE_WEBHOOK_SECRET nor STRIPE_CONNECT_WEBHOOK_SECRET is set");
       return new Response("Webhook not configured", { status: 500 });
     }
+    // Log enough to diagnose: timestamp freshness, which secrets are present, body size.
+    // Never log secret values, signature bytes, or body content.
+    const sigTs = sigHeader?.split(",").find(p => p.trim().startsWith("t="))?.slice(2) ?? "missing";
+    const ageSec = sigTs !== "missing" ? Math.round(Date.now() / 1000 - Number(sigTs)) : "unknown";
+    console.error(
+      `[stripe-webhook] signature verification failed` +
+      ` platformSecretSet=${!!platformSecret} connectSecretSet=${!!connectSecret}` +
+      ` sigTs=${sigTs} ageSec=${ageSec} bodyLen=${body.length}`
+    );
     return new Response("Invalid signature", { status: 400 });
   }
 

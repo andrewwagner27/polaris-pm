@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { stripePromise } from "./lib/stripeClient";
 import { Elements, useStripe } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
@@ -42,14 +42,14 @@ function displayBank(pm) {
   return { name, last };
 }
 
-// A PM is trusted for payment when at least one real identifier is known.
-// If both bank_name and last4 are placeholder values, the user cannot verify
-// which account will be charged — confirmation must be blocked.
+// A PM is trusted for payment only when BOTH real bank name AND real last4 are known.
+// Without both identifiers, the user cannot verify which account will be charged —
+// confirmation must be blocked.
 function isTrustedPm(pm) {
   if (!pm) return false;
   const hasName  = !!(pm.bank_name && pm.bank_name !== "Bank");
   const hasLast4 = !!(pm.last4    && pm.last4    !== "****");
-  return hasName || hasLast4;
+  return hasName && hasLast4;
 }
 
 function AutopayUnavailable() {
@@ -120,6 +120,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   const [selectedMethodId, setSelectedMethodId] = useState(null);
   const [loadingMethod,    setLoadingMethod]    = useState(true);
   const [showConfirm,      setShowConfirm]      = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     async function checkSaved() {
@@ -234,48 +235,72 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   }
 
   async function payNow() {
-    const pmId   = selectedMethodId || newPmId;
-    const pm     = savedMethods.find(m => m.stripe_payment_method_id === pmId)
-                   || (step === "linked" ? { stripe_payment_method_id: newPmId, stripe_customer_id: customerId, bank_name: newBankName, last4: newLast4 } : null);
-    const custId = pm?.stripe_customer_id || customerId;
+    // Prevent double-submit: a second click before the first resolves is a no-op.
+    if (submittingRef.current) return;
+    submittingRef.current = true;
 
     setShowConfirm(false);
     setStep("paying"); setError("");
 
-    const { data, error: fnError } = await supabase.functions.invoke("create-payment-intent", {
-      body: {
-        tenant_id:         tenant.id,
-        unit_id:           tenant.unit_id,
-        amount_cents:      payableCents,
-        purpose:           "rent",
-        payment_method_id: pmId,
-        customer_id:       custId,
-      }
-    });
+    // Resolve only from active saved methods — never fall back to unverified newPmId
+    // or stale selectedMethodId that no longer matches an active record.
+    const pmId = selectedMethodId;
+    const pm   = pmId ? savedMethods.find(m => m.stripe_payment_method_id === pmId) : null;
 
-    if (fnError || data?.error) {
-      let details = data;
-      if (fnError?.context?.clone) {
-        try { details = await fnError.context.clone().json(); } catch { /* fall through */ }
-      }
-      if (details?.payment_intent_id) {
-        setError(details.error || "Your payment needs reconciliation. Do not pay again. Contact your property manager.");
-        setStep("reconcile");
+    if (!pmId || !pm) {
+      setError("No bank account selected. Please select an account before paying.");
+      setStep(savedMethods.length > 0 ? "idle" : "linked");
+      submittingRef.current = false;
+      return;
+    }
+
+    if (!isTrustedPm(pm)) {
+      setError("Cannot process payment: account details could not be verified. Re-link your bank account or contact support.");
+      setStep(savedMethods.length > 0 ? "idle" : "linked");
+      submittingRef.current = false;
+      return;
+    }
+
+    const custId = pm.stripe_customer_id;
+
+    try {
+      const { data, error: fnError } = await supabase.functions.invoke("create-payment-intent", {
+        body: {
+          tenant_id:         tenant.id,
+          unit_id:           tenant.unit_id,
+          amount_cents:      payableCents,
+          purpose:           "rent",
+          payment_method_id: pmId,
+          customer_id:       custId,
+        }
+      });
+
+      if (fnError || data?.error) {
+        let details = data;
+        if (fnError?.context?.clone) {
+          try { details = await fnError.context.clone().json(); } catch { /* fall through */ }
+        }
+        if (details?.payment_intent_id) {
+          setError(details.error || "Your payment needs reconciliation. Do not pay again. Contact your property manager.");
+          setStep("reconcile");
+          return;
+        }
+        setError(details?.error || fnError?.message);
+        setStep(savedMethods.length > 0 ? "idle" : "linked");
+        onAmountChanged();
         return;
       }
-      setError(details?.error || fnError?.message);
-      setStep(savedMethods.length > 0 ? "idle" : "linked");
-      onAmountChanged();
-      return;
-    }
 
-    if (!["processing", "succeeded"].includes(data?.status)) {
-      setError("Payment wasn't submitted. Please check your bank account before trying again.");
-      setStep(savedMethods.length > 0 ? "idle" : "linked");
-      return;
+      if (!["processing", "succeeded"].includes(data?.status)) {
+        setError("Payment wasn't submitted. Please check your bank account before trying again.");
+        setStep(savedMethods.length > 0 ? "idle" : "linked");
+        return;
+      }
+      invalidateTenantFinancials(tenant?.id);
+      setStep("success");
+    } finally {
+      submittingRef.current = false;
     }
-    invalidateTenantFinancials(tenant?.id);
-    setStep("success");
   }
 
   if (loadingMethod) return (
