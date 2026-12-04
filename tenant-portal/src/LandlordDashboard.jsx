@@ -457,7 +457,7 @@ export default function LandlordDashboard() {
         }
       `}</style>
 
-      <div className="m-page" style={{ color: C.text, maxWidth: 900 }}>
+      <div className="m-page" style={{ color: C.text }}>
 
         {/* A. Portfolio Header */}
         <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
