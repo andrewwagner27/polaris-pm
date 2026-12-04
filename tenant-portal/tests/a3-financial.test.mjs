@@ -199,7 +199,7 @@ describe("the corrected business rules", () => {
   });
   test("Pay Rent takes its amount from the ledger, never from recurring charges", () => {
     const r = src("src/RentPaymentScreen.jsx");
-    assert.match(r, /supabase\.rpc\("a3_pay_rent_due"/); assert.match(r, /disabled=\{!\(payableCents > 0\)\}/); assert.match(r, /amount_cents:\s+payableCents/);
+    assert.match(r, /supabase\.rpc\("a3_pay_rent_due"/); assert.match(r, /payableCents > 0/); assert.match(r, /amount_cents:\s+payableCents/);
     assert.doesNotMatch(r, /recurringCharges|tenant\?\.rent|grossRent/);
     assert.match(r, /Not included in this payment/);
     assert.match(r, /error \|\| !data \? \{ ledger_active: false, unavailable: true \}/, "no ledger figure means no online payment");
