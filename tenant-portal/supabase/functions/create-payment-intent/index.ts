@@ -51,7 +51,7 @@ serve(async (req) => {
     }
     const payableCents = Number(due.payable_cents);
     if (!(payableCents > 0)) return json(req, { error: "There's no rent to pay right now." }, 409);
-    if (amount_cents !== payableCents) {
+    if (amount_cents > payableCents) {
       return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
     }
 

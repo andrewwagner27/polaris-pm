@@ -22,7 +22,7 @@ test('never fabricate online ACH mandate acceptance evidence', () => {
 
 test('server controls rent due, requires a connected owner, and allocates 5 percent to Modus', () => {
   assert.match(paymentSource, /a2_pay_rent_internal/);
-  assert.match(paymentSource, /amount_cents !== payableCents/);
+  assert.match(paymentSource, /amount_cents > payableCents/);
   assert.match(paymentSource, /if \(!ownerStripeAccountId\)/);
   assert.match(paymentSource, /Math\.round\(amount_cents \* 0\.05\)/);
   assert.match(paymentSource, /application_fee_amount/);
