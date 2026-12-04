@@ -3,31 +3,23 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
-import { paymentCents } from "./lib/accounting";
+import { paymentCents, isCollected } from "./lib/accounting";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, pendingByObligation, STANDING } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
 import { buildAttention } from "./lib/attention";
 import { DARK as C } from "./lib/tokens";
-import { PrimaryBtn } from "./ui/Button";
 
-const TONE = { red: C.red, green: C.green, muted: C.textSub };
-const SEVERITY = [
-  { label: "Urgent",   color: C.red,   bg: "rgba(240,112,112,0.12)" },
-  { label: "Decision", color: C.action, bg: "rgba(227,154,53,0.12)" },
-  { label: "Follow up", color: C.blue, bg: "rgba(106,174,240,0.12)" },
-];
-
-// Everything on this page for one scope (ALL or a property id). Each query names the property explicitly; RLS still
-// decides what the signed-in landlord may read.
+// ─── Data loading ─────────────────────────────────────────────────────────────
 async function loadDashboard(propertyId) {
   const scoped = propertyId !== ALL;
   const q = {
     properties: supabase.from("properties").select("id, name, address, city, state"),
     units:      supabase.from("units").select("id, property_id, unit_number, rent_amount"),
     tenants:    supabase.from("tenants").select(`id, name, unit_id, lease_start, lease_end, lease_end_action, insurance_expires, invite_sent_at, user_id, archived, units${scoped ? "!inner" : ""}(unit_number, property_id)`),
-    payments:   supabase.from("payments").select(`id, amount_cents, amount, status, paid_at, created_at, voided_at, unit_id, lease_id, tenant_id, platform_fee_cents, stripe_fee_cents, stripe_net_cents, units${scoped ? "!inner" : ""}(property_id)`).is("voided_at", null).gte("created_at", new Date(Date.now() - 62 * 864e5).toISOString()),
+    payments:   supabase.from("payments").select(`id, amount_cents, amount, status, category, paid_at, created_at, voided_at, unit_id, lease_id, tenant_id, tenants(name), units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).is("voided_at", null).gte("created_at", new Date(Date.now() - 62 * 864e5).toISOString()),
     tickets:    supabase.from("maintenance_requests").select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).neq("status", "resolved").order("created_at", { ascending: false }),
     incidents:  supabase.from("incident_logs").select("id, category, status, created_at, property_id, details_json, properties(name), tenants(name)").neq("status", "resolved").order("created_at", { ascending: false }).limit(50),
+    messages:   supabase.from("conversations").select("id, unread_landlord, updated_at").eq("unread_landlord", true).limit(99),
   };
   if (scoped) {
     q.properties = q.properties.eq("id", propertyId);
@@ -41,244 +33,471 @@ async function loadDashboard(propertyId) {
   const results = await Promise.all(keys.map((k) => q[k]));
   const out = {};
   keys.forEach((k, i) => { out[k] = results[i].data || []; out[`${k}Error`] = results[i].error?.message || null; });
-  out.tenants = out.tenants.filter((t) => !t.archived);   // archived (past) tenants no longer occupy a unit (archived may be NULL)
+  out.tenants = out.tenants.filter((t) => !t.archived);
   out.balances = await fetchLandlordBalances(supabase);
   return out;
 }
 
-function Section({ title, sub, action, children }) {
+// ─── Rent collection aggregation ─────────────────────────────────────────────
+// Isolates current-month rent only. "Processing" = pending ACH not yet settled.
+// Gross amounts (before platform fee). Never double-counts co-tenant payments
+// on the same lease — each payment row is counted once.
+function computeRentCollection(payments, units, tenants, now) {
+  const y = now.getFullYear(), mo = now.getMonth();
+
+  // Scheduled = all occupied units' rent on file (gross)
+  const occupiedUnitIds = new Set(tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
+  const scheduledCents = units
+    .filter((u) => occupiedUnitIds.has(u.id))
+    .reduce((s, u) => s + Math.round((Number(u.rent_amount) || 0) * 100), 0);
+
+  const isCurrentMonth = (p) => {
+    const d = new Date(p.paid_at || p.created_at);
+    return d.getFullYear() === y && d.getMonth() === mo;
+  };
+  // Security Deposit is a liability, not revenue — exclude from collection figures.
+  const isRentCategory = (p) => {
+    const cat = String(p.category || "").trim().toLowerCase();
+    return cat !== "security deposit";
+  };
+
+  let collectedCents = 0, processingCents = 0;
+  for (const p of payments) {
+    if (!isCurrentMonth(p) || !isRentCategory(p)) continue;
+    if (isCollected(p))                            collectedCents  += paymentCents(p);
+    else if (p.status === "pending" && !p.voided_at) processingCents += paymentCents(p);
+  }
+
+  const totalTracked = collectedCents + processingCents;
+  const remaining    = Math.max(0, scheduledCents - totalTracked);
+  // If overpaid, clamp bar visually but keep raw numbers accurate.
+  const pct = scheduledCents > 0 ? Math.min(100, Math.round((totalTracked / scheduledCents) * 100)) : (totalTracked > 0 ? 100 : 0);
+  const collectedPct  = scheduledCents > 0 ? Math.min(100, (collectedCents  / scheduledCents) * 100) : 0;
+  const processingPct = scheduledCents > 0 ? Math.min(100 - collectedPct, (processingCents / scheduledCents) * 100) : 0;
+
+  // Partial onboarding: units with no rent_amount or units occupied but rent = 0
+  const partialOnboarding = units.filter((u) => occupiedUnitIds.has(u.id) && !(Number(u.rent_amount) > 0)).length;
+
+  return { scheduledCents, collectedCents, processingCents, remaining, pct, collectedPct, processingPct, partialOnboarding, occupiedCount: occupiedUnitIds.size };
+}
+
+// ─── Recent activity feed ──────────────────────────────────────────────────────
+function buildRecentActivity(payments, tickets) {
+  const events = [];
+
+  for (const p of payments) {
+    const loc = [p.units?.properties?.name, p.units?.unit_number && `Unit ${p.units.unit_number}`].filter(Boolean).join(" · ");
+    const name = p.tenants?.name || "";
+    const cents = paymentCents(p);
+    const amt  = cents ? `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : null;
+    const st   = String(p.status || "").toLowerCase();
+    if (st === "paid") {
+      events.push({ id: `pay-${p.id}`, at: p.paid_at || p.created_at, label: `Payment received${name ? ` · ${name}` : ""}`, loc, badge: amt, badgeTone: "green", to: "/landlord/financials" });
+    } else if (st === "pending") {
+      events.push({ id: `pnd-${p.id}`, at: p.created_at, label: `Payment processing${name ? ` · ${name}` : ""}`, loc, badge: amt, badgeTone: "gold", to: "/landlord/financials" });
+    } else if (st === "failed" || st === "returned") {
+      events.push({ id: `fai-${p.id}`, at: p.created_at, label: `Payment failed${name ? ` · ${name}` : ""}`, loc, badge: amt, badgeTone: "red", to: "/landlord/financials" });
+    }
+  }
+
+  for (const t of tickets) {
+    const loc = [t.units?.properties?.name, t.units?.unit_number && `Unit ${t.units.unit_number}`].filter(Boolean).join(" · ");
+    const urgent = t.is_emergency || t.priority === "urgent";
+    events.push({ id: `tkt-${t.id}`, at: t.created_at, label: `${urgent ? "Urgent: " : ""}${t.title || "Maintenance request"}`, loc, badge: t.status === "resolved" ? "Resolved" : urgent ? "Urgent" : "Open", badgeTone: urgent ? "red" : "muted", to: `/landlord/maintenance/${t.id}` });
+  }
+
+  return events
+    .sort((a, b) => String(b.at || "").localeCompare(String(a.at || "")))
+    .slice(0, 5);
+}
+
+// ─── Formatting helpers ───────────────────────────────────────────────────────
+const usd = (cents) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function relativeTime(isoStr) {
+  if (!isoStr) return "";
+  const diff = Date.now() - new Date(isoStr).getTime();
+  const mins = Math.floor(diff / 60000);
+  if (mins < 1)  return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24)  return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 7)  return `${days}d ago`;
+  return new Date(isoStr).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+// ─── UI atoms ─────────────────────────────────────────────────────────────────
+function Skeleton({ w = "100%", h = 16, radius = 4, style: extra }) {
+  return <div aria-hidden="true" style={{ width: w, height: h, borderRadius: radius, background: "rgba(255,255,255,0.05)", ...extra }}/>;
+}
+
+function Divider() {
+  return <div style={{ height: 1, background: C.border, margin: "0" }}/>;
+}
+
+// ─── Rent Collection card ─────────────────────────────────────────────────────
+function RentCollectionCard({ data, loading, now }) {
+  const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  const { scheduledCents, collectedCents, processingCents, remaining, pct, collectedPct, processingPct, partialOnboarding } = data;
+
+  // High-contrast label: white inside the green/gold region, dark text on the gray track
+  const labelInFilled = pct >= 50;
+
   return (
-    <section style={{ marginBottom: 40 }}>
-      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 12, marginBottom: 14, flexWrap: "wrap" }}>
-        <div>
-          <h2 style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-section)", fontWeight: 600, color: C.text, margin: 0 }}>{title}</h2>
-          {sub && <div style={{ fontSize: 13, color: C.textMuted, marginTop: 3 }}>{sub}</div>}
+    <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
+      {/* Card header */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}` }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: C.textSub, letterSpacing: "0.08em", textTransform: "uppercase" }}>Rent Collection</span>
+        <span style={{ fontSize: 12, color: C.textMuted }}>{monthLabel}</span>
+      </div>
+
+      <div style={{ padding: "20px 20px 0" }}>
+        {/* Hero figure */}
+        <div style={{ marginBottom: 18 }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 4 }}>Scheduled Rent</div>
+          {loading
+            ? <Skeleton h={36} w={180} radius={6}/>
+            : <div style={{ fontFamily: "var(--m-font)", fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums", lineHeight: 1.1 }}>
+                {scheduledCents > 0 ? usd(scheduledCents) : <span style={{ color: C.textMuted }}>$0.00</span>}
+              </div>}
         </div>
-        {action}
-      </div>
-      {children}
-    </section>
-  );
-}
 
-function Stat({ label, value, sub, onClick }) {
-  const Tag = onClick ? "button" : "div";
-  return (
-    <Tag onClick={onClick} type={onClick ? "button" : undefined} className={onClick ? "d-stat d-stat-link" : "d-stat"}>
-      <div style={{ fontSize: 13, color: C.textSub }}>{label}</div>
-      <div style={{ fontFamily: "var(--m-font)", fontSize: 20, fontWeight: 600, color: C.text, lineHeight: 1.2, margin: "6px 0 2px", fontVariantNumeric: "tabular-nums" }}>{value}</div>
-      <div style={{ fontSize: 12, color: C.textMuted }}>{sub}</div>
-    </Tag>
-  );
-}
+        {/* Segmented progress bar */}
+        {loading
+          ? <Skeleton h={28} radius={6} style={{ marginBottom: 16 }}/>
+          : (
+            <div style={{ position: "relative", height: 28, borderRadius: 6, background: C.raised, overflow: "hidden", marginBottom: 16, display: "flex" }} role="img"
+              aria-label={`${pct}% of rent collected or processing`}>
+              {/* Collected segment */}
+              {collectedPct > 0 && (
+                <div style={{ width: `${collectedPct}%`, background: "#5DBB63", transition: "width 0.4s ease", flexShrink: 0 }}/>
+              )}
+              {/* Processing segment */}
+              {processingPct > 0 && (
+                <div style={{ width: `${processingPct}%`, background: C.action, transition: "width 0.4s ease", flexShrink: 0 }}/>
+              )}
+              {/* Single centered percentage label */}
+              <div style={{
+                position: "absolute", inset: 0,
+                display: "flex", alignItems: "center", justifyContent: "center",
+                fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
+                color: labelInFilled ? "#0B0D10" : C.textSub,
+                fontVariantNumeric: "tabular-nums",
+                pointerEvents: "none",
+              }}>
+                {pct}%
+              </div>
+            </div>
+          )}
 
-function AttentionRow({ a, onGo }) {
-  const sev = SEVERITY[a.severity];
-  const quiet = a.severity >= 2;
-  return (
-    <div className={`d-att${a.severity === 0 ? " d-att-urgent" : ""}`}>
-      <span className="d-sev" style={{ color: sev.color }}><i style={{ background: sev.color }}/>{sev.label}</span>
-      <div style={{ minWidth: 0 }}>
-        <div style={{ fontSize: 15, fontWeight: 500, color: C.text, overflowWrap: "anywhere" }}>{a.title}</div>
-        <div style={{ fontSize: 13, color: C.textSub, marginTop: 3, overflowWrap: "anywhere" }}>{a.detail}</div>
+        {/* Three-column breakdown */}
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 1, margin: "0 -20px", borderTop: `1px solid ${C.border}` }}>
+          {[
+            { label: "Collected",             value: collectedCents,  tone: "#5DBB63" },
+            { label: "Processing",            value: processingCents, tone: C.action  },
+            { label: "Remaining Rental Income", value: remaining,     tone: C.textSub },
+          ].map((col, i) => (
+            <div key={i} style={{ padding: "14px 20px", borderRight: i < 2 ? `1px solid ${C.border}` : "none" }}>
+              <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{col.label}</div>
+              {loading
+                ? <Skeleton h={18} w="80%"/>
+                : <div style={{ fontSize: 15, fontWeight: 600, color: col.tone, fontVariantNumeric: "tabular-nums" }}>{usd(col.value)}</div>}
+            </div>
+          ))}
+        </div>
       </div>
-      <button type="button" onClick={() => onGo(a.action.to)} className={`m-btn m-btn-ghost m-btn-small${quiet ? " d-quiet" : ""}`}>{a.action.label}</button>
+
+      {/* Partial onboarding notice */}
+      {!loading && partialOnboarding > 0 && (
+        <div style={{ padding: "10px 20px", borderTop: `1px solid ${C.border}`, fontSize: 12, color: C.textMuted }}>
+          {partialOnboarding} occupied unit{partialOnboarding > 1 ? "s" : ""} without rent on file — scheduled total may be understated.
+        </div>
+      )}
     </div>
   );
 }
 
-export default function LandlordDashboard() {
-  const navigate = useNavigate();
-  const { selectedPropertyId, selectedName, isAll } = usePropertyScope();
-  const { data, loading, error, reload } = useScopedLoad("dashboard", loadDashboard);
-  const [landlordName, setLandlordName] = useState("");
-  // "Show all" belongs to the scope it was opened in; a new scope starts with the short list again.
-  const [showAllFor, setShowAllFor] = useState(null);
-  const showAllAttention = showAllFor === selectedPropertyId;
-  const setShowAllAttention = (fn) => setShowAllFor(fn(showAllAttention) ? selectedPropertyId : null);
+// ─── KPI strip ─────────────────────────────────────────────────────────────────
+function KPIStrip({ kpis, loading, navigate }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 16 }}>
+      {kpis.map((k) => (
+        <button key={k.id} type="button" onClick={() => navigate(k.to)}
+          style={{ display: "block", textAlign: "left", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", cursor: "pointer", font: "inherit", color: "inherit", width: "100%" }}
+          onMouseOver={(e) => { e.currentTarget.style.borderColor = C.action; e.currentTarget.style.background = C.raised; }}
+          onMouseOut={(e)  => { e.currentTarget.style.borderColor = C.border;  e.currentTarget.style.background = C.surface; }}>
+          <div style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 6 }}>{k.label}</div>
+          {loading
+            ? <Skeleton h={22} w="60%" radius={4} style={{ marginBottom: 6 }}/>
+            : <div style={{ fontSize: 20, fontWeight: 600, color: k.tone || C.text, fontVariantNumeric: "tabular-nums", lineHeight: 1.15, marginBottom: 4 }}>{k.value}</div>}
+          <div style={{ fontSize: 12, color: C.textMuted, lineHeight: 1.4 }}>{k.sub}</div>
+        </button>
+      ))}
+    </div>
+  );
+}
 
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user?.user_metadata?.full_name) setLandlordName(user.user_metadata.full_name);
-    });
-  }, []);
+// ─── Action Center ─────────────────────────────────────────────────────────────
+const KIND_LABEL = {
+  maintenance: "Maintenance",
+  quote:       "Maintenance",
+  approval:    "Approval",
+  incident:    "Owner Action",
+  lease:       "Lease",
+  finance:     "Finance",
+};
+const KIND_COLOR = {
+  maintenance: C.red,
+  quote:       C.amber,
+  approval:    C.amber,
+  incident:    C.amber,
+  lease:       C.textSub,
+  finance:     C.red,
+};
+const SEV_COLOR = [C.red, C.amber, C.textSub];
 
-  const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
-  const now = new Date();
-  const pendingByLease = pendingByObligation(d.payments);
-  const attention = loading && !data ? [] : buildAttention({ tickets: d.tickets, incidents: d.incidents, tenants: d.tenants, balances: d.balances, pendingByLease, leaseByTenant: d.balances?.leaseByTenant, now });
-  const shown = showAllAttention ? attention : attention.slice(0, 6);
+function ActionCenter({ attention, loading, navigate }) {
+  const urgent    = attention.filter((a) => a.severity === 0);
+  const decisions = attention.filter((a) => a.severity === 1);
+  const followUps = attention.filter((a) => a.severity === 2);
 
-  const occupied = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
-  const totalUnits = d.units.length;
-  const occupiedUnits = d.units.filter((u) => occupied.has(u.id)).length;
-  const monthPaid = d.payments.filter((p) => {
-    if (p.status !== "paid") return false;
-    const dt = new Date(p.paid_at || p.created_at);
-    return dt.getMonth() === now.getMonth() && dt.getFullYear() === now.getFullYear();
-  });
-  const collectedCents = monthPaid.reduce((s, p) => s + paymentCents(p), 0);
-  const expectedCents = d.units.filter((u) => occupied.has(u.id)).reduce((s, u) => s + Math.round((Number(u.rent_amount) || 0) * 100), 0);
-  const activeMaint = d.tickets.length;
-  const urgentMaint = d.tickets.filter((t) => t.is_emergency || t.priority === "urgent").length;
-  const leasesSoon = d.tenants.filter((t) => { if (!t.lease_end) return false; const days = (new Date(`${t.lease_end}T12:00:00`) - now) / 864e5; return days >= 0 && days <= 60; }).length;
-  const ledger = d.balances?.mode === "ledger";
-  const owing = ledger ? d.tenants.filter((t) => {
-    if (d.balances.coTenantIds?.has(t.id)) return false;
-    return effectiveStanding(t, d.balances, { pendingByLease, leaseByTenant: d.balances.leaseByTenant }).status === "owes";
-  }).length : null;
-  const usd = (c) => `$${(c / 100).toLocaleString("en-US", { maximumFractionDigits: 0 })}`;
+  if (loading && !attention.length) {
+    return (
+      <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
+        <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}` }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: C.textSub, letterSpacing: "0.08em", textTransform: "uppercase" }}>Action Center</span>
+        </div>
+        <div style={{ padding: 20 }}><Skeleton h={16} w="60%"/></div>
+      </div>
+    );
+  }
 
-  const rentRoll = d.units.map((u) => {
-    const tenant = d.tenants.find((t) => t.unit_id === u.id);
-    const property = d.properties.find((p) => p.id === u.property_id);
-    // rentStanding: authoritative ledger-based status for display (balance badge, status label).
-    // effectiveStanding: suppresses "owes" to "processing" when pending ACH covers the balance —
-    //   used for the rent roll cell so it doesn't alarm during normal processing.
-    const baseStanding = rentStanding(tenant, d.balances);
-    const standing = effectiveStanding(tenant, d.balances, { pendingByLease, leaseByTenant: d.balances?.leaseByTenant });
-    return { id: u.id, unit: u.unit_number, property: property?.name || "", tenant, rent: Number(u.rent_amount) || 0, standing, baseStanding };
-  }).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  if (!attention.length) {
+    return (
+      <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, marginBottom: 16 }}>
+        <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}` }}>
+          <span style={{ fontSize: 13, fontWeight: 600, color: C.textSub, letterSpacing: "0.08em", textTransform: "uppercase" }}>Action Center</span>
+        </div>
+        <div style={{ padding: "14px 20px", display: "flex", alignItems: "center", gap: 10, fontSize: 13, color: C.textMuted }}>
+          <span style={{ color: C.green, fontSize: 15 }} aria-hidden="true">✓</span>
+          You're all caught up.
+        </div>
+      </div>
+    );
+  }
 
-  const hour = now.getHours();
-  const greeting = `Good ${hour < 12 ? "morning" : hour < 17 ? "afternoon" : "evening"}${landlordName ? `, ${landlordName.split(" ")[0]}` : ""}`;
-
-  const top = shown[0];
-  const rest = shown.slice(1);
-  const decisions = rest.filter((a) => a.severity < 2);
-  const followUps = rest.filter((a) => a.severity >= 2);
-  const onlyFollowUps = top && top.severity >= 2;
-
+  const groups = [
+    { label: "Urgent",      items: urgent,    dot: C.red  },
+    { label: "Needs action", items: decisions, dot: C.amber },
+    { label: "Follow up",   items: followUps, dot: C.textSub },
+  ].filter((g) => g.items.length > 0);
 
   return (
-    <LandlordLayout openMaintenance={activeMaint} unreadMessages={0}>
+    <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
+      <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: C.textSub, letterSpacing: "0.08em", textTransform: "uppercase" }}>Action Center</span>
+        <span style={{ fontSize: 12, color: C.textMuted }}>{attention.length} item{attention.length !== 1 ? "s" : ""}</span>
+      </div>
+      {groups.map((g, gi) => (
+        <div key={g.label}>
+          {gi > 0 && <Divider/>}
+          <div style={{ padding: "10px 20px 4px", fontSize: 10, fontWeight: 700, color: C.textMuted, letterSpacing: "0.12em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 7 }}>
+            <span style={{ width: 6, height: 6, borderRadius: "50%", background: g.dot, flexShrink: 0 }} aria-hidden="true"/>
+            {g.label}
+          </div>
+          {g.items.map((a) => (
+            <div key={a.id} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", gap: "8px 16px", padding: "10px 20px", borderTop: `1px solid ${C.border}`, alignItems: "center" }}>
+              <div>
+                <div style={{ fontSize: 13, fontWeight: 500, color: C.text, lineHeight: 1.4 }}>{a.title}</div>
+                {a.detail && <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{a.detail}</div>}
+              </div>
+              <button type="button" onClick={() => navigate(a.action.to)}
+                style={{ background: "transparent", border: `1px solid ${C.border}`, color: C.textSub, fontSize: 12, fontWeight: 500, padding: "5px 12px", borderRadius: 6, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap", minHeight: 32 }}
+                onMouseOver={(e) => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = "#3A414C"; }}
+                onMouseOut={(e)  => { e.currentTarget.style.color = C.textSub; e.currentTarget.style.borderColor = C.border; }}>
+                {a.action.label}
+              </button>
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ─── Recent Activity ──────────────────────────────────────────────────────────
+const BADGE_STYLES = {
+  green: { background: "rgba(93,187,99,0.13)",  color: "#5DBB63"  },
+  gold:  { background: "rgba(201,169,104,0.13)", color: C.action  },
+  red:   { background: "rgba(240,112,112,0.13)", color: C.red     },
+  muted: { background: "rgba(92,98,112,0.13)",   color: C.textSub },
+};
+
+function RecentActivity({ events, loading, navigate }) {
+  return (
+    <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden", marginBottom: 16 }}>
+      <div style={{ padding: "16px 20px 14px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: C.textSub, letterSpacing: "0.08em", textTransform: "uppercase" }}>Recent Activity</span>
+      </div>
+      {loading && !events.length && (
+        <div style={{ padding: 20 }}>
+          {[80, 60, 70].map((w, i) => <Skeleton key={i} h={14} w={`${w}%`} style={{ marginBottom: i < 2 ? 12 : 0 }}/>)}
+        </div>
+      )}
+      {!loading && events.length === 0 && (
+        <div style={{ padding: "14px 20px", fontSize: 13, color: C.textMuted }}>No recent activity.</div>
+      )}
+      {events.map((ev, i) => {
+        const badge = BADGE_STYLES[ev.badgeTone] || BADGE_STYLES.muted;
+        return (
+          <button key={ev.id} type="button" onClick={() => navigate(ev.to)}
+            style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) auto", alignItems: "center", gap: "6px 12px", width: "100%", padding: "11px 20px", borderTop: i === 0 ? "none" : `1px solid ${C.border}`, background: "transparent", border: "none", borderTopColor: C.border, borderTopStyle: i === 0 ? "none" : "solid", borderTopWidth: 1, font: "inherit", cursor: "pointer", textAlign: "left" }}
+            onMouseOver={(e) => { e.currentTarget.style.background = C.raised; }}
+            onMouseOut={(e)  => { e.currentTarget.style.background = "transparent"; }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{ev.label}</div>
+              <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>
+                {ev.loc && <span>{ev.loc} · </span>}
+                <span>{relativeTime(ev.at)}</span>
+              </div>
+            </div>
+            {ev.badge && (
+              <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 5, whiteSpace: "nowrap", ...badge }}>{ev.badge}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ─── Main component ───────────────────────────────────────────────────────────
+export default function LandlordDashboard() {
+  const navigate = useNavigate();
+  const { selectedPropertyId, isAll } = usePropertyScope();
+  const { data, loading, error, reload } = useScopedLoad("dashboard", loadDashboard);
+
+  const now = new Date();
+  const monthLabel = now.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+  const d = data || { properties: [], units: [], tenants: [], payments: [], tickets: [], incidents: [], messages: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
+
+  // ── Rent Collection ──
+  const rentData = computeRentCollection(d.payments, d.units, d.tenants, now);
+
+  // ── Portfolio Health KPIs ──
+  const occupiedSet  = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
+  const totalUnits   = d.units.length;
+  const occupiedCount= d.units.filter((u) => occupiedSet.has(u.id)).length;
+  const vacantCount  = totalUnits - occupiedCount;
+  const occupancyPct = totalUnits > 0 ? Math.round((occupiedCount / totalUnits) * 100) : null;
+
+  const activeMaint  = d.tickets.length;
+  const urgentMaint  = d.tickets.filter((t) => t.is_emergency || t.priority === "urgent").length;
+
+  const leasesSoon60 = d.tenants.filter((t) => {
+    if (!t.lease_end) return false;
+    const days = (new Date(`${t.lease_end}T12:00:00`) - now) / 864e5;
+    return days >= 0 && days <= 60;
+  }).length;
+
+  const kpis = [
+    {
+      id: "occ",
+      label: "Occupancy",
+      value: loading && !data ? "—" : occupancyPct != null ? `${occupancyPct}%` : "—",
+      sub: loading && !data ? " " : vacantCount > 0 ? `${vacantCount} vacant of ${totalUnits}` : `${occupiedCount} of ${totalUnits} units`,
+      tone: occupancyPct === 100 ? C.green : occupancyPct != null && occupancyPct < 80 ? C.red : C.text,
+      to: "/landlord/properties",
+    },
+    {
+      id: "maint",
+      label: "Open Maintenance",
+      value: loading && !data ? "—" : String(activeMaint),
+      sub: loading && !data ? " " : urgentMaint > 0 ? `${urgentMaint} urgent` : activeMaint > 0 ? "No urgent tickets" : "All clear",
+      tone: urgentMaint > 0 ? C.red : C.text,
+      to: "/landlord/maintenance",
+    },
+    {
+      id: "lease",
+      label: "Leases Expiring",
+      value: loading && !data ? "—" : String(leasesSoon60),
+      sub: "Within 60 days",
+      tone: leasesSoon60 > 0 ? C.amber : C.text,
+      to: "/landlord/tenants",
+    },
+  ];
+
+  // ── Action Center ──
+  const pendingByLease = pendingByObligation(d.payments);
+  const attention = loading && !data ? [] : buildAttention({
+    tickets: d.tickets, incidents: d.incidents, tenants: d.tenants,
+    balances: d.balances, pendingByLease, leaseByTenant: d.balances?.leaseByTenant, now,
+  });
+
+  // ── Recent Activity ──
+  const recentActivity = buildRecentActivity(d.payments, d.tickets);
+
+  // ── Unread messages badge for layout ──
+  const unreadMessages = d.messages?.length || 0;
+
+  return (
+    <LandlordLayout openMaintenance={activeMaint} unreadMessages={unreadMessages}>
       <style>{`
-        .d-card{background:${C.surface};border-radius:14px;overflow:hidden;}
-        .d-next{position:relative;background:${C.surface};border-radius:16px;padding:24px 24px 24px 28px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px 24px;align-items:center;}
-        .d-next::before{content:"";position:absolute;left:0;top:18px;bottom:18px;width:3px;border-radius:0 3px 3px 0;}
-        .d-next-urgent::before{background:${C.red};} .d-next-decision::before{background:${C.action};} .d-next-follow::before{background:${C.blue};}
-        .d-next .m-btn{min-height:44px;padding:0 22px;font-size:14px;}
-        .d-sev{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:500;white-space:nowrap;}
-        .d-sev i{width:7px;height:7px;border-radius:50%;display:inline-block;}
-        .d-att{display:grid;grid-template-columns:92px minmax(0,1fr) auto;align-items:center;gap:16px;padding:16px 20px;border-top:1px solid ${C.border};}
-        .d-att:first-child{border-top:none;}
-        .d-att-urgent{box-shadow:inset 3px 0 0 ${C.red};}
-        .d-quiet{color:${C.textSub}!important;border-color:transparent!important;}
-        .d-quiet:hover{color:${C.text}!important;background:rgba(255,255,255,0.04)!important;}
-        .d-group{font-size:13px;font-weight:500;color:${C.textSub};margin:22px 0 10px;}
-        .d-stat{display:block;width:100%;text-align:left;background:${C.surface};border:none;border-radius:12px;padding:14px 16px;font:inherit;color:inherit;}
-        .d-stat-link{cursor:pointer;} .d-stat-link:hover{background:${C.raised};}
-        .d-roll{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:16px;align-items:center;padding:13px 20px;border-top:1px solid ${C.border};}
-        .d-roll:first-child{border-top:none;}
-        @media (max-width:720px){
-          .d-next{grid-template-columns:1fr;padding:20px 18px 20px 22px;}
-          .d-next .m-btn{width:100%;}
-          .d-att{grid-template-columns:1fr;gap:8px;padding:16px;}
-          .d-att .m-btn{justify-self:start;}
-          .d-roll{grid-template-columns:minmax(0,1fr) auto;padding:13px 16px;}
-          .d-roll-rent{display:none;}
+        @media (max-width: 600px) {
+          .dash-kpi-grid { grid-template-columns: 1fr 1fr !important; }
+          .dash-kpi-grid > :last-child { grid-column: 1 / -1; }
+          .dash-breakdown-grid { grid-template-columns: 1fr !important; }
+          .dash-breakdown-grid > * { border-right: none !important; border-top: 1px solid ${C.border}; }
+        }
+        @media (max-width: 400px) {
+          .dash-kpi-grid { grid-template-columns: 1fr !important; }
+          .dash-kpi-grid > :last-child { grid-column: unset; }
         }
       `}</style>
 
-      <div className="m-page" style={{ color: C.text, maxWidth: 1120 }}>
-        <div style={{ marginBottom: 28 }}>
-          <h1 style={{ fontFamily: "var(--m-font)", fontSize: "var(--m-fs-title)", fontWeight: 600, margin: 0, lineHeight: 1.2 }}>{greeting}</h1>
-          <div style={{ fontSize: 13, color: C.textMuted, marginTop: 6 }}>
-            {now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · {selectedName}
-          </div>
+      <div className="m-page" style={{ color: C.text, maxWidth: 900 }}>
+
+        {/* A. Portfolio Header */}
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 20 }}>
+          <h1 style={{ fontFamily: "var(--m-font)", fontSize: "var(--m-fs-title)", fontWeight: 600, margin: 0, color: C.text }}>Portfolio Overview</h1>
+          <span style={{ fontSize: 13, color: C.textMuted }}>{monthLabel}</span>
         </div>
 
+        {/* Error banner */}
         {error && (
-          <div role="alert" style={{ background: "rgba(240,112,112,0.1)", border: "1px solid rgba(240,112,112,0.35)", borderRadius: 10, padding: "12px 16px", marginBottom: 20, fontSize: 13, color: C.red, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-            The dashboard couldn't load: {error}
-            <button type="button" onClick={reload} className="m-btn m-btn-ghost m-btn-small" style={{ color: C.red, borderColor: "rgba(240,112,112,0.4)" }}>Retry</button>
+          <div role="alert" style={{ background: "rgba(240,112,112,0.1)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 10, padding: "12px 16px", marginBottom: 16, fontSize: 13, color: C.red, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+            Dashboard couldn't load: {error}
+            <button type="button" onClick={reload} style={{ background: "transparent", border: `1px solid rgba(240,112,112,0.4)`, color: C.red, fontSize: 12, padding: "4px 12px", borderRadius: 6, cursor: "pointer", fontFamily: "var(--m-font)" }}>Retry</button>
           </div>
         )}
 
-        {/* 1. Needs attention: the most important item first, then decisions, then quieter follow-ups */}
-        <Section title="Needs attention"
-          sub={loading && !data ? "Checking maintenance, owner-action items and leases…" : attention.length ? `${attention.length} item${attention.length === 1 ? "" : "s"} waiting on you` : null}>
-          {loading && !data && <div className="d-card" style={{ padding: 20, fontSize: 13, color: C.textSub }}>Loading…</div>}
-          {!loading && attention.length === 0 && (
-            <div className="d-card" style={{ padding: "20px", display: "flex", alignItems: "center", gap: 10, fontSize: 14, color: C.textSub }}>
-              <span aria-hidden="true" style={{ color: C.green, fontSize: 16 }}>✓</span>
-              You're all caught up{isAll ? "" : " for this property"}. No urgent maintenance, approvals or lease deadlines.
-            </div>
-          )}
-          {top && (
-            <div className={`d-next ${top.severity === 0 ? "d-next-urgent" : top.severity === 1 ? "d-next-decision" : "d-next-follow"}`}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: 12, color: C.textMuted, marginBottom: 8 }}>
-                  Next up · <span style={{ color: SEVERITY[top.severity].color }}>{SEVERITY[top.severity].label}</span>
-                </div>
-                <div style={{ fontSize: 18, fontWeight: 600, color: C.text, lineHeight: 1.35, overflowWrap: "anywhere" }}>{top.title}</div>
-                <div style={{ fontSize: 14, color: C.textSub, marginTop: 4, overflowWrap: "anywhere" }}>{top.detail}</div>
-              </div>
-              <PrimaryBtn onClick={() => navigate(top.action.to)}>{top.action.label}</PrimaryBtn>
-            </div>
-          )}
-          {decisions.length > 0 && (
-            <>
-              <div className="d-group">Also waiting on you</div>
-              <div className="d-card">{decisions.map((a) => <AttentionRow key={a.id} a={a} onGo={navigate}/>)}</div>
-            </>
-          )}
-          {followUps.length > 0 && (
-            <>
-              <div className="d-group">{onlyFollowUps && !decisions.length ? "More follow-ups" : "Follow-ups"}</div>
-              <div className="d-card">{followUps.map((a) => <AttentionRow key={a.id} a={a} onGo={navigate}/>)}</div>
-            </>
-          )}
-          {attention.length > 6 && (
-            <button type="button" onClick={() => setShowAllAttention((v) => !v)} className="m-btn m-btn-ghost" style={{ marginTop: 12, color: C.action, borderColor: "transparent" }}>
-              {showAllAttention ? "Show fewer" : `Show all ${attention.length}`}
+        {/* B. Rent Collection */}
+        <RentCollectionCard data={rentData} loading={loading && !data} now={now}/>
+
+        {/* C. Portfolio Health KPI strip */}
+        <div className="dash-kpi-grid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginBottom: 16 }}>
+          {kpis.map((k) => (
+            <button key={k.id} type="button" onClick={() => navigate(k.to)}
+              style={{ display: "block", textAlign: "left", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "14px 16px", cursor: "pointer", font: "inherit", color: "inherit", width: "100%" }}
+              onMouseOver={(e) => { e.currentTarget.style.borderColor = C.action; e.currentTarget.style.background = C.raised; }}
+              onMouseOut={(e)  => { e.currentTarget.style.borderColor = C.border;  e.currentTarget.style.background = C.surface; }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, letterSpacing: "0.08em", textTransform: "uppercase", marginBottom: 5 }}>{k.label}</div>
+              {loading && !data
+                ? <Skeleton h={22} w="50%" radius={4} style={{ marginBottom: 5 }}/>
+                : <div style={{ fontSize: 22, fontWeight: 600, color: k.tone, fontVariantNumeric: "tabular-nums", lineHeight: 1.15, marginBottom: 4 }}>{k.value}</div>}
+              <div style={{ fontSize: 12, color: C.textMuted }}>{k.sub}</div>
             </button>
-          )}
-        </Section>
+          ))}
+        </div>
 
-        {/* 2. Portfolio snapshot (secondary to the action queue) */}
-        <Section title={isAll ? "Portfolio" : selectedName}>
-          <div className="m-grid">
-            <Stat label="Occupancy" value={loading && !data ? "—" : totalUnits ? `${Math.round((occupiedUnits / totalUnits) * 100)}%` : "—"}
-              sub={`${occupiedUnits} of ${totalUnits} units occupied`} onClick={() => navigate("/landlord/tenants")}/>
-            <Stat label={`Collected · ${now.toLocaleDateString("en-US", { month: "short" })}`} value={loading && !data ? "—" : usd(collectedCents)}
-              sub={expectedCents ? `Recorded · rent on file ${usd(expectedCents)}` : "Recorded payments this month"} onClick={() => navigate("/landlord/financials")}/>
-            <Stat label="Active maintenance" value={loading && !data ? "—" : String(activeMaint)}
-              sub={urgentMaint ? `${urgentMaint} urgent` : "No urgent tickets"} onClick={() => navigate("/landlord/maintenance")}/>
-            {ledger
-              ? <Stat label="Balances due" value={String(owing)} sub="Tenants with a ledger balance" onClick={() => navigate("/landlord/financials")}/>
-              : <Stat label="Leases ending" value={loading && !data ? "—" : String(leasesSoon)} sub="In the next 60 days" onClick={() => navigate("/landlord/tenants")}/>}
-          </div>
-        </Section>
+        {/* D. Action Center */}
+        <ActionCenter attention={attention} loading={loading && !data} navigate={navigate}/>
 
-        {/* 3. Rent roll (compact) */}
-        <Section title="Rent roll" sub={ledger ? "Standing from the receivables ledger" : "Rent balances aren't tracked until receivables are active"}
-          action={<button type="button" className="m-btn m-btn-ghost m-btn-small d-quiet" onClick={() => navigate("/landlord/tenants")}>All tenants →</button>}>
-          <div className="d-card">
-            {loading && !data && <div style={{ padding: 18, fontSize: 13, color: C.textSub }}>Loading…</div>}
-            {!loading && rentRoll.length === 0 && <div style={{ padding: 18, fontSize: 13, color: C.textSub }}>No units{isAll ? "" : " for this property"} yet.</div>}
-            {rentRoll.slice(0, 8).map((r) => {
-              const st = STANDING[r.standing.status] || STANDING.untracked;
-              return (
-                <div key={r.id} className="d-roll">
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 500, overflowWrap: "anywhere" }}>
-                      Unit {r.unit}{r.tenant ? <span style={{ fontWeight: 400, color: C.textSub }}> · {r.tenant.name}</span> : null}
-                    </div>
-                    {isAll && <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{r.property}</div>}
-                  </div>
-                  <div className="d-roll-rent" style={{ fontSize: 13, color: C.textSub, fontVariantNumeric: "tabular-nums" }}>{r.rent ? `$${r.rent.toLocaleString("en-US")}/mo` : "—"}</div>
-                  <span style={{ fontSize: 12, fontWeight: 500, color: TONE[st.tone] || C.textSub, whiteSpace: "nowrap" }}>{st.label}</span>
-                </div>
-              );
-            })}
-            {rentRoll.length > 8 && (
-              <button type="button" onClick={() => navigate("/landlord/tenants")} className="m-btn m-btn-ghost d-quiet" style={{ width: "100%", borderRadius: 0, borderTop: `1px solid ${C.border}` }}>
-                View all {rentRoll.length} units
-              </button>
-            )}
-          </div>
-        </Section>
+        {/* E. Recent Activity */}
+        <RecentActivity events={recentActivity} loading={loading && !data} navigate={navigate}/>
+
       </div>
     </LandlordLayout>
   );
