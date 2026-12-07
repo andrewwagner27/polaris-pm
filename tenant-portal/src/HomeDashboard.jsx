@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents } from "./lib/tenantFinancials";
+import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents, rentCardState } from "./lib/tenantFinancials";
 import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
@@ -67,18 +67,7 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
   const onlinePay    = !!due?.ledger_active && due.online_available !== false;
 
   // Derive state
-  let rentState;
-  if (balance.state === "loading" || due === undefined) {
-    rentState = "loading";
-  } else if (pendingCents > 0) {
-    rentState = "processing";
-  } else if (bal.available && bal.cents > 0) {
-    rentState = "verified_due";
-  } else if (bal.available && bal.cents <= 0) {
-    rentState = "paid_up";
-  } else {
-    rentState = "unavailable";
-  }
+  const rentState = rentCardState(balance, due);
 
   // ── Loading ──
   if (rentState === "loading") {
