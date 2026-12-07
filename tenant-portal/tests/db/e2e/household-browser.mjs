@@ -71,7 +71,7 @@ for (const vp of ["320", "390", "1280"]) {
   await signIn(ava, "ava@test.invalid");
   await goto(ava, "/messages");
   const t = await text(ava);
-  ok(/Messages to management are shared with everyone on your lease/i.test(t) && t.includes("Ben") && t.includes("Cal") && /Questions to the assistant stay private/.test(t),
+  ok(/Messages to management are shared with everyone on your lease/i.test(t) && t.includes("Ben") && t.includes("Cal") && /Questions to the assistant are not shared with your household \(management can still see them\)/.test(t),
     `[${vp}] Ava is told what is shared (management) and what is private (assistant)`);
   ok(t.includes("Welcome to the Modus portal, Unit 4"), `[${vp}] Ava sees management's household message`);
   await sendTenant(ava, `Ava at ${vp}: the hallway light is out`);
@@ -79,7 +79,7 @@ for (const vp of ["320", "390", "1280"]) {
   if (vp === "390") {
     await sendTenant(ava, "Private question: can I sublet my room?", "assistant");
     ok(psql(`select count(*) from messages where body = 'Private question: can I sublet my room?' and lease_id is null`) === "1", "[390] a question to the assistant is stored private");
-    ok((await text(ava)).includes("Private to you"), "[390] Ava's own view labels it private");
+    ok((await text(ava)).includes("Not shared with your household"), "[390] Ava's own view labels it not shared with the household");
   }
   ok((await overflow(ava)) <= 1, `[${vp}] /messages has no horizontal overflow`);
   await goto(ava, "/documents");
@@ -106,7 +106,7 @@ await ll.getByText("Ava, Ben and Cal").first().click(); await ll.waitForTimeout(
 lt = await text(ll);
 ok(lt.includes("Ava at 320: the hallway light is out") && lt.includes("Ben: I can let the electrician in"), "the household thread holds both tenants' messages");
 ok(/Household of 3/.test(lt), "thread header says Household of 3");
-ok(lt.includes("can I sublet my room") && /Private · only Ava/.test(lt), "management can review Ava's assistant chat, marked private to Ava");
+ok(lt.includes("can I sublet my room") && /Not shared with the household · Ava only/.test(lt), "management can review Ava's assistant chat, marked as not shared with the household");
 const reply = "Management: electrician booked for Thursday 10 AM";
 await composer().fill(reply);
 await ll.getByRole("button", { name: "Send message" }).last().click();

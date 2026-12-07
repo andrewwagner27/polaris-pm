@@ -142,7 +142,7 @@ For each page it checks for page errors, horizontal overflow, a blank page or st
   - a co-tenant's reply alerts management; a stranger's is refused.
 
 ## Household browser workflows (`tests/db/e2e/household-browser.mjs`, Chromium; 63/63)
-Includes the audience choice: sending to management stores it on the lease; a question to the assistant is stored private, marked "Private to you", and is not visible to Ben. The landlord sees it marked "Private · only Ava".
+Includes the audience choice: sending to management stores it on the lease; a question to the assistant is stored without a lease, marked "Not shared with your household", and is not visible to Ben. The landlord sees it marked "Not shared with the household · Ava only".
 Three-tenant conversation at 320, 390 and 1280px:
 - the household note;
 - management's message;

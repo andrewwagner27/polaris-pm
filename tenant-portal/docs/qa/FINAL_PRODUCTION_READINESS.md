@@ -1,5 +1,7 @@
 # Modus PM: final production readiness and tenant rollout (2026-12-07)
 
+> **Release manifest:** `RELEASE_MANIFEST.md`, which gives the deploy sequence, stage compatibility, verification and rollback, takes precedence over §G where they differ.
+
 Supersedes the verdict in `OVERNIGHT_PRODUCTION_READINESS.md`; that file's defect register (D1–D11) still applies, with the status updates in §D below.
 Personal information: tenants are referred to by unit. No production data was read; every test used synthetic people (`tests/db/cotenant_fixture.sql`).
 
@@ -180,10 +182,9 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
 - the §3 policy checks.
 
 **Product limitations, documented and not changed:**
-- **Notification preferences don't exist yet.**
-  - The Account screen's "Email notifications" and "SMS notifications" switches are not saved anywhere, and no code reads them.
-  - Every tenant-facing email is therefore sent to every applicable member. That's also how today's maintenance emails behave.
-  - Decide before release whether to hide those switches or make them work. See "Release update" below.
+- **No notification preferences.**
+  - The Account screen's "Email notifications" and "SMS notifications" switches were display-only: nothing saved them and no code read them. They are now **hidden**; no preference system was built.
+  - Every tenant-facing email goes to every applicable member. That's also how maintenance emails behaved before.
 - **Emails go only to members with a portal account.** Tenants who were invited but haven't signed up are skipped, because they have nothing to open yet.
 - **Co-tenants are not emailed about each other's replies.**
   - Management is emailed about every tenant reply on a ticket.
@@ -192,7 +193,7 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
   - If that request never reaches the server, the update is still saved and visible in the portal, but no email goes out.
   - There is no sweep for missed tenant emails. Maintenance has one only for alerts to management.
 - **The AI assistant can file a maintenance request** when a tenant describes a repair. That request is shared with the household, as all requests are; the private chat itself is not. The assistant tells the tenant it filed one.
-- **Unpaid rent after a renewal** (existing limitation; the payment architecture is unchanged). See "Release update" below.
+- **Unpaid charges on a lease after renewal can't be paid in the portal** (existing limitation; the payment architecture is unchanged). See "Release update" §3 below.
 - **The first tenant message in a household** that has never talked to management is addressed to the production landlord account (as today). Single-owner only.
 - **No landlord isolation:** any landlord account sees everything. Don't create a second management account.
 - **The landlord sign-in screen admits a fixed list of emails.**
@@ -221,11 +222,11 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
 **2. AI conversation privacy (fixed).** I checked first, and the earlier draft of this PR did **not** separate the two: the lease migration stamped every message with the lease, so a tenant's questions to the assistant, and its answers, would have been visible to co-tenants. Now:
 - **Management → tenant messages** are always on the lease, shared with the household.
 - **Tenant → management** messages are shared only when the tenant sends them to management.
-  - The screen has a two-way choice: "Ask the assistant · private" and "Message management · shared with …". "Talk to a person" always goes to management.
+  - The screen has a two-way choice: "Ask the assistant · not shared with your household" and "Message management · shared with …". "Talk to a person" always goes to management.
   - The client asks for sharing by sending its lease id. The database replaces it with the tenant's own current lease, so nobody can post into another lease.
 - **Assistant chats stay private:** a tenant's questions to the assistant, and its answers, have no lease. Only that tenant and management can read them, as before.
-  - The tenant sees "Private to you" on those messages.
-  - The landlord sees "Private · only <name>".
+  - The tenant sees "Not shared with your household" on those messages, and the screen says management can still see them. (The earlier label, "Private to you", was inaccurate because management can read them.)
+  - The landlord sees "Not shared with the household · <name> only".
 - **The AI's reply follows the message it answers** (`classify-and-route`, the fail-safe reply and the unanswered-message sweep): a private question gets a private answer; a message to management gets a shared one.
 - **What the AI can read:**
   - conversation history from the asking tenant's own record only, so never a co-tenant's private chat;
@@ -237,17 +238,17 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
   - A service-role row can't be pushed into another lease.
   - In the browser: the private question is stored without a lease and Ben doesn't see it.
 
-**3. Outstanding balance on a lease after renewal (documented; payment architecture unchanged).**
-- **Today:**
+**3. Outstanding balance on a lease after renewal: known limitation (documented only; nothing changed).**
+- **Behaviour:**
   - Renewing ends the old lease the day before the new one starts.
   - From then on, Pay Rent and the Home balance price only the applicable (new) lease.
-  - Any charge still unpaid on the old lease stays on the old lease's ledger, visible to management in Financials, but tenants can't pay it in the portal.
-- **Operational workaround:**
-  - Collect anything outstanding before renewing.
-  - Or, after renewal, void the old charge with a reason and enter the same amount as a one-off charge on the new lease, so it's payable and the history shows both.
-- **Recommended future resolution** (separate, reviewed change): make Pay Rent's payable amount "all unpaid charges on every lease this household is a member of, oldest first", allocated to the oldest lease first.
-  - That needs `a2_pay_rent_internal`, the payment lock and receipt allocation to span leases.
-  - That's a payment-architecture change and deliberately out of scope.
+  - A charge still unpaid on the old lease stays on the old lease's ledger. It remains correct and visible to management in Financials, but tenants can't pay it through the portal.
+- **Operating guidance until it is resolved:**
+  - Before renewing a lease, check its balance in Financials and collect anything outstanding first.
+  - If a balance remains after renewal, management follows up with the household outside the portal and records any payment received through the existing manual-payment process.
+  - Don't void legitimate charges and re-enter them on the new lease to make them payable. That rewrites the financial history of a real obligation and is not an approved workflow.
+- **Resolution deferred** to a separate, reviewed change, outside this release. One direction to evaluate there: let Pay Rent include unpaid charges on earlier leases the household belongs to, allocated oldest first. That touches `a2_pay_rent_internal`, the payment lock and receipt allocation, which is a payment-architecture change.
+- **Before invites:** confirm no Clifton Manor lease is due to renew with a balance outstanding (checklist §7).
 
 ## G. Ordered actions for you
 
@@ -256,6 +257,7 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
 3. **Deploy:**
    - `supabase functions deploy create-payment-intent`;
    - `supabase functions deploy stripe-webhook`;
+   - `supabase functions deploy reconcile-payment` (it shares the changed `_shared/stripe-events.js`);
    - merge, so Vercel deploys the app and `api/stripe-webhook.js`.
 4. **Check migrations** (checklist §2). If needed, run `PREFLIGHT_STAGED_20261203.sql`, then apply:
    - `STAGED_20261203000100_acquire_payment_token_fix`;
@@ -286,7 +288,7 @@ The full checklist with every query is `ROLLOUT_CHECKLIST.md`. In order:
 5. **Opening balances:** enter amounts owed or prepaid from Hemlane as charges or credits on the lease, before invites. Deposits are not rent payments.
 6. **Documents:** upload each executed lease once (audience "Everyone on this lease") and property rules once ("Every household at Clifton Manor"). Keep legacy per-tenant PDFs as they are.
 7. **Maintenance:** open requests from Hemlane get re-entered by management, or tenants file them after onboarding. Tell households that requests are shared within the lease.
-8. **Conversation:** tell each household that messages to management are shared with everyone on the lease, and that there are no notification emails for messages.
+8. **Conversation:** tell each household that messages to management are shared with everyone on the lease (and emailed to each member), and that questions to the assistant are not shared with the household but management can see them.
 9. **Invitations:** one household first. Watch invite → password → unit → bank → Home, then the rest. Synthetic tests sent nothing to real people.
 10. **Payment monitoring, first month:** daily, Financials vs Stripe; no `pending` payment older than 7 business days; one Rent schedule per lease.
 11. **Renter's insurance:** not tracked by Modus. Collect certificates by email, or upload one as a personal document per tenant.

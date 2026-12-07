@@ -234,7 +234,7 @@ export default function MessagingScreen() {
 
         {sharedWith && (
           <div role="note" data-household-note style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
-            Messages to management are shared with everyone on your lease ({sharedWith}). Questions to the assistant stay private to you (management can review them).
+            Messages to management are shared with everyone on your lease ({sharedWith}). Questions to the assistant are not shared with your household (management can still see them).
           </div>
         )}
 
@@ -301,7 +301,7 @@ export default function MessagingScreen() {
                   </div>
                 </div>
                 <div style={{ fontSize:11, color:C.textMuted, textAlign:fromProperty?"left":"right", marginBottom:6, paddingLeft:fromProperty?34:0 }}>
-                  {household.leaseId && (item.lease_id ? <span data-msg-shared>Shared with your household · </span> : <span data-msg-private>Private to you · </span>)}
+                  {household.leaseId && (item.lease_id ? <span data-msg-shared>Shared with your household · </span> : <span data-msg-private>Not shared with your household · </span>)}
                   {new Date(item.created_at).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" })}
                 </div>
               </div>
@@ -361,7 +361,7 @@ export default function MessagingScreen() {
         {/* Input */}
         {household.leaseId && (
           <div role="radiogroup" aria-label="Who this message goes to" style={{ display:"flex", gap:6, padding:"8px 12px 0", background:C.surface, flexWrap:"wrap", flexShrink:0 }}>
-            {[["assistant", "Ask the assistant · private"], ["household", sharedWith ? `Message management · shared with ${sharedWith}` : "Message management"]].map(([v, label]) => (
+            {[["assistant", "Ask the assistant · not shared with your household"], ["household", sharedWith ? `Message management · shared with ${sharedWith}` : "Message management"]].map(([v, label]) => (
               <button key={v} type="button" role="radio" aria-checked={audience === v} onClick={() => setAudience(v)}
                 style={{ minHeight:36, padding:"0 12px", borderRadius:18, fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)", maxWidth:"100%", overflowWrap:"anywhere",
                   background: audience === v ? C.goldBg : "transparent", border:`1px solid ${audience === v ? C.gold : C.border}`, color: audience === v ? C.gold : C.textSub }}>
@@ -376,7 +376,7 @@ export default function MessagingScreen() {
             onChange={e => setInput(e.target.value)}
             disabled={!tenantId}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input, true); } }}
-            placeholder={!household.leaseId ? "Write a message…" : toHousehold ? "Message management (your household sees this)…" : "Ask the assistant (only you see this)…"}
+            placeholder={!household.leaseId ? "Write a message…" : toHousehold ? "Message management (your household sees this)…" : "Ask the assistant (not shared with your household)…"}
             aria-label="Message to Modus Property Management"
             enterKeyHint="send"
             rows={1}

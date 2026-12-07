@@ -20,10 +20,16 @@ Every SQL block is read-only: run it in the Supabase SQL editor. Nothing here wr
   - If Alisia (who didn't pay) still shows $1,500, the co-tenant ledger migration is missing. See section 2.
 
 ## 2. Deploy and verify the approved fixes (PR from `claude/modus-overnight-qa-wzbixh`)
-Deploy in this order. Each step is safe on its own.
+Full detail, including dependencies and rollback, is in `RELEASE_MANIFEST.md`.
+Before step 1, run the read-only relationship query in `RELEASE_MANIFEST.md` §6 and confirm:
+- it returns five rows (including `maintenance_requests → units`);
+- `VITE_ALLOW_QA_LANDLORD` is not set in Vercel Production.
+
+Deploy in this order. Each step was verified locally against the schema of the previous step.
 1. [ ] **Edge Functions**:
    - `supabase functions deploy create-payment-intent`: the P0 overpayment fix and the applicable lease after renewal;
    - `supabase functions deploy stripe-webhook`: a late failure can no longer overwrite a success.
+   - `supabase functions deploy reconcile-payment`: it uses the same shared webhook logic.
 2. [ ] **Vercel app**: merge the PR. It brings:
    - the Home fix, household messages, documents and the Lease panel;
    - `api/stripe-webhook.js`;
@@ -31,6 +37,9 @@ Deploy in this order. Each step is safe on its own.
    - AI reply privacy (`api/classify-and-route.js`).
 
    It needs the existing `RESEND_API_KEY` and `LANDLORD_EMAIL`, and no new environment variables.
+   It also brings the feature-freeze cleanup:
+   - the display-only notification switches are hidden on Account;
+   - assistant chats are labelled "Not shared with your household" (management can still see them).
    The app works with or without step 4: each new screen falls back to today's behaviour.
 3. [ ] If not already applied, the two financial migrations from `overnight-handoff/RELEASE_APPROVAL.md`
    (`STAGED_20261203000100…`, `STAGED_20261203000000…`), after their PREFLIGHT.
@@ -44,7 +53,7 @@ Deploy in this order. Each step is safe on its own.
 
    Its preconditions stop it if production differs. The rollback file is alongside it.
    `STAGED_20261201100000_messages_record_integrity` is NOT part of this release.
-5. [ ] Smoke test as the landlord and as one tenant: Home shows the real amount, not "Balance unavailable". Don't pay.
+5. [ ] Smoke test as the landlord and as one tenant: Home shows the real amount, not "Balance unavailable"; Account has no notification switches. Don't pay.
 
 Check which migrations production has (read-only):
 ```sql
@@ -131,7 +140,7 @@ select lower(email), count(*) from tenants where coalesce(archived,false)=false 
   - Rent is shared: one person can pay all of it, or each pays a part.
   - The balance updates for everyone once a payment settles (3–5 business days for ACH).
   - Maintenance requests **and messages to management** are shared with everyone on the lease (after step 2.4).
-    - Questions to the AI assistant stay private to the person asking (management can review them).
+    - Questions to the AI assistant are not shared with the household. Management can still see them.
     - Earlier private messages stay private.
   - Everyone on the lease with a portal account gets an email when management sends a message, updates a request's status or comments on it. The email has a link to it.
 - [ ] Before the first real message, send one test message to a household you control and check that the email arrives and the link opens. Don't use a real tenant's household.
@@ -139,6 +148,9 @@ select lower(email), count(*) from tenants where coalesce(archived,false)=false 
   - A hired property manager would see everything, including Financials and Stripe settings.
 
 ## 7. First month
+- [ ] Before renewing any lease, check its balance in Financials and collect it first.
+  - Unpaid charges on the old lease can't be paid in the portal after a renewal (known limitation, deferred to a separately reviewed change).
+  - Don't void and re-enter legitimate charges to work around it. Follow up with the household outside the portal, and record any payment received with Record payment.
 - [ ] Each day while ACH payments are processing:
   - Landlord → Financials should match the Stripe Dashboard.
   - No payment should stay `pending` more than 7 business days.
