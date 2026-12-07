@@ -12,12 +12,12 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON FUNCTIONS TO anon, authen
 
 CREATE SCHEMA IF NOT EXISTS auth;
 GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-CREATE TABLE auth.users (id uuid PRIMARY KEY, email text);
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
+CREATE TABLE IF NOT EXISTS auth.users (id uuid PRIMARY KEY, email text);   -- a real Auth server may already own it
+CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT nullif(nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub', '')::uuid $$;
-CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
+CREATE OR REPLACE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$
   SELECT nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role' $$;
-CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
+CREATE OR REPLACE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $$
   SELECT coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA auth TO anon, authenticated, service_role;
 
@@ -60,7 +60,7 @@ CREATE TABLE public.profiles (id uuid PRIMARY KEY, role text, full_name text, em
 CREATE FUNCTION public.is_landlord() RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM profiles p WHERE p.id = auth.uid() AND p.role = 'landlord') $$;
-INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-00000000aa01', 'landlord@test.invalid');
+INSERT INTO auth.users (id, email) VALUES ('00000000-0000-0000-0000-00000000aa01', 'landlord@test.invalid') ON CONFLICT DO NOTHING;
 INSERT INTO public.profiles (id, role, email) VALUES ('00000000-0000-0000-0000-00000000aa01', 'landlord', 'landlord@test.invalid');
 
 INSERT INTO public.ownership_entities (id, name) VALUES ('00000000-0000-0000-0000-0000000000e1', 'Test Owner LLC');

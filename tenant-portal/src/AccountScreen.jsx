@@ -48,8 +48,6 @@ export default function AccountScreen() {
   const [pwMsg,    setPwMsg]    = useState("");
 
   // Notifications
-  const [emailNotif, setEmailNotif] = useState(true);
-  const [smsNotif,   setSmsNotif]   = useState(true);
 
   useEffect(() => {
     if (tenant) {
@@ -143,18 +141,7 @@ export default function AccountScreen() {
                   </button>
                 </div>
 
-                {/* Notification preferences */}
-                <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"24px" }}>
-                  <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:16 }}>Notification Preferences</div>
-                  {[["Email notifications",emailNotif,setEmailNotif],["SMS notifications",smsNotif,setSmsNotif]].map(([label,val,set])=>(
-                    <div key={label} style={{ display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 0",borderBottom:`1px solid ${C.border}` }}>
-                      <span style={{ fontSize:13,color:C.text }}>{label}</span>
-                      <div onClick={()=>set(v=>!v)} style={{ width:40,height:22,borderRadius:11,background:val?C.gold:C.border,cursor:"pointer",transition:"background 0.2s",position:"relative",flexShrink:0 }}>
-                        <div style={{ position:"absolute",top:3,left:val?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                {/* Notification preferences: hidden until they are saved and honoured (they were display-only). */}
 
                 {/* Sign out */}
                 <button onClick={async()=>{ clearTenantCache(); await supabase.auth.signOut(); navigate("/login"); }}

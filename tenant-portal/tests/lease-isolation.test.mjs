@@ -579,6 +579,36 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
     };
   }
 
+  // The documented leases table (20261201000000) is id, unit_id, start_date, end_date, created_at — no status.
+  // PostgREST answers 400 for an embedded column that doesn't exist; this fake does the same.
+  function documentedSchemaClient(rows) {
+    const LEASE_COLS = new Set(["*", "id", "unit_id", "start_date", "end_date", "created_at"]);
+    return {
+      from: () => ({
+        select: (sel) => {
+          const embed = (sel.match(/leases\(([^)]*)\)/) || [])[1] || "";
+          const bad = embed.split(",").map((c) => c.trim()).filter((c) => c && !LEASE_COLS.has(c));
+          return Promise.resolve(bad.length ? { data: null, error: { code: "42703", message: `column leases_1.${bad[0]} does not exist` } } : { data: rows, error: null });
+        },
+      }),
+      rpc: async () => ({ data: null, error: null }),
+    };
+  }
+
+  test("fetchLeaseContext works against the documented schema (no lease status): household grouped, renewal picked", async () => {
+    const OLD = "lease-old", NEW = "lease-renewed";
+    const rows = [
+      { tenant_id: JAIDA_ID,  lease_id: OLD, leases: { id: OLD, start_date: "2025-12-01", end_date: "2026-11-30", created_at: "2025-11-01" } },
+      { tenant_id: ALISIA_ID, lease_id: OLD, leases: { id: OLD, start_date: "2025-12-01", end_date: "2026-11-30", created_at: "2025-11-01" } },
+      { tenant_id: JAIDA_ID,  lease_id: NEW, leases: { id: NEW, start_date: "2026-12-01", end_date: null, created_at: "2026-11-15" } },
+      { tenant_id: ALISIA_ID, lease_id: NEW, leases: { id: NEW, start_date: "2026-12-01", end_date: null, created_at: "2026-11-15" } },
+    ];
+    const ctx = await fetchLeaseContext(documentedSchemaClient(rows));
+    assert.equal(ctx.leaseByTenant.get(JAIDA_ID), NEW, "the renewed (started) lease, not the old one");
+    assert.equal(ctx.leaseByTenant.get(ALISIA_ID), NEW);
+    assert.equal(ctx.coTenantIds.size, 1, "one household, one secondary co-tenant");
+  });
+
   test("fetchLeaseContext: active lease members both appear regardless of financial activity", async () => {
     const rows = [
       { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },

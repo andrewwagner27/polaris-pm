@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { clearTenantCache } from "./useTenant";
 import { runSafetySweep } from "./notifications";
 import { supabase } from "./supabase";
+import { unreadCount } from "./lib/leaseConversation";
 
 // ── Tenant light palette ──────────────────────────────────────
 const C = {
@@ -91,8 +92,7 @@ export default function TenantLayout({ children, tenantName = "Tenant", unreadMe
       if (!active || !user) return;
       const { data: tenant } = await supabase.from("tenants").select("id").eq("user_id", user.id).maybeSingle();
       if (!active || !tenant) return;
-      const { count } = await supabase.from("messages").select("id", { count:"exact", head:true })
-        .eq("tenant_id", tenant.id).eq("recipient_id", user.id).eq("read", false);
+      const count = await unreadCount(supabase, { tenantId: tenant.id, userId: user.id });
       if (active && count != null) setUnreadTotal(count);
     }
     readCount().catch(() => {});

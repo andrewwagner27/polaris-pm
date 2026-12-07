@@ -5,6 +5,7 @@ import { supabase, authHeaders } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { useMessageScroll } from "./lib/messageScroll";
+import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead, managementUserId } from "./lib/leaseConversation";
 
 const C = {
   bg:       "#F5F3EE",
@@ -50,7 +51,18 @@ export default function MessagingScreen() {
   const [input, setInput] = useSessionDraft(myUserId && tenantId ? myUserId + ":" + tenantId + ":message" : null, "");
   const [messageError, setMessageError] = useState("");
   const [markingRead, setMarkingRead] = useState(false);
-  const unread = messages.filter(message => !message.read && message.recipient_id === myUserId);
+  // One conversation per lease: everyone on the lease sees it; each person has their own unread count.
+  const [household, setHousehold] = useState({ leaseId: null, members: new Map() });
+  const householdRef = useRef(household);
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  const legacyUnread = messages.filter(message => !message.read && message.recipient_id === myUserId && !message.lease_id);
+  const unread = { length: household.leaseId ? unreadTotal : legacyUnread.length };
+  const sharedWith = othersSentence(household.members);
+  // Where the next message goes (only once the household conversation exists):
+  //   "assistant" — a private question to the AI assistant: not shared with anyone on the lease;
+  //   "household" — to management, in the conversation everyone on the lease shares.
+  const [audience, setAudience] = useState("assistant");
+  const toHousehold = !!household.leaseId && audience === "household";
   const [awaitingReply, setAwaitingReply] = useState(false); // typing indicator
   const [assistantIssue, setAssistantIssue] = useState(false); // last AI request failed (message still saved)
 
@@ -78,9 +90,10 @@ export default function MessagingScreen() {
     const { data } = await supabase
       .from("messages")
       .select("*")
-      .eq("tenant_id", tId)
+      .or(threadFilter(tId, householdRef.current.leaseId))
       .order("created_at", { ascending: true });
     if (data) setMessages(data);
+    if (householdRef.current.leaseId) setUnreadTotal(await unreadCount(supabase, { tenantId: tId, userId: myUserIdRef.current }));
   }
 
   async function init(isActive) {
@@ -99,14 +112,19 @@ export default function MessagingScreen() {
 
     setTenantId(tenantData.id);
     tenantIdRef.current = tenantData.id;
-
-    const { data: firstMsg } = await supabase
-      .from("messages").select("sender_id, recipient_id")
-      .eq("tenant_id", tenantData.id).limit(1).single();
+    const hh = await loadHousehold(supabase, tenantData.id);
     if (!isActive()) return;
-    landlordIdRef.current = firstMsg
-      ? (firstMsg.sender_id !== user.id ? firstMsg.sender_id : firstMsg.recipient_id)
-      : "858462c7-d86a-498f-8cc1-3fc1eecb1888";
+    householdRef.current = hh;
+    setHousehold(hh);
+
+    // Who management is: taken from the conversation (my own thread or my household's), so a co-tenant whose
+    // household already talks to management addresses the same person.
+    const { data: recent } = await supabase
+      .from("messages").select("sender_id, recipient_id")
+      .or(threadFilter(tenantData.id, hh.leaseId)).order("created_at", { ascending: false }).limit(20);
+    if (!isActive()) return;
+    landlordIdRef.current = managementUserId(recent, { myUserId: user.id, members: hh.members })
+      || "858462c7-d86a-498f-8cc1-3fc1eecb1888";
 
     await fetchMessages();
     if (!isActive()) return;
@@ -121,16 +139,16 @@ export default function MessagingScreen() {
     if (!unread.length || markingRead) return;
     setMarkingRead(true); setMessageError("");
     try {
-      const { error } = await supabase.from("messages").update({ read: true })
-        .eq("tenant_id", tenantId).eq("recipient_id", myUserId).in("id", unread.map(message => message.id));
-      if (error) throw error;
+      const ok = await markConversationRead(supabase, { tenantId, userId: myUserId, legacyIds: legacyUnread.map(message => message.id) });
+      if (!ok) throw new Error("mark read failed");
       await fetchMessages();
     } catch {
       setMessageError("We couldn’t mark these messages as read. Please try again.");
     } finally { setMarkingRead(false); }
   }
 
-  async function sendMessage(text, clearDraft = false) {
+  // Asking for a person is always a message to management (shared with the household).
+  async function sendMessage(text, clearDraft = false, shareWithHousehold = toHousehold || text === TALK_TO_PERSON_MESSAGE) {
     if (!text.trim() || sending || !myUserIdRef.current || !tenantIdRef.current) return;
     setSending(true);
     setMessageError("");
@@ -142,6 +160,9 @@ export default function MessagingScreen() {
         recipient_id: landlordIdRef.current,
         tenant_id: tenantIdRef.current,
         body: text.trim(),
+        // Asks the database to post it in the household conversation; it stamps MY current lease (a client can't
+        // pick another). Without this the message stays private (only me and management).
+        ...(shareWithHousehold && householdRef.current.leaseId ? { lease_id: householdRef.current.leaseId } : {}),
       }).select().single();
 
       if (!error && data) {
@@ -205,11 +226,17 @@ export default function MessagingScreen() {
               }
             </div>
           </div>
-          <button onClick={() => sendMessage(TALK_TO_PERSON_MESSAGE)} disabled={sending}
+          <button onClick={() => { if (household.leaseId) setAudience("household"); sendMessage(TALK_TO_PERSON_MESSAGE); }} disabled={sending}
             style={{ minHeight:44, padding:"0 14px", background:C.gold, border:"none", borderRadius:22, fontSize:13, fontWeight:600, color:"#FFFFFF", cursor:"pointer", whiteSpace:"nowrap", fontFamily:"var(--m-font)", flexShrink:0 }}>
             Talk to a person
           </button>
         </div>
+
+        {sharedWith && (
+          <div role="note" data-household-note style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
+            Messages to management are shared with everyone on your lease ({sharedWith}). Questions to the assistant are not shared with your household (management can still see them).
+          </div>
+        )}
 
         {/* AI disclosure — always visible */}
         <div role="note" style={{ background:C.raised, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
@@ -254,25 +281,27 @@ export default function MessagingScreen() {
 
             // fromProperty = true  → left side, agent avatar (AI / management)
             // fromProperty = false → right side, gold bubble (this tenant)
-            const fromProperty = item.sender_id === null || (myUserId !== null && item.sender_id !== myUserId);
+            const author = messageAuthor(item, { myUserId, members: household.members });
+            const fromProperty = author.kind !== "me";
 
             return (
               <div key={item.id}>
                 {/* Sender label above management-side messages: the AI is always labelled as the AI */}
                 {fromProperty && (
                   <div style={{ fontSize:11, color:C.textSub, marginBottom:3, paddingLeft:34, fontWeight:500 }}>
-                    {isAiMessage(item) ? `${AI_LABEL} · AI` : "Modus Property Management"}
+                    {isAiMessage(item) ? `${AI_LABEL} · AI` : author.kind === "household" ? `${author.name} · your household` : "Modus Property Management"}
                   </div>
                 )}
                 <div style={{ display:"flex", justifyContent:fromProperty?"flex-start":"flex-end", marginBottom:2, alignItems:"flex-end", gap:8 }}>
                   {fromProperty && (
-                    <div style={{ width:26, height:26, borderRadius:"50%", background:`${C.gold}22`, border:`1px solid ${C.goldDim}`, color:C.gold, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:600, flexShrink:0 }}>{isAiMessage(item) ? "AI" : "M"}</div>
+                    <div style={{ width:26, height:26, borderRadius:"50%", background:`${C.gold}22`, border:`1px solid ${C.goldDim}`, color:C.gold, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:600, flexShrink:0 }}>{isAiMessage(item) ? "AI" : author.kind === "household" ? (author.name || "?").slice(0, 1).toUpperCase() : "M"}</div>
                   )}
                   <div style={{ maxWidth:"75%", padding:"10px 14px", borderRadius:fromProperty?"4px 14px 14px 14px":"14px 4px 14px 14px", background:fromProperty?C.surface:C.goldDim, border:fromProperty?`1px solid ${C.border}`:"none", fontSize:14, color:C.text, lineHeight:1.5, overflowWrap:"anywhere" }}>
                     {item.body}
                   </div>
                 </div>
                 <div style={{ fontSize:11, color:C.textMuted, textAlign:fromProperty?"left":"right", marginBottom:6, paddingLeft:fromProperty?34:0 }}>
+                  {household.leaseId && (item.lease_id ? <span data-msg-shared>Shared with your household · </span> : <span data-msg-private>Not shared with your household · </span>)}
                   {new Date(item.created_at).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" })}
                 </div>
               </div>
@@ -317,7 +346,7 @@ export default function MessagingScreen() {
 
         {/* Quick replies */}
         <div role="group" aria-label="Suggested messages" style={{ padding:"8px 12px 6px", display:"flex", gap:8, overflowX:"auto", flexShrink:0, background:C.surface, borderTop:`1px solid ${C.border}`, scrollbarWidth:"none" }}>
-          <button className="t-quick" onClick={() => sendMessage(TALK_TO_PERSON_MESSAGE)}
+          <button className="t-quick" onClick={() => { if (household.leaseId) setAudience("household"); sendMessage(TALK_TO_PERSON_MESSAGE); }}
             style={{ minHeight:44, padding:"0 14px", background:C.goldBg, border:`1px solid ${C.gold}`, borderRadius:22, fontSize:13, color:C.gold, cursor:"pointer", whiteSpace:"nowrap", fontFamily:"var(--m-font)", fontWeight:600, flexShrink:0 }}>
             Talk to a person
           </button>
@@ -330,13 +359,24 @@ export default function MessagingScreen() {
         </div>
 
         {/* Input */}
+        {household.leaseId && (
+          <div role="radiogroup" aria-label="Who this message goes to" style={{ display:"flex", gap:6, padding:"8px 12px 0", background:C.surface, flexWrap:"wrap", flexShrink:0 }}>
+            {[["assistant", "Ask the assistant · not shared with your household"], ["household", sharedWith ? `Message management · shared with ${sharedWith}` : "Message management"]].map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={audience === v} onClick={() => setAudience(v)}
+                style={{ minHeight:36, padding:"0 12px", borderRadius:18, fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)", maxWidth:"100%", overflowWrap:"anywhere",
+                  background: audience === v ? C.goldBg : "transparent", border:`1px solid ${audience === v ? C.gold : C.border}`, color: audience === v ? C.gold : C.textSub }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="msg-input-row" style={{ background:C.surface, borderTop:`1px solid ${C.border}`, padding:"10px 12px 12px", display:"flex", alignItems:"flex-end", gap:8, flexShrink:0 }}>
           <textarea
             value={input}
             onChange={e => setInput(e.target.value)}
             disabled={!tenantId}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input, true); } }}
-            placeholder="Write a message…"
+            placeholder={!household.leaseId ? "Write a message…" : toHousehold ? "Message management (your household sees this)…" : "Ask the assistant (not shared with your household)…"}
             aria-label="Message to Modus Property Management"
             enterKeyHint="send"
             rows={1}

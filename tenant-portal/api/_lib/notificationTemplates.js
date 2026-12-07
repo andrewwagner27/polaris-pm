@@ -147,6 +147,19 @@ ${button(appLink(`/maintenance/${encodeURIComponent(String(ticketId || ""))}`), 
     text: textLines(subject, "", String(commentBody ?? ""), "", `${APP_URL}/maintenance/${encodeURIComponent(String(ticketId || ""))}`) };
 }
 
+// A message from management in the lease's conversation. Sent to each member of the household; the text of the
+// message is included so nobody has to sign in just to read it.
+export function managementMessageEmail({ tenantName, messageBody, propertyName = null, unitNumber = null }) {
+  const place = [propertyName, unitNumber ? `Unit ${unitNumber}` : null].filter(Boolean).join(" · ");
+  const subject = cleanSubject(`New message from Modus Property Management${place ? ` (${oneLine(place, 60)})` : ""}`);
+  const body = `${p(`Hi ${escapeHtml(oneLine(tenantName, 60) || "there")}, your property manager sent a message to your household${place ? ` at ${strong(place)}` : ""}.`)}
+${quoteBlock(messageBody)}
+${p("Everyone on your lease sees this conversation.")}
+${button(appLink("/messages"), "Open the conversation →")}`;
+  return { subject, html: shell({ heading: "New Message", body }),
+    text: textLines(subject, "", String(messageBody ?? ""), "", "Everyone on your lease sees this conversation.", `${APP_URL}/messages`) };
+}
+
 // ── To the vendor ────────────────────────────────────────────
 
 export function vendorApprovedEmail({ vendorName, ticketTitle, propertyName, stage = "work" }) {

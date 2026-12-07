@@ -11,6 +11,7 @@ import PaymentActions from "./PaymentActions";
 import TenantLedger from "./TenantLedger";
 import { fetchLandlordBalances, effectiveStanding, pendingByObligation, standingDisplay } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
+import LeaseHousehold from "./LeaseHousehold";
 
 const C = {
   bg:       "#0B0D10",
@@ -460,6 +461,8 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
   });
   const [saving,          setSaving]          = useState(false);
   const [saved,           setSaved]           = useState(false);
+  // Household mode: the lease (dates, rent, tenants, shared documents) is managed in <LeaseHousehold>.
+  const [householdMode,   setHouseholdMode]   = useState(false);
   // leaseDocUrl holds a short-lived signed URL for display only (not stored in DB)
   const [leaseDocUrl,     setLeaseDocUrl]     = useState("");
   // leaseDocStored tracks whether a document path is on file (truthy = yes)
@@ -511,9 +514,9 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
     setSaving(true); setSaved(false); setSaveErr("");
     // Build update payload — only include columns that exist in schema
     // Only update columns confirmed to exist in schema
+    // In household mode the dates belong to the lease (kept in step by the lease actions): never overwrite them here.
     const payload = {
-      lease_start:      form.lease_start||null,
-      lease_end:        form.lease_end||null,
+      ...(householdMode ? {} : { lease_start: form.lease_start||null, lease_end: form.lease_end||null }),
       security_deposit: form.security_deposit ? parseFloat(form.security_deposit) : null,
     };
     const { error: err } = await supabase.from("tenants").update(payload).eq("id",tenant.id);
@@ -535,6 +538,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
 
   return (
     <div style={{ display:"grid",gridTemplateColumns:"1fr",gap:14 }}>
+      {unit?.id && <LeaseHousehold tenant={tenant} unit={unit} property={property} onChanged={onUpdate} onMode={setHouseholdMode}/>}
       {/* Renewal banner */}
       {daysLeft!==null&&daysLeft>0&&daysLeft<=90&&(
         <div style={{ background:"rgba(240,164,48,0.08)",border:`1px solid rgba(240,164,48,0.25)`,borderRadius:10,padding:"14px 18px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12 }}>
@@ -555,8 +559,9 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
       )}
 
       <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"18px 20px" }}>
-        <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>Lease Dates</div>
-        <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14 }}>
+        <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>{householdMode ? "Tenant terms" : "Lease Dates"}</div>
+        {householdMode && <div style={{ fontSize:11,color:C.textMuted,marginBottom:12 }}>Lease dates are managed in Household lease above (shared by everyone on the lease).</div>}
+        <div style={{ display:householdMode?"none":"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14 }}>
           <div><FieldLabel>Lease Start</FieldLabel><Input type="date" value={form.lease_start} onChange={e=>update("lease_start",e.target.value)}/></div>
           <div><FieldLabel>Lease End</FieldLabel><Input type="date" value={form.lease_end} onChange={e=>update("lease_end",e.target.value)}/></div>
         </div>
@@ -615,7 +620,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
 
       {/* ── Lease Document Upload ─────────────────────────────── */}
       <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"18px 20px" }}>
-        <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>Lease Document</div>
+        <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>{householdMode ? "Personal document (this tenant only)" : "Lease Document"}</div>
 
         {uploadMsg && (
           <div style={{ background:"rgba(114,176,42,0.10)",border:`1px solid rgba(114,176,42,0.25)`,borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.green }}>
