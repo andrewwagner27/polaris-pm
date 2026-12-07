@@ -17,7 +17,8 @@
 --    household member"; one SELECT policy on maintenance_requests. Internal comments stay landlord-only.
 -- 4. Lease conversation. messages.lease_id is set ON INSERT, by trigger, from the tenant the message is
 --    filed under (callers cannot choose it). Members of that lease can read it. Rows that exist today keep
---    lease_id NULL and stay private to their tenant (no historical message is exposed to anyone new).
+--    lease_id NULL and stay private to their tenant (no historical message is exposed to anyone new). After a
+--    renewal the members keep reading the earlier lease's conversation (wp1_my_lease_ids).
 --    Individual unread state: message_reads (one "read up to" time per person per lease) +
 --    my_unread_message_count() / mark_lease_messages_read(). my_lease_members() gives first names for
 --    sender attribution.
@@ -150,8 +151,19 @@ REVOKE EXECUTE ON FUNCTION public.messages_stamp_lease() FROM PUBLIC, anon, auth
 CREATE TRIGGER messages_stamp_lease BEFORE INSERT ON public.messages
   FOR EACH ROW EXECUTE FUNCTION public.messages_stamp_lease();
 
+-- Any lease the caller is STILL a member of (not archived): a renewal keeps the household's history readable.
+-- A removed co-tenant (membership deleted) or an archived former tenant loses the household thread; their own
+-- messages stay readable through the existing per-tenant policy.
+CREATE FUNCTION public.wp1_my_lease_ids() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT DISTINCT lt.lease_id FROM lease_tenants lt JOIN tenants t ON t.id = lt.tenant_id
+   WHERE t.user_id = auth.uid() AND coalesce(t.archived, false) = false;
+$$;
+REVOKE EXECUTE ON FUNCTION public.wp1_my_lease_ids() FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.wp1_my_lease_ids() TO authenticated;
+
 CREATE POLICY lease_members_read_messages ON public.messages FOR SELECT TO authenticated
-  USING (lease_id IS NOT NULL AND lease_id IN (SELECT public.wp1_my_current_lease_ids()));
+  USING (lease_id IS NOT NULL AND lease_id IN (SELECT public.wp1_my_lease_ids()));
 
 CREATE TABLE public.message_reads (
   user_id      uuid        NOT NULL DEFAULT auth.uid(),

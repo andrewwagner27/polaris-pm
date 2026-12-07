@@ -5,6 +5,7 @@ import { supabase, authHeaders } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { useMessageScroll } from "./lib/messageScroll";
+import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead } from "./lib/leaseConversation";
 
 const C = {
   bg:       "#F5F3EE",
@@ -50,7 +51,13 @@ export default function MessagingScreen() {
   const [input, setInput] = useSessionDraft(myUserId && tenantId ? myUserId + ":" + tenantId + ":message" : null, "");
   const [messageError, setMessageError] = useState("");
   const [markingRead, setMarkingRead] = useState(false);
-  const unread = messages.filter(message => !message.read && message.recipient_id === myUserId);
+  // One conversation per lease: everyone on the lease sees it; each person has their own unread count.
+  const [household, setHousehold] = useState({ leaseId: null, members: new Map() });
+  const householdRef = useRef(household);
+  const [unreadTotal, setUnreadTotal] = useState(0);
+  const legacyUnread = messages.filter(message => !message.read && message.recipient_id === myUserId && !message.lease_id);
+  const unread = { length: household.leaseId ? unreadTotal : legacyUnread.length };
+  const sharedWith = othersSentence(household.members);
   const [awaitingReply, setAwaitingReply] = useState(false); // typing indicator
   const [assistantIssue, setAssistantIssue] = useState(false); // last AI request failed (message still saved)
 
@@ -78,9 +85,10 @@ export default function MessagingScreen() {
     const { data } = await supabase
       .from("messages")
       .select("*")
-      .eq("tenant_id", tId)
+      .or(threadFilter(tId, householdRef.current.leaseId))
       .order("created_at", { ascending: true });
     if (data) setMessages(data);
+    if (householdRef.current.leaseId) setUnreadTotal(await unreadCount(supabase, { tenantId: tId, userId: myUserIdRef.current }));
   }
 
   async function init(isActive) {
@@ -99,6 +107,10 @@ export default function MessagingScreen() {
 
     setTenantId(tenantData.id);
     tenantIdRef.current = tenantData.id;
+    const hh = await loadHousehold(supabase, tenantData.id);
+    if (!isActive()) return;
+    householdRef.current = hh;
+    setHousehold(hh);
 
     const { data: firstMsg } = await supabase
       .from("messages").select("sender_id, recipient_id")
@@ -121,9 +133,8 @@ export default function MessagingScreen() {
     if (!unread.length || markingRead) return;
     setMarkingRead(true); setMessageError("");
     try {
-      const { error } = await supabase.from("messages").update({ read: true })
-        .eq("tenant_id", tenantId).eq("recipient_id", myUserId).in("id", unread.map(message => message.id));
-      if (error) throw error;
+      const ok = await markConversationRead(supabase, { tenantId, userId: myUserId, legacyIds: legacyUnread.map(message => message.id) });
+      if (!ok) throw new Error("mark read failed");
       await fetchMessages();
     } catch {
       setMessageError("We couldn’t mark these messages as read. Please try again.");
@@ -211,6 +222,12 @@ export default function MessagingScreen() {
           </button>
         </div>
 
+        {sharedWith && (
+          <div role="note" data-household-note style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
+            This conversation is shared with everyone on your lease ({sharedWith}). Management sees one conversation for your household.
+          </div>
+        )}
+
         {/* AI disclosure — always visible */}
         <div role="note" style={{ background:C.raised, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
           {AI_DISCLOSURE}
@@ -254,19 +271,20 @@ export default function MessagingScreen() {
 
             // fromProperty = true  → left side, agent avatar (AI / management)
             // fromProperty = false → right side, gold bubble (this tenant)
-            const fromProperty = item.sender_id === null || (myUserId !== null && item.sender_id !== myUserId);
+            const author = messageAuthor(item, { myUserId, members: household.members });
+            const fromProperty = author.kind !== "me";
 
             return (
               <div key={item.id}>
                 {/* Sender label above management-side messages: the AI is always labelled as the AI */}
                 {fromProperty && (
                   <div style={{ fontSize:11, color:C.textSub, marginBottom:3, paddingLeft:34, fontWeight:500 }}>
-                    {isAiMessage(item) ? `${AI_LABEL} · AI` : "Modus Property Management"}
+                    {isAiMessage(item) ? `${AI_LABEL} · AI` : author.kind === "household" ? `${author.name} · your household` : "Modus Property Management"}
                   </div>
                 )}
                 <div style={{ display:"flex", justifyContent:fromProperty?"flex-start":"flex-end", marginBottom:2, alignItems:"flex-end", gap:8 }}>
                   {fromProperty && (
-                    <div style={{ width:26, height:26, borderRadius:"50%", background:`${C.gold}22`, border:`1px solid ${C.goldDim}`, color:C.gold, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:600, flexShrink:0 }}>{isAiMessage(item) ? "AI" : "M"}</div>
+                    <div style={{ width:26, height:26, borderRadius:"50%", background:`${C.gold}22`, border:`1px solid ${C.goldDim}`, color:C.gold, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, fontWeight:600, flexShrink:0 }}>{isAiMessage(item) ? "AI" : author.kind === "household" ? (author.name || "?").slice(0, 1).toUpperCase() : "M"}</div>
                   )}
                   <div style={{ maxWidth:"75%", padding:"10px 14px", borderRadius:fromProperty?"4px 14px 14px 14px":"14px 4px 14px 14px", background:fromProperty?C.surface:C.goldDim, border:fromProperty?`1px solid ${C.border}`:"none", fontSize:14, color:C.text, lineHeight:1.5, overflowWrap:"anywhere" }}>
                     {item.body}

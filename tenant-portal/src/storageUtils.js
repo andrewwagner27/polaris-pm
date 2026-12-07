@@ -48,12 +48,14 @@ export function extractStoragePath(urlOrPath, bucket) {
  * @param {string} bucket     Storage bucket name
  * @param {string} urlOrPath  DB value (full legacy URL or bare path)
  * @param {number} [expiresIn=600]  TTL in seconds
+ * @param {{download?: boolean|string}} [options]
  * @returns {Promise<string|null>}  Signed URL, or null on error/missing input
  */
-export async function getSignedStorageUrl(bucket, urlOrPath, expiresIn = SIGNED_URL_TTL) {
+export async function getSignedStorageUrl(bucket, urlOrPath, expiresIn = SIGNED_URL_TTL, { download } = {}) {
   const path = extractStoragePath(urlOrPath, bucket);
   if (!path) return null;
-  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);
+  // download: true (or a file name) makes the link save the file instead of opening it in the browser.
+  const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn, download ? { download } : undefined);
   if (error || !data?.signedUrl) return null;
   return data.signedUrl;
 }

@@ -42,6 +42,7 @@ DROP TABLE IF EXISTS public.message_reads;
 DROP POLICY IF EXISTS lease_members_read_messages ON public.messages;
 DROP TRIGGER IF EXISTS messages_stamp_lease ON public.messages;
 DROP FUNCTION IF EXISTS public.messages_stamp_lease();
+DROP FUNCTION IF EXISTS public.wp1_my_lease_ids();
 
 DROP POLICY IF EXISTS lease_members_read_requests ON public.maintenance_requests;
 CREATE OR REPLACE FUNCTION public.wp1_tenant_owns_request(p text) RETURNS boolean

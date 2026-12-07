@@ -221,6 +221,23 @@ describe("lease management (landlord) and its financial integrity", () => {
     assert.equal(pay.results[0].status, 200, JSON.stringify(pay.results[0].body));
     assert.equal(psql(`select lease_id from payments where tenant_id='${T.sam}'`), newLease, "the payment and its lock are on the current lease");
   });
+  test("renewal keeps the household's conversation history; new messages go to the renewed lease", async () => {
+    const before = await bodies("ava");
+    assert.ok(before.includes("Thursday works for me."), "precondition: Ava sees Ben's earlier message");
+    const r = await rpc("lease_renew", S.landlord.token, { p_lease: L.u4, p_start: "2026-12-01", p_end: "2027-11-30", p_monthly_rent: null });
+    assert.equal(r.status, 200, JSON.stringify(r.json));
+    const renewed = r.json;
+    for (const who of ["ava", "ben", "cal"]) {
+      assert.equal((await rpc("my_current_lease", S[who].token, { p_tenant: T[who] })).json, renewed, `${who} is on the renewed lease`);
+      assert.deepEqual((await bodies(who)).filter((b) => before.includes(b)).length, before.length, `${who} keeps the earlier household conversation`);
+    }
+    const m = await say("cal", "Cal after renewal");
+    assert.equal(m.lease_id, renewed);
+    assert.ok((await bodies("ava")).includes("Cal after renewal"));
+    assert.ok(!(await bodies("sam")).includes("Cal after renewal"));
+    const threads = await rest(`/messages?select=lease_id&tenant_id=in.(${T.ava},${T.ben},${T.cal})`, { token: S.landlord.token });
+    assert.deepEqual([...new Set(threads.json.map((x) => x.lease_id).filter(Boolean))].sort(), [L.u4, renewed].sort(), "landlord sees one household across both leases");
+  });
   test("ending a lease voids only not-yet-due schedule rent; renewing into an occupied period is refused", async () => {
     const r = await rpc("lease_end", S.landlord.token, { p_lease: L.u6, p_end: "2026-12-31" });
     assert.equal(r.status, 200);

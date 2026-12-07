@@ -4,6 +4,7 @@ import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { loadHousehold, threadFilter, unreadCount as fetchUnreadCount } from "./lib/leaseConversation";
 import TenantLayout from "./TenantLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 
@@ -223,9 +224,10 @@ export default function HomeDashboard() {
 
   async function fetchMessages() {
     setMsgsLoading(true);
-    const [{ data }, { count }] = await Promise.all([
-      supabase.from("messages").select("*").eq("tenant_id", tenant.id).order("created_at",{ascending:false}).limit(10),
-      supabase.from("messages").select("id", { count:"exact", head:true }).eq("tenant_id", tenant.id).eq("recipient_id", user.id).eq("read", false),
+    const { leaseId } = await loadHousehold(supabase, tenant.id);
+    const [{ data }, count] = await Promise.all([
+      supabase.from("messages").select("*").or(threadFilter(tenant.id, leaseId)).order("created_at",{ascending:false}).limit(10),
+      fetchUnreadCount(supabase, { tenantId: tenant.id, userId: user.id }),
     ]);
     setMessages(data || []);
     setUnreadTotal(count ?? null);
