@@ -1,5 +1,5 @@
 // tests/lease-shared-maintenance.test.mjs — client half of shared maintenance on a lease.
-// Real-database coverage: tests/db/shared-maintenance.e2e.mjs (with STAGED_20261208000000_lease_shared_maintenance).
+// Real-database coverage: tests/db/shared-maintenance.e2e.mjs (with STAGED_20261208000000_lease_households).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

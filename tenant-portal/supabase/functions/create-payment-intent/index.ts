@@ -96,15 +96,26 @@ serve(async (req) => {
     // Resolve lease membership so the idempotency token and payment are lease-scoped.
     // Pre-migration: lease_tenants does not exist → 42P01 → fall back to tenant-level (lease_id = null).
     // Post-migration: table exists, so any error other than 42P01 is unexpected and must surface.
-    const { data: leaseMember, error: leaseLookupError } = await supabase
-      .from("lease_tenants")
-      .select("lease_id")
-      .eq("tenant_id", tenant_id)
-      .maybeSingle();
-    if (leaseLookupError && leaseLookupError.code !== "42P01") {
+    // The APPLICABLE lease (STAGED_20261208: newest started lease, so a renewal never prices or locks the old
+    // one). Before that migration the function doesn't exist (PGRST202/42883): single-membership lookup as before,
+    // which refuses (503) rather than guess when a tenant is on two leases.
+    let lease_id: string | null = null;
+    const { data: currentLease, error: currentErr } = await supabase.rpc("lease_current_for_tenant", { p_tenant: tenant_id });
+    if (!currentErr) {
+      lease_id = typeof currentLease === "string" ? currentLease : null;
+    } else if (currentErr.code === "PGRST202" || currentErr.code === "42883") {
+      const { data: leaseMember, error: leaseLookupError } = await supabase
+        .from("lease_tenants")
+        .select("lease_id")
+        .eq("tenant_id", tenant_id)
+        .maybeSingle();
+      if (leaseLookupError && leaseLookupError.code !== "42P01") {
+        return json(req, { error: "Could not verify lease membership. Please try again." }, 503);
+      }
+      lease_id = leaseMember?.lease_id ?? null;
+    } else {
       return json(req, { error: "Could not verify lease membership. Please try again." }, 503);
     }
-    const lease_id: string | null = leaseMember?.lease_id ?? null;
 
     // The owner's Stripe account: tenant → unit → property → properties.owner_email → landlords.email.
     const { data: unit } = unit_id

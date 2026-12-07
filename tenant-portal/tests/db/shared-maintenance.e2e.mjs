@@ -1,5 +1,5 @@
 // tests/db/shared-maintenance.e2e.mjs — shared maintenance on a lease, against real Auth + PostgREST + Postgres.
-// Run: E2E_EXTRA=STAGED_20261208000000_lease_shared_maintenance tests/db/e2e-up.sh && node --test tests/db/shared-maintenance.e2e.mjs
+// Run: E2E_EXTRA=STAGED_20261208000000_lease_households tests/db/e2e-up.sh && node --test tests/db/shared-maintenance.e2e.mjs
 // Without the staged migration the "lease-mates see it" tests fail: that is today's production behaviour
 // (only the co-tenant who filed a request can see it). Every isolation test passes either way.
 import { test, describe, before } from "node:test";

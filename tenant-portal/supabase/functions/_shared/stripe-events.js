@@ -109,8 +109,15 @@ async function markFailed(event, { db, log }) {
     log.error(`[stripe-events] ignored payment_failed for ${pi.id}: payment is ${current.status}`);
     return { action: "ignored", reason: `payment is ${current.status}`, paymentIntentId: pi.id };
   }
-  const { error } = await db.from("payments").update({ status: "failed" }).eq("stripe_payment_intent_id", pi.id);
+  // Conditional write: a success processed between the read above and this update (concurrent deliveries)
+  // must win. Only a row that is STILL pending becomes failed.
+  const { data: changed, error } = await db.from("payments").update({ status: "failed" })
+    .eq("stripe_payment_intent_id", pi.id).eq("status", current.status).select("id");
   if (error) throw new Error(`payments update failed: ${error.message}`);
+  if (Array.isArray(changed) && changed.length === 0) {
+    log.error(`[stripe-events] ignored payment_failed for ${pi.id}: payment changed while processing`);
+    return { action: "ignored", reason: "payment changed while processing", paymentIntentId: pi.id };
+  }
   return { action: "failed", paymentIntentId: pi.id };
 }
 

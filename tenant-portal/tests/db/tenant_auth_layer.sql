@@ -181,3 +181,48 @@ ALTER TABLE public.tenant_payment_methods ENABLE ROW LEVEL SECURITY;
 CREATE POLICY tpm_own ON public.tenant_payment_methods TO authenticated
   USING (tenant_id IN (SELECT public.wp1_my_tenant_ids())) WITH CHECK (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
 CREATE POLICY tpm_landlord ON public.tenant_payment_methods FOR SELECT TO authenticated USING (is_landlord());
+
+-- ── messages: production columns used by the app + reconstructed per-tenant thread policies ─────────
+-- INSERT is the verbatim WP1 policy (20261108120000 §2.9). The SELECT/UPDATE policies were created before the
+-- repo; reconstructed as "own thread" (ROLLOUT_CHECKLIST §3 verifies the live ones).
+ALTER TABLE public.messages ADD COLUMN IF NOT EXISTS agent_name text, ADD COLUMN IF NOT EXISTS agent_photo text;
+ALTER TABLE public.messages ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE ON public.messages TO authenticated;
+GRANT ALL ON public.messages TO service_role;
+CREATE POLICY msg_landlord_all ON public.messages TO authenticated USING (is_landlord()) WITH CHECK (is_landlord());
+CREATE POLICY msg_tenant_read_own ON public.messages FOR SELECT TO authenticated
+  USING (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
+CREATE POLICY msg_tenant_mark_read ON public.messages FOR UPDATE TO authenticated
+  USING (recipient_id = auth.uid()) WITH CHECK (recipient_id = auth.uid());
+CREATE POLICY "users can insert messages" ON public.messages FOR INSERT TO authenticated
+  WITH CHECK (auth.uid() = sender_id AND (is_landlord() OR (
+    agent_name IS NULL AND agent_photo IS NULL
+    AND tenant_id IN (SELECT tenants.id FROM tenants WHERE tenants.user_id = auth.uid())
+    AND (recipient_id IS NULL OR public.wp1_is_staff_user(recipient_id)))));
+
+-- verbatim wp1_my_property_ids (20261108120000 §2.1)
+CREATE OR REPLACE FUNCTION public.wp1_my_property_ids() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT u.property_id FROM tenants t JOIN units u ON u.id = t.unit_id
+  WHERE t.user_id = auth.uid() AND u.property_id IS NOT NULL;
+$$;
+GRANT EXECUTE ON FUNCTION public.wp1_my_property_ids() TO authenticated;
+
+-- ── storage.objects stand-in (policies only; files are not stored) with the WP1 landlord + own-folder rules ──
+CREATE SCHEMA IF NOT EXISTS storage;
+GRANT USAGE ON SCHEMA storage TO authenticated, service_role;
+CREATE TABLE IF NOT EXISTS storage.objects (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), bucket_id text NOT NULL,
+  name text NOT NULL, owner uuid DEFAULT auth.uid(), created_at timestamptz DEFAULT now(), UNIQUE (bucket_id, name));
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT ON storage.objects TO authenticated;
+GRANT ALL ON storage.objects TO service_role;
+CREATE POLICY wp1_landlord_all_objects ON storage.objects TO authenticated
+  USING (bucket_id IN ('maintenance-photos','inspection-photos','lease-documents','screening-reports','insurance-docs') AND public.is_landlord())
+  WITH CHECK (bucket_id IN ('maintenance-photos','inspection-photos','lease-documents','screening-reports','insurance-docs') AND public.is_landlord());
+CREATE OR REPLACE FUNCTION public.wp1_is_my_tenant_id(p text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM tenants WHERE id::text = p AND user_id = auth.uid());
+$$;
+GRANT EXECUTE ON FUNCTION public.wp1_is_my_tenant_id(text) TO authenticated;
+CREATE POLICY wp1_tenant_read_lease_docs ON storage.objects FOR SELECT TO authenticated
+  USING (bucket_id = 'lease-documents' AND public.wp1_is_my_tenant_id(split_part(name, '/', 1)));

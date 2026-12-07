@@ -26,6 +26,12 @@ function harness(options = {}) {
         const payable = options.payableCentsOverride ?? 150000;
         return { data: { ledger_active: true, payable_cents: payable, open_rent_cents: 150000, pending_cents: 150000 - payable }, error: options.ledgerError ? { message: 'unavailable' } : null };
       }
+      if (fn === 'lease_current_for_tenant') {
+        // STAGED_20261208 lookup of the applicable lease. leaseFn: 'missing' = database before the migration.
+        if (options.leaseFn === 'missing') return { data: null, error: { code: 'PGRST202', message: 'not found' } };
+        if (options.leaseFn === 'error') return { data: null, error: { code: '57014', message: 'timeout' } };
+        return { data: options.currentLease ?? null, error: null };
+      }
       if (fn === 'acquire_payment_token') {
         if (options.tokenError) return { data: null, error: { message: 'DB error' } };
         const context = params.p_context;
@@ -108,10 +114,16 @@ for (const [name, options, body, expected] of [
   ['owner not mapped', { noOwner: true }, {}, 409],
   ['owner no longer ready', { unreadyOwner: true }, {}, 409],
   ['owner from different Stripe account or mode', { missingOwner: true }, {}, 409],
+  ['applicable-lease lookup failure', { leaseFn: 'error' }, {}, 503],
 ]) test(`${name}: no charge and no payment row`, async () => {
   const h = harness(options); const r = await h.run(body);
   assert.equal(r.status, expected); assert.equal(h.requests.some(x => x.method === 'POST'), false);
   assert.equal(h.records.length, 0);
+});
+
+test('database before STAGED_20261208 (no lease function): falls back to the membership lookup and still charges once', async () => {
+  const h = harness({ leaseFn: 'missing' }); const r = await h.run();
+  assert.equal(r.status, 200); assert.equal(h.records.length, 1);
 });
 
 test('conflicting in-flight payment: existing pending token with different context returns 409 without calling Stripe', async () => {
