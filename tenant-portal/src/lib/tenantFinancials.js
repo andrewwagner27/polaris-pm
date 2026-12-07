@@ -1,3 +1,4 @@
+import { currentLeaseByTenant } from "./leaseConversation.js";
 // src/lib/tenantFinancials.js
 // What the tenant Home dashboard shows about money. Pure helpers plus one read-only fetch; no writes.
 //
@@ -272,22 +273,29 @@ export async function fetchLeaseContext(client) {
   try {
     const r = await client
       .from("lease_tenants")
-      .select("tenant_id, lease_id, leases(id, status, start_date)");
+      // leases(*): the documented schema (20261201000000) has no status column; selecting it by name made this
+      // query fail (400) and the landlord screens lose contractual co-tenant grouping.
+      .select("tenant_id, lease_id, leases(*)");
     if (r.error || !Array.isArray(r.data)) return { leaseByTenant: new Map(), coTenantIds: new Set() };
 
-    // For each tenant, pick the best lease by status rank then most-recent start_date.
-    const best = new Map();
-    for (const row of r.data) {
-      if (!row.tenant_id || !row.lease_id || !row.leases) continue;
-      const rank = STATUS_RANK[row.leases.status] || 0;
-      const start = row.leases.start_date || "";
-      const existing = best.get(row.tenant_id);
-      if (!existing || rank > existing.rank || (rank === existing.rank && start > existing.start)) {
-        best.set(row.tenant_id, { leaseId: row.lease_id, rank, start });
+    let leaseByTenant;
+    if (r.data.some((row) => row?.leases?.status != null)) {
+      // Schemas with a lease status: active > pending > expired, then most recent start_date.
+      const best = new Map();
+      for (const row of r.data) {
+        if (!row.tenant_id || !row.lease_id || !row.leases) continue;
+        const rank = STATUS_RANK[row.leases.status] || 0;
+        const start = row.leases.start_date || "";
+        const existing = best.get(row.tenant_id);
+        if (!existing || rank > existing.rank || (rank === existing.rank && start > existing.start)) {
+          best.set(row.tenant_id, { leaseId: row.lease_id, rank, start });
+        }
       }
+      leaseByTenant = new Map([...best.entries()].map(([tid, v]) => [tid, v.leaseId]));
+    } else {
+      // Dates only: the applicable lease (newest started; else earliest upcoming), as in lease_current_for_tenant().
+      leaseByTenant = currentLeaseByTenant(r.data);
     }
-
-    const leaseByTenant = new Map([...best.entries()].map(([tid, v]) => [tid, v.leaseId]));
 
     // Co-tenants: tenants sharing a lease (all after the first per lease are secondary).
     const perLease = new Map();
