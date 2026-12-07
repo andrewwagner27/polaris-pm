@@ -21,22 +21,32 @@ Every SQL block is read-only: run it in the Supabase SQL editor. Nothing here wr
 
 ## 2. Deploy and verify the approved fixes (PR from `claude/modus-overnight-qa-wzbixh`)
 Deploy in this order. Each step is safe on its own.
-1. [ ] **Edge Function `create-payment-intent`**. This is the P0 co-tenant overpayment fix:
-   `supabase functions deploy create-payment-intent`.
-2. [ ] **Vercel app**: merge the PR. This brings the Home rent card fix and the client half of shared maintenance.
-   The app works with or without step 4.
+1. [ ] **Edge Functions**:
+   - `supabase functions deploy create-payment-intent`: the P0 overpayment fix and the applicable lease after renewal;
+   - `supabase functions deploy stripe-webhook`: a late failure can no longer overwrite a success.
+2. [ ] **Vercel app**: merge the PR. It brings the Home fix, household messages, documents, the Lease panel and `api/stripe-webhook.js`.
+   The app works with or without step 4: each new screen falls back to today's behaviour.
 3. [ ] If not already applied, the two financial migrations from `overnight-handoff/RELEASE_APPROVAL.md`
    (`STAGED_20261203000100…`, `STAGED_20261203000000…`), after their PREFLIGHT.
-4. [ ] **Migration `STAGED_20261208000000_lease_shared_maintenance.sql`** (shared maintenance; rollback file alongside it).
+4. [ ] **Migration `STAGED_20261208000000_lease_households.sql`**. It covers:
+   - the applicable lease;
+   - shared maintenance;
+   - the lease conversation;
+   - shared documents;
+   - lease actions;
+   - one Rent schedule per lease.
+
+   Its preconditions stop it if production differs. The rollback file is alongside it.
+   `STAGED_20261201100000_messages_record_integrity` is NOT part of this release.
 5. [ ] Smoke test as the landlord and as one tenant: Home shows the real amount, not "Balance unavailable". Don't pay.
 
 Check which migrations production has (read-only):
 ```sql
 select proname, md5(pg_get_functiondef(oid)) from pg_proc
- where proname in ('a2_tenant_ledger','acquire_payment_token','a2_pay_rent_internal','wp1_my_lease_tenant_ids','wp1_tenant_owns_request');
+ where proname in ('a2_tenant_ledger','acquire_payment_token','a2_pay_rent_internal','wp1_my_lease_tenant_ids','wp1_tenant_owns_request','lease_current_for_tenant','lease_renew');
 select count(*) filter (where pronargs = 2) as old_token_overload from pg_proc where proname = 'acquire_payment_token';
 ```
-- `wp1_my_lease_tenant_ids` exists → shared maintenance is applied.
+- `lease_current_for_tenant` and `lease_renew` exist → `STAGED_20261208000000_lease_households` is applied.
 - `old_token_overload = 0` → the token fix is applied.
 
 ## 3. Confirm the policies the repo cannot show (read-only)
@@ -52,8 +62,31 @@ select tablename, policyname, cmd, roles, qual, with_check from pg_policies
 - [ ] **maintenance_requests**: no `anon` policy (the vendor portal uses the service role).
 
 ## 4. Leases and rent: one lease per occupied unit, every co-tenant on it
-Modus has **no screen that creates leases or adds a person to one**. Leases were backfilled once on 2026-12-01.
-Anyone added to a unit afterwards is not on the lease, and sees $0 rent.
+After step 2.4, use Landlord → Tenants → a tenant → **Lease** tab. From there you can:
+- create the lease;
+- add a tenant of the unit, or invite a new co-tenant;
+- remove someone;
+- change dates;
+- renew;
+- end the lease;
+- upload shared documents.
+
+Adding a person never changes the rent. Leases were backfilled once on 2026-12-01, so anyone added to a unit afterwards must be added in the panel.
+
+Household readiness, one row per unit (read-only):
+```sql
+select u.unit_number,
+       count(t.id) filter (where coalesce(t.archived,false)=false)                                          as current_tenants,
+       count(t.id) filter (where coalesce(t.archived,false)=false and lease_current_for_tenant(t.id) is null) as not_on_a_lease,
+       count(distinct lease_current_for_tenant(t.id)) filter (where coalesce(t.archived,false)=false)        as distinct_current_leases,
+       count(t.id) filter (where coalesce(t.archived,false)=false and coalesce(t.email,'')='')              as missing_email,
+       (select count(*) from recurring_charges rc where rc.category ilike 'rent%'
+          and rc.lease_id = (select lease_current_for_tenant(t2.id) from tenants t2 where t2.unit_id=u.id and coalesce(t2.archived,false)=false limit 1)
+          and (rc.end_date is null or rc.end_date >= current_date))                                        as rent_schedules
+from units u left join tenants t on t.unit_id = u.id
+group by u.id, u.unit_number order by u.unit_number::int;
+```
+A unit is ready when `not_on_a_lease = 0`, `distinct_current_leases = 1`, `missing_email = 0` and `rent_schedules = 1`.
 ```sql
 -- every active tenant and their lease (lease_id null = NOT on a lease → fix before inviting)
 select u.unit_number, t.name, t.email, t.archived, lt.lease_id, l.start_date, l.end_date
@@ -69,7 +102,7 @@ where rc.category ilike 'rent%' order by u.unit_number::int;
 -- tenants who share an email (only ONE of them can ever log in)
 select lower(email), count(*) from tenants where coalesce(archived,false)=false group by 1 having count(*) > 1;
 ```
-- [ ] Every current tenant has a `lease_id`. Ask me (or a developer) to add any missing `lease_tenants` rows. There's no UI for this.
+- [ ] Every current tenant is on the lease. Fix it in the Lease panel ("Add a tenant of this unit").
 - [ ] Each unit has **exactly one** Rent schedule with `lease_id` set, at the contract amount.
   - Rent added per tenant from the landlord screen has no `lease_id`. On a shared lease that bills twice ($3,000), or shows $0 to the other co-tenant.
 - [ ] Every co-tenant has their **own** email address.
@@ -78,9 +111,12 @@ select lower(email), count(*) from tenants where coalesce(archived,false)=false 
   - Deposits are **not** rent: don't enter a deposit as a payment.
 
 ## 5. Documents
-- [ ] Lease PDFs are stored **per tenant**. Upload the lease to **each** co-tenant's record (Tenants → tenant → Lease).
-  - A co-tenant can't open a lease uploaded to their lease-mate.
-- [ ] Modus has no property-wide, addendum or insurance document feature. Keep those in the previous system or send them by email for now.
+- [ ] Lease panel → Shared documents → **Upload**:
+  - each executed lease once, audience "Everyone on this lease";
+  - property rules once, audience "Every household at Clifton Manor".
+- [ ] Sign in as one member of the household: Documents shows it, and Open and Download both work.
+- [ ] Leave legacy per-tenant lease PDFs as they are. Don't bulk-convert them, because some may be personal.
+- [ ] Renter's insurance isn't tracked. Collect certificates by email.
 
 ## 6. Invite
 - [ ] Invite **one** household first. Watch it complete onboarding (invite → password → unit → bank link → Home).
@@ -88,7 +124,9 @@ select lower(email), count(*) from tenants where coalesce(archived,false)=false 
   - Each person has their own login and their own bank account.
   - Rent is shared: one person can pay all of it, or each pays a part.
   - The balance updates for everyone once a payment settles (3–5 business days for ACH).
-  - Maintenance requests are shared within the household (after step 2.4); messages to management are private.
+  - Maintenance requests **and messages to management** are shared with everyone on the lease (after step 2.4).
+    - Earlier private messages stay private.
+    - There are no email notifications for new messages, so check the portal.
 - [ ] Don't create a second management/landlord account. Every landlord account sees **all** properties and tenants: there's no per-owner separation.
   - A hired property manager would see everything, including Financials and Stripe settings.
 

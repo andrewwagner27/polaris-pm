@@ -1,5 +1,7 @@
 # Overnight production readiness: 2026-12-07/08
 
+> **Superseded by `FINAL_PRODUCTION_READINESS.md`.** D5, D7 and D8 are fixed there. The landlord browser-sweep result below was invalid: the harness never signed in. It has since been re-run correctly.
+
 **Question:** can the remaining Clifton Manor tenants be onboarded once Jaida's payment settles?
 
 ## Verdict: CONDITIONAL GO
@@ -19,7 +21,7 @@ Go once the four conditions below are done. Until then, **NO-GO for inviting mor
 4. **Three read-only policy checks pass** (`ROLLOUT_CHECKLIST.md` §3). In particular, saved bank accounts must be readable only by their owner.
    I couldn't see production tonight, and the repo doesn't contain that policy.
 
-Shared maintenance (`STAGED_20261208000000`) is strongly recommended before inviting multi-tenant households. It isn't a safety blocker: without it, each co-tenant simply sees only their own requests.
+Shared maintenance (`STAGED_20261208000000_lease_households`) is strongly recommended before inviting multi-tenant households. It isn't a safety blocker: without it, each co-tenant simply sees only their own requests.
 
 | | Count |
 |---|---|
@@ -27,7 +29,7 @@ Shared maintenance (`STAGED_20261208000000`) is strongly recommended before invi
 | P1 found | 5 found: 2 fixed (1 deploy, 1 approval-gated migration), 3 open with operational workarounds |
 | Unresolved rollout blockers | 4: the conditions above, all deploy, approve or verify steps; no code work outstanding |
 | Defects fixed tonight | 4 (P0 co-tenant overpayment, P1 Home balance, P1 shared maintenance, P2 landlord rent-collected) |
-| Deployment required before rollout | **Yes**: Edge Function `create-payment-intent` + Vercel app; migration `STAGED_20261208000000` after approval |
+| Deployment required before rollout | **Yes**: Edge Function `create-payment-intent` + Vercel app; migration `STAGED_20261208000000_lease_households` after approval |
 
 ## Current production status
 **Not verified tonight.** This cloud session can't reach `getmodusam.com` or the Supabase project (the network policy denies both hosts), and it has no production credentials.
@@ -59,7 +61,7 @@ Everything else comes verbatim from repo migrations.
 |---|---|---|---|---|---|---|
 | D1 | **P0** | **FIXED** | **Co-tenants could pay more than the lease owes.** `create-payment-intent` read the payable amount *before* taking the lease's payment slot. If a co-tenant's payment completed in between, both passed: $1,000 + $1,000 accepted against $1,500. Reproduced with the real function. | Every shared lease (Unit 12 today) | Re-read `a2_pay_rent_internal` after acquiring a new slot; refuse and release the slot if the amount no longer fits. `tests/db/payment-concurrency.e2e.mjs`: 6/7 before, 7/7 after, on both schemas. | Edge Function |
 | D2 | P1 | **FIXED** | **Home shows "Balance unavailable" to every tenant who owes rent or is paid up.** The card compared `balancePresentation().cents`, a field that object doesn't have. Only a processing payment rendered. Reproduced in the browser (both co-tenants). Present since the oldest commit in this clone. | All tenants (Jaida/Alisia only look right while a payment is processing) | `rentCardState()` reads `balance.cents`. `tests/home-rent-card.test.mjs`; browser re-run shows $1,500.00. | Vercel |
-| D3 | P1 | **FIXED (staged)** | **Co-tenants can't see each other's maintenance requests**, management's replies or photos, and can't add to them. Every tenant policy gates on "my own tenant record filed it". | All shared leases | `STAGED_20261208000000_lease_shared_maintenance.sql` + rollback. Current members of a current lease can read requests, tenant-visible comments and photos, and comment. Filing, editing, internal notes, vendor credentials, other units and former tenancies are unchanged. Client falls back to own-only if the function is absent. `tests/db/shared-maintenance.e2e.mjs`: 12/12 with, 7/12 without; rollback byte-identical; browser verified. | Migration (approval) + Vercel |
+| D3 | P1 | **FIXED (staged)** | **Co-tenants can't see each other's maintenance requests**, management's replies or photos, and can't add to them. Every tenant policy gates on "my own tenant record filed it". | All shared leases | `STAGED_20261208000000_lease_households.sql` + rollback. Current members of a current lease can read requests, tenant-visible comments and photos, and comment. Filing, editing, internal notes, vendor credentials, other units and former tenancies are unchanged. Client falls back to own-only if the function is absent. `tests/db/shared-maintenance.e2e.mjs`: 12/12 with, 7/12 without; rollback byte-identical; browser verified. | Migration (approval) + Vercel |
 | D4 | P2 | **FIXED** | Portfolio Overview "Rent collection" counted late fees and utilities as rent collected. The redesign also left 3 unit tests red on `main`: two stale source assertions, one font-weight rule. | Landlord | Counts Rent (and uncategorised legacy) only; tests updated to the new structure. | Vercel |
 | D5 | P1 | OPEN (ops) | **No UI creates leases or adds a co-tenant to one.** A tenant added after the 12-01 backfill is not a lease member: $0 rent shown, payments tenant-level, no shared maintenance. Rent added per tenant from the landlord screen has no `lease_id`: double billing ($3,000) or $0 for the other co-tenant (verified earlier on the real engine). | Every new or changed household | Workaround: checklist §4 queries + manual `lease_tenants` / `recurring_charges.lease_id` by a developer. Product fix (lease membership UI) is P3 scope. | — |
 | D6 | P1 | OPEN (approval) | Without `STAGED_20261203000000_co_tenant_ledger_receipts` the non-paying co-tenant's Home and Activity keep showing $1,500 after the lease is paid. Re-verified tonight through the real webhook. | Shared leases | Already packaged in `overnight-handoff/RELEASE_APPROVAL.md`. Production state unknown. | Migration |
@@ -156,7 +158,7 @@ See `REGRESSION_TEST_MATRIX.md` for every test ID.
 1. Approve and deploy this PR's Edge Function + app.
 2. Apply the approved migrations:
    - `STAGED_20261203000100` and `STAGED_20261203000000`, if not already in production;
-   - `STAGED_20261208000000`.
+   - `STAGED_20261208000000_lease_households`.
 3. Run the read-only checks in `ROLLOUT_CHECKLIST.md` §1, §3 and §4; fix lease membership and rent schedules from §4.
 4. Upload each lease to every co-tenant.
 5. Invite one household, watch it finish, then the rest.

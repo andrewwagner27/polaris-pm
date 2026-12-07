@@ -58,10 +58,10 @@ There's also a second landlord account with no properties.
 | P11 | Pending payment older than 14 days still blocks double payment | ST (migration 20261204) | PASS (inspection) |
 | P12 | Stripe test-mode end to end | — | BLOCKED |
 | P13 | Jaida's production payment | — | BLOCKED |
-| P14 | Renewal (tenant on two leases) | ST | FAIL (latent, D8) |
+| P14 | Renewal (tenant on two leases) | EF, DB | **FIXED**: payable prices the new lease; the payment lands on it (`lease-households`) |
 
 ## Shared maintenance (`tests/db/shared-maintenance.e2e.mjs`)
-| ID | Workflow | Without migration | With `STAGED_20261208000000` |
+| ID | Workflow | Without migration | With `STAGED_20261208000000_lease_households` |
 |---|---|---|---|
 | M1 | A files; B and C see it; landlord sees exactly one | FAIL | PASS (DB + BR) |
 | M2 | Attribution stays with the filer | FAIL | PASS |
@@ -88,7 +88,8 @@ There's also a second landlord account with no properties.
 ## Browser sweep (`tests/db/e2e/portal-sweep.mjs`, Chromium)
 Pages: `/home /pay /activity /wallet /maintenance /maintenance/new /messages /documents /bulletin /account` at 320, 390 and 1280px, then every landlord route at 1280px (key ones at 390px).
 For each page it checks for page errors, horizontal overflow, a blank page or stuck loader, and data leaking after an account switch.
-**Result: 60/60 PASS** (30 tenant pages + 12 post-switch checks across 3 viewports, 14 landlord routes at 1280 + 4 at 390). Both co-tenants' Home: "You're paid up" after the settled payment. Output in `test-results/e2e/sweep-chromium.txt` (not committed). WebKit: BLOCKED (not installed).
+**Result: 60/60 PASS** (30 tenant pages + 12 post-switch checks across 3 viewports, 14 landlord routes at 1280 + 4 at 390).
+**Correction (final phase):** the overnight run's landlord half never signed in (a URL wait that matched the login page, and an email the login screen doesn't admit). It was re-run with the landlord really signed in: 60/60. Both co-tenants' Home: "You're paid up" after the settled payment. Output in `test-results/e2e/sweep-chromium.txt` (not committed). WebKit: BLOCKED (not installed).
 
 ## Unit and suite totals
 | Suite | Baseline | Final |
@@ -97,3 +98,46 @@ For each page it checks for page errors, horizontal overflow, a blank page or st
 | `npm run test:db` | 13/13 | 13/13 |
 | Real-stack e2e (new) | — | 16 + 12 + 7 + 7, all pass with staged migrations |
 | `npm run build` | OK, 7/12 functions | OK, 7/12 functions |
+
+## Lease households (`tests/db/lease-households.e2e.mjs`, 24 tests; 1/24 without the migration, 24/24 with it)
+| ID | Workflow | Result |
+|---|---|---|
+| H1 | Each tenant resolves to their own current lease (1, 2, 3 tenants; former vs new household) | PASS |
+| H2 | Household members: first names only, own household only | PASS |
+| H3 | One management message → every member sees it, once; replies in order with the real sender | PASS |
+| H4 | Unread is per person | PASS |
+| H5 | Lease can't be spoofed; can't send as someone else | PASS |
+| H6 | Pre-migration private messages not exposed to co-tenants | PASS |
+| H7 | Former and new household isolated both ways | PASS |
+| H8 | AI replies join the asker's household conversation | PASS |
+| H9 | Lease document uploaded once, readable (row + file) by members only | PASS |
+| H10 | Tenants can't create or delete shared documents | PASS |
+| H11 | Property-wide and personal audiences | PASS |
+| H12 | Legacy per-tenant lease PDFs unchanged | PASS |
+| H13 | Tenants can't call lease actions | PASS |
+| H14 | Add a co-tenant: rent stays one $1,000 obligation; a second Rent schedule is refused | PASS |
+| H15 | Remove a co-tenant: future conversation hidden, history kept; the last member can't be removed; the schedule moves | PASS |
+| H16 | Renewal: payable prices the new lease once; the payment and its lock are on the new lease | PASS |
+| H17 | Renewal keeps household conversation and documents; new messages go to the renewed lease | PASS |
+| H18 | End lease voids only not-yet-due rent; overlapping lease refused; new household lease | PASS |
+| H19 | Password reset from the emailed link; old password refused; unknown email gets the same answer | PASS |
+
+## Household browser workflows (`tests/db/e2e/household-browser.mjs`, Chromium; 55/55)
+Three-tenant conversation at 320, 390 and 1280px:
+- the household note;
+- management's message;
+- sends stored once;
+- no overflow, no page errors.
+
+Then:
+- Ben sees Ava's message with her name.
+- The landlord has ONE thread "Ava, Ben and Cal" ("Household of 3"); the reply is stored once and Ben and Cal see it; Sam sees nothing.
+- Lease panel: add Gus (rent unchanged); upload once; Fay and Gus open and download; another household can't see it.
+- Renew at $1,100 (one live schedule; earlier lease listed); remove Gus:
+  - he doesn't see the renewed lease's documents;
+  - he keeps the agreement he was party to until he is archived;
+  - after archiving, nothing.
+- Landlord inbox and Lease panel at 390px.
+- Password reset end to end in the browser.
+
+WebKit: BLOCKED (not installed).
