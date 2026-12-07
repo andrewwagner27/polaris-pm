@@ -40,6 +40,16 @@ export function messageAuthor(message, { myUserId, members }) {
   return { kind: "management" };
 }
 
+// The management user a tenant writes to, from recent conversation rows ({ sender_id, recipient_id }): the sender of
+// a message that is not mine, not a co-tenant's and not the AI's, or the recipient of a message I sent. null if none.
+export function managementUserId(rows, { myUserId, members } = {}) {
+  for (const m of Array.isArray(rows) ? rows : []) {
+    if (m.sender_id && m.sender_id !== myUserId && !members?.has?.(m.sender_id)) return m.sender_id;
+    if (m.sender_id && m.recipient_id && !members?.has?.(m.recipient_id) && m.recipient_id !== myUserId) return m.recipient_id;
+  }
+  return null;
+}
+
 // "Ava and Ben" / "Ava, Ben and Cal" — the other people who share this conversation.
 export function othersSentence(members) {
   const names = [...(members?.values?.() || [])].filter((m) => !m.isMe).map((m) => m.firstName);
@@ -116,6 +126,8 @@ export function buildHouseholdThreads(tenants, leaseRows, { today } = {}) {
     th.memberIds.push(t.id); th.members.push(t);
   }
   for (const th of byLease.values()) {
+    th.members.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));   // stable: "Ava, Ben and Cal"
+    th.memberIds = th.members.map((m) => m.id);
     const ms = th.members;
     const primary = ms.find((m) => m.user_id) || ms[0];
     th.primaryTenantId = primary.id;

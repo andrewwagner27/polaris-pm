@@ -228,7 +228,9 @@ GRANT ALL ON public.shared_documents TO service_role;
 CREATE POLICY shared_documents_landlord ON public.shared_documents FOR ALL TO authenticated
   USING (is_landlord()) WITH CHECK (is_landlord());
 CREATE POLICY shared_documents_tenant_read ON public.shared_documents FOR SELECT TO authenticated
-  USING ((audience = 'lease' AND lease_id IN (SELECT public.wp1_my_current_lease_ids()))
+  -- lease documents: any lease I'm still a (non-archived) member of, like the conversation, so a renewal keeps
+  -- the executed original visible to the household; the next household is never a member of it.
+  USING ((audience = 'lease' AND lease_id IN (SELECT public.wp1_my_lease_ids()))
       OR (audience = 'property' AND property_id IN (
             SELECT u.property_id FROM tenants t JOIN units u ON u.id = t.unit_id
              WHERE t.user_id = auth.uid() AND coalesce(t.archived, false) = false))

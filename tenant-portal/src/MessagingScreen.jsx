@@ -5,7 +5,7 @@ import { supabase, authHeaders } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { useMessageScroll } from "./lib/messageScroll";
-import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead } from "./lib/leaseConversation";
+import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead, managementUserId } from "./lib/leaseConversation";
 
 const C = {
   bg:       "#F5F3EE",
@@ -112,13 +112,14 @@ export default function MessagingScreen() {
     householdRef.current = hh;
     setHousehold(hh);
 
-    const { data: firstMsg } = await supabase
+    // Who management is: taken from the conversation (my own thread or my household's), so a co-tenant whose
+    // household already talks to management addresses the same person.
+    const { data: recent } = await supabase
       .from("messages").select("sender_id, recipient_id")
-      .eq("tenant_id", tenantData.id).limit(1).single();
+      .or(threadFilter(tenantData.id, hh.leaseId)).order("created_at", { ascending: false }).limit(20);
     if (!isActive()) return;
-    landlordIdRef.current = firstMsg
-      ? (firstMsg.sender_id !== user.id ? firstMsg.sender_id : firstMsg.recipient_id)
-      : "858462c7-d86a-498f-8cc1-3fc1eecb1888";
+    landlordIdRef.current = managementUserId(recent, { myUserId: user.id, members: hh.members })
+      || "858462c7-d86a-498f-8cc1-3fc1eecb1888";
 
     await fetchMessages();
     if (!isActive()) return;

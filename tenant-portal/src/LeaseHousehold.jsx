@@ -34,9 +34,9 @@ export default function LeaseHousehold({ tenant, unit, property, onChanged, onMo
   const [f, setF] = useState({});
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
 
-  const load = useCallback(async () => {
+  const fetchState = useCallback(async () => {
     const cur = await supabase.rpc("my_current_lease", { p_tenant: tenant.id });
-    if (cur.error) { setState({ mode: "off" }); onMode?.(false); return; }   // migration not applied: legacy Lease tab only
+    if (cur.error) { onMode?.(false); return { mode: "off" }; }   // migration not applied: legacy Lease tab only
     onMode?.(true);
     const [leases, unitTenants] = await Promise.all([
       supabase.from("leases").select("id, start_date, end_date, created_at, lease_tenants(tenant_id, joined_at, tenants(id, name, email, user_id, archived, invite_sent_at))")
@@ -52,11 +52,17 @@ export default function LeaseHousehold({ tenant, unit, property, onChanged, onMo
         .or([leaseIds.length ? `lease_id.in.(${leaseIds.join(",")})` : null, property?.id ? `property_id.eq.${property.id}` : null].filter(Boolean).join(","))
         .order("created_at", { ascending: false }),
     ]);
-    setState({ mode: "ready", current, past: all.filter((l) => l.id !== current?.id), unitTenants: unitTenants.data || [],
+    return ({ mode: "ready", current, past: all.filter((l) => l.id !== current?.id), unitTenants: unitTenants.data || [],
       rent: (rent.data || []).filter((r) => /^rent/i.test(r.category || "")), docs: docs.error ? [] : docs.data || [] });
-  }, [tenant.id, unit?.id, property?.id]);
+  }, [tenant.id, unit?.id, property?.id]);   // eslint-disable-line react-hooks/exhaustive-deps -- onMode is a setState from the parent
+  const load = async () => setState(await fetchState());
 
-  useEffect(() => { if (unit?.id) load(); }, [load, unit?.id]);
+  useEffect(() => {
+    if (!unit?.id) return;
+    let live = true;
+    fetchState().then((s) => { if (live) setState(s); });
+    return () => { live = false; };
+  }, [fetchState, unit?.id]);
 
   async function act(name, fn, okText) {
     setBusy(name); setMsg({ ok: "", err: "" });

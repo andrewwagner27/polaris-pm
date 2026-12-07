@@ -231,6 +231,9 @@ describe("lease management (landlord) and its financial integrity", () => {
       assert.equal((await rpc("my_current_lease", S[who].token, { p_tenant: T[who] })).json, renewed, `${who} is on the renewed lease`);
       assert.deepEqual((await bodies(who)).filter((b) => before.includes(b)).length, before.length, `${who} keeps the earlier household conversation`);
     }
+    for (const who of ["ava", "ben", "cal"]) assert.ok((await rest("/shared_documents?select=title", { token: S[who].token })).json.some((d) => d.title === "Executed lease agreement"),
+      `${who} still sees the original lease agreement after renewal`);
+    assert.deepEqual((await rest("/shared_documents?select=title&audience=eq.lease", { token: S.sam.token })).json.filter((d) => d.title === "Executed lease agreement"), [], "other households still don't");
     const m = await say("cal", "Cal after renewal");
     assert.equal(m.lease_id, renewed);
     assert.ok((await bodies("ava")).includes("Cal after renewal"));
