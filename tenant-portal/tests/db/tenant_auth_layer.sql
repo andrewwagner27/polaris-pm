@@ -170,3 +170,14 @@ CREATE POLICY "authenticated can insert" ON public.maintenance_comments FOR INSE
   WITH CHECK (is_landlord() OR (
     auth.uid() = author_id AND public.wp1_tenant_owns_request(request_id::text)
     AND visible_to_tenant = true AND coalesce(author_type, 'tenant') = 'tenant'));
+
+-- ── saved bank accounts (production table, pre-repo; columns as the app reads/writes them) ─────────────────
+CREATE TABLE IF NOT EXISTS public.tenant_payment_methods (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid REFERENCES public.tenants(id),
+  stripe_customer_id text, stripe_payment_method_id text UNIQUE, bank_name text, last4 text,
+  status text DEFAULT 'active', created_at timestamptz DEFAULT now());
+ALTER TABLE public.tenant_payment_methods ENABLE ROW LEVEL SECURITY;
+-- reconstructed: a tenant manages only rows of their own tenant record (RentPaymentScreen.jsx filters the same way)
+CREATE POLICY tpm_own ON public.tenant_payment_methods TO authenticated
+  USING (tenant_id IN (SELECT public.wp1_my_tenant_ids())) WITH CHECK (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
+CREATE POLICY tpm_landlord ON public.tenant_payment_methods FOR SELECT TO authenticated USING (is_landlord());

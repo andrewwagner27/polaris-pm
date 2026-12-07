@@ -156,6 +156,17 @@ serve(async (req) => {
     if (!tokenRows[0].is_new && tokenRows[0].context !== tokenContext) {
       return json(req, { error: "A payment is already being processed. Please wait and check your payment history before trying again." }, 409);
     }
+    // The balance above was read before this request held the payment slot. A co-tenant's payment can complete in
+    // between (its payments row is written before its slot is released), so two $1,000 payments could both pass a
+    // $1,500 check. Re-read now that the slot is ours; only a new slot needs it (a reused slot is the same request).
+    if (tokenRows[0].is_new) {
+      const { data: dueNow, error: dueNowError } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant_id });
+      if (dueNowError || !dueNow?.ledger_active || amount_cents > Number(dueNow.payable_cents)) {
+        await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
+        idempotencyKey = null;
+        return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
+      }
+    }
 
     // Build payment intent params
     const params: Record<string, string> = {

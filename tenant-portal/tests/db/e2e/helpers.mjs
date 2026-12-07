@@ -86,3 +86,15 @@ const ledger = async (token, tenantId) => (await rest("/rpc/a2_tenant_ledger", {
 
 
 export { AUTH, REST, SERVICE, psql, T, UNIT1, UNIT4, LEASE1, LANDLORD, PASSWORD, http, rest, invite, accept, claim, setPassword, login, onboard, myTenants, payRent, ledger, sign };
+
+// Run a real Edge Function under Deno with fake Stripe (tests/db/e2e/edge). DENO_BIN overrides the binary.
+import { spawnSync } from "node:child_process";
+export function runEdge(fn, { requests, methods = {}, delays = {} }) {
+  const deno = process.env.DENO_BIN || "deno";
+  const dir = new URL("./edge/", import.meta.url).pathname;
+  const env = { SUPABASE_URL: process.env.E2E_GATEWAY_URL || "http://127.0.0.1:54321", SUPABASE_SERVICE_ROLE_KEY: SERVICE, STRIPE_SECRET_KEY: "sk_test_e2e_fake" };
+  const r = spawnSync(deno, ["run", "-A", "--quiet", "--no-lock", `--import-map=${dir}import_map.json`, `${dir}run_function.ts`],
+    { input: JSON.stringify({ fn, env, methods, delays, requests }), encoding: "utf8", timeout: 120000 });
+  if (r.status !== 0) throw new Error(`deno failed: ${r.stderr?.slice(-1500)}`);
+  return JSON.parse(r.stdout.trim().split("\n").pop());
+}
