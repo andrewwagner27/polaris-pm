@@ -5,6 +5,7 @@
 export const calls: { method: string; path: string; key?: string | null; body?: Record<string, string> }[] = [];
 export const delays: Record<string, number> = {};                // pm id -> ms delay on GET /v1/payment_methods/:id
 export const methods: Record<string, { customer: string; last4: string }> = {};
+export const chargeAmounts: Record<string, number> = {};      // charge id -> amount, for GET /v1/charges/:id
 const byKey = new Map<string, any>(); let n = 0;
 const realFetch = globalThis.fetch;
 const ok = (o: unknown) => new Response(JSON.stringify(o), { status: 200, headers: { "Content-Type": "application/json" } });
@@ -22,6 +23,13 @@ globalThis.fetch = async (input: any, init: any = {}) => {
     const pm = methods[id];
     return pm ? ok({ id, type: "us_bank_account", customer: pm.customer, us_bank_account: { last4: pm.last4, bank_name: "TEST BANK" } })
               : new Response(JSON.stringify({ error: { message: "No such PaymentMethod" } }), { status: 404 });
+  }
+  m = url.pathname.match(/^\/v1\/charges\/([^/?]+)$/);
+  if (m) {   // expanded the way stripe-events.js asks for it (balance_transaction, application_fee, transfer)
+    const id = decodeURIComponent(m[1]); const amount = chargeAmounts[id] ?? 0; const fee = Math.round(amount * 0.05);
+    return ok({ id, amount, balance_transaction: { id: `txn_${id}`, fee: 80, net: amount - 80 },
+      application_fee: { id: `fee_${id}`, amount: fee }, transfer: { id: `tr_${id}`, amount: amount - fee, destination: "acct_test_fixture" },
+      transfer_data: { destination: "acct_test_fixture" } });
   }
   m = url.pathname.match(/^\/v1\/accounts\/(.+)$/);
   if (m) return ok({ id: decodeURIComponent(m[1]), details_submitted: true, charges_enabled: true, payouts_enabled: true, capabilities: { transfers: "active" } });
