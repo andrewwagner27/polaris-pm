@@ -14,6 +14,9 @@ MODUS_DB_STAGED=0 npm run test:db   # production-equivalent schema only
   idempotency, and lease-boundary migrations in order.
 - `fixture.sql` — synthetic Unit 12 shared $1,500 lease (two tenants) plus a solo tenant without
   a lease record.
+- `lease-context.dbtest.mjs` — runs `fetchLeaseContext`'s `lease_tenants → leases(...)` embed against the
+  real `leases` table (no `status` column) as the landlord, via a SQL adapter; uses its own `modus_test_lease`
+  database so it can run alongside `lease-payments.dbtest.mjs`.
 
 Stripe outcomes are simulated by the same row changes the webhook handler makes; these are not
 Stripe test-mode transactions.

@@ -191,7 +191,10 @@ export async function fetchLeaseFinancialSummary(client, leaseId, asOf = null) {
 // dummy tenant with no charges. They now use this: a balance appears only from a2_tenant_balances while receivables
 // are active; otherwise the tenant is "Not tracked" with the reason. Rent is never shown as an amount owed.
 
-// → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents), coTenantIds: Set, leaseByTenant: Map(tenantId → leaseId) }. Never throws.
+// → { mode: "ledger" | "inactive" | "error", byTenant: Map(tenantId → balance cents), coTenantIds: Set, leaseByTenant: Map(tenantId → leaseId),
+//     leaseContext: "ok" | "error" }. Never throws.
+// leaseContext "error": lease_tenants/leases could not be read, so contractual membership is UNAVAILABLE (not empty);
+// leaseByTenant/coTenantIds then hold only what a2_tenant_balances supplied (nothing outside ledger mode).
 //
 // leaseByTenant is ALWAYS authoritative: it merges contractual membership from lease_tenants
 // with financial rows from a2_tenant_balances. A tenant with zero balance or no A2 activity
@@ -202,7 +205,7 @@ export async function fetchLeaseFinancialSummary(client, leaseId, asOf = null) {
 export async function fetchLandlordBalances(client, { asOf } = {}) {
   const none = async (mode) => {
     const ctx = await fetchLeaseContext(client);
-    return { mode, byTenant: new Map(), ...ctx };
+    return { mode, byTenant: new Map(), leaseByTenant: ctx.leaseByTenant, coTenantIds: ctx.coTenantIds, leaseContext: ctx.mode };
   };
   try {
     const st = await client.rpc("a2_status");
@@ -221,7 +224,7 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     }
 
     // Authoritative contractual lease context — covers tenants with zero balance or no A2 rows.
-    const { leaseByTenant: contractualLBT, coTenantIds: contractualCo } = await fetchLeaseContext(client);
+    const { mode: leaseContext, leaseByTenant: contractualLBT, coTenantIds: contractualCo } = await fetchLeaseContext(client);
 
     // Merge: A2 wins when both sources have an entry; contractual fills the rest.
     const leaseByTenant = new Map([...contractualLBT, ...a2LeaseByTenant]);
@@ -240,7 +243,7 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
     // Also carry through any contractual co-tenants not yet represented in merged map.
     for (const id of contractualCo) coTenantIds.add(id);
 
-    return { mode: "ledger", byTenant, coTenantIds, leaseByTenant };
+    return { mode: "ledger", byTenant, coTenantIds, leaseByTenant, leaseContext };
   } catch {
     return none("error");
   }
@@ -251,27 +254,38 @@ export async function fetchLandlordBalances(client, { asOf } = {}) {
 // A2 activity (balances, charges, payments) is NOT required; a fully-paid lease,
 // a zero-activity lease, or a future lease all have contractual membership here.
 //
-// Returns { leaseByTenant: Map(tenantId→leaseId), coTenantIds: Set(tenantId) }.
+// Selects only columns that exist on production's public.leases (20261201000000_lease_financial_boundary:
+// id, unit_id, start_date, end_date, created_at). There is no `status` column — selecting one makes
+// PostgREST reject the whole query.
+//
+// Returns { mode: "ok" | "error", leaseByTenant: Map(tenantId→leaseId), coTenantIds: Set(tenantId) }.
+// mode "error" means lease membership could not be read: the maps are empty because they are UNKNOWN, not
+// because the tenants have no leases, and callers must treat lease context as unavailable.
 // When a tenant has multiple leases over time, the most authoritative is chosen:
-//   active > pending > expired, then by most recent start_date.
-// Never throws. Falls back to empty maps on error.
-export async function fetchLeaseContext(client) {
-  const STATUS_RANK = { active: 3, pending: 2, expired: 1 };
+//   the current lease (start_date <= today and end_date null or >= today) first, then most recent start_date.
+// today: "YYYY-MM-DD" (defaults to the local date). Never throws.
+const isoLocalDate = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+export async function fetchLeaseContext(client, { today } = {}) {
+  const unavailable = () => ({ mode: "error", leaseByTenant: new Map(), coTenantIds: new Set() });
+  const day = String(today || isoLocalDate(new Date())).slice(0, 10);
   try {
     const r = await client
       .from("lease_tenants")
-      .select("tenant_id, lease_id, leases(id, status, start_date)");
-    if (r.error || !Array.isArray(r.data)) return { leaseByTenant: new Map(), coTenantIds: new Set() };
+      .select("tenant_id, lease_id, leases(id, start_date, end_date)");
+    if (r?.error || !Array.isArray(r?.data)) return unavailable();
 
-    // For each tenant, pick the best lease by status rank then most-recent start_date.
+    // For each tenant, pick the best lease: current first, then most-recent start_date.
     const best = new Map();
     for (const row of r.data) {
-      if (!row.tenant_id || !row.lease_id || !row.leases) continue;
-      const rank = STATUS_RANK[row.leases.status] || 0;
-      const start = row.leases.start_date || "";
+      if (!row?.tenant_id || !row.lease_id || !row.leases) continue;
+      const start = String(row.leases.start_date || "").slice(0, 10);
+      const end = row.leases.end_date ? String(row.leases.end_date).slice(0, 10) : null;
+      const current = Boolean(start) && start <= day && (end == null || end >= day) ? 1 : 0;
       const existing = best.get(row.tenant_id);
-      if (!existing || rank > existing.rank || (rank === existing.rank && start > existing.start)) {
-        best.set(row.tenant_id, { leaseId: row.lease_id, rank, start });
+      if (!existing || current > existing.current || (current === existing.current && start > existing.start)) {
+        best.set(row.tenant_id, { leaseId: row.lease_id, current, start });
       }
     }
 
@@ -288,9 +302,9 @@ export async function fetchLeaseContext(client) {
       if (tenants.length > 1) for (let i = 1; i < tenants.length; i++) coTenantIds.add(tenants[i]);
     }
 
-    return { leaseByTenant, coTenantIds };
+    return { mode: "ok", leaseByTenant, coTenantIds };
   } catch {
-    return { leaseByTenant: new Map(), coTenantIds: new Set() };
+    return unavailable();
   }
 }
 

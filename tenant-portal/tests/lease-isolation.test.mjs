@@ -581,8 +581,8 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
 
   test("fetchLeaseContext: active lease members both appear regardless of financial activity", async () => {
     const rows = [
-      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
-      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
     ];
     const ctx = await fetchLeaseContext(leaseContextClient(rows));
 
@@ -593,8 +593,8 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
 
   test("fetchLeaseContext: future lease tenants appear even with no financial activity", async () => {
     const rows = [
-      { tenant_id: FUTURE1_ID, lease_id: LEASE_C, leases: { id: LEASE_C, status: "pending", start_date: "2027-01-01" } },
-      { tenant_id: FUTURE2_ID, lease_id: LEASE_C, leases: { id: LEASE_C, status: "pending", start_date: "2027-01-01" } },
+      { tenant_id: FUTURE1_ID, lease_id: LEASE_C, leases: { id: LEASE_C, start_date: "2027-01-01", end_date: null } },
+      { tenant_id: FUTURE2_ID, lease_id: LEASE_C, leases: { id: LEASE_C, start_date: "2027-01-01", end_date: null } },
     ];
     const ctx = await fetchLeaseContext(leaseContextClient(rows));
 
@@ -602,15 +602,16 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
     assert.equal(ctx.leaseByTenant.get(FUTURE2_ID), LEASE_C);
   });
 
-  test("fetchLeaseContext: active lease preferred over expired lease for same tenant", async () => {
+  test("fetchLeaseContext: current lease preferred over ended lease for same tenant", async () => {
     // Tenant has both a historical expired lease and a current active lease.
     const rows = [
-      { tenant_id: JAIDA_ID, lease_id: LEASE_A, leases: { id: LEASE_A, status: "expired",  start_date: "2025-01-01" } },
-      { tenant_id: JAIDA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active",   start_date: "2026-01-01" } },
+      { tenant_id: JAIDA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
+      { tenant_id: JAIDA_ID, lease_id: LEASE_A, leases: { id: LEASE_A, start_date: "2025-01-01", end_date: "2025-12-31" } },
     ];
-    const ctx = await fetchLeaseContext(leaseContextClient(rows));
+    const ctx = await fetchLeaseContext(leaseContextClient(rows), { today: "2026-06-01" });
 
-    assert.equal(ctx.leaseByTenant.get(JAIDA_ID), LEASE_B, "active lease wins over expired");
+    assert.equal(ctx.mode, "ok");
+    assert.equal(ctx.leaseByTenant.get(JAIDA_ID), LEASE_B, "current lease wins over ended lease");
   });
 
   test("fetchLandlordBalances: tenant with no A2 rows still present in leaseByTenant via contractual source", async () => {
@@ -620,8 +621,8 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
       // Alisia intentionally absent from A2 — simulates zero-activity co-tenant
     ];
     const leaseTenantRows = [
-      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
-      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
     ];
     const client = {
       from: () => ({ select: () => Promise.resolve({ data: leaseTenantRows, error: null }) }),
@@ -648,8 +649,8 @@ describe("fetchLeaseContext: contractual lease membership from lease_tenants", (
       { tenant_id: ALISIA_ID, lease_id: LEASE_B, balance_cents: 0 },
     ];
     const leaseTenantRows = [
-      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
-      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, status: "active", start_date: "2026-01-01" } },
+      { tenant_id: JAIDA_ID,  lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
+      { tenant_id: ALISIA_ID, lease_id: LEASE_B, leases: { id: LEASE_B, start_date: "2026-01-01", end_date: null } },
     ];
     const client = {
       from: () => ({ select: () => Promise.resolve({ data: leaseTenantRows, error: null }) }),

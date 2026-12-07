@@ -229,3 +229,93 @@ describe("LandlordTenantDetail standing matches the Tenants list", () => {
     assert.match(src, /balances\.mode==="loading" \? "balance_loading" : standing\.reason==="error" \? "balance_unavailable"/);
   });
 });
+
+// Production's public.leases (20261201000000_lease_financial_boundary) has id, unit_id, start_date, end_date,
+// created_at — no `status`. fetchLeaseContext used to embed leases(id, status, start_date): PostgREST rejected
+// the query and the error was swallowed as "no leases", silently dropping lease membership for every tenant
+// without A2 balance rows (co-tenant detection, pending-by-lease matching).
+describe("fetchLeaseContext: production lease columns, date ranking, explicit error", () => {
+  const L_OLD = "lease-old", L_CUR = "lease-cur", L_NEXT = "lease-next";
+  const PROD_LEASE_COLUMNS = new Set(["id", "unit_id", "start_date", "end_date", "created_at"]);
+  const leaseClient = (result, opts = {}) => {
+    const calls = [];
+    return {
+      calls,
+      from: (table) => ({ select: (cols) => { calls.push([table, cols]); return opts.throws ? Promise.reject(new Error("down")) : Promise.resolve(result); } }),
+      rpc: async (fn) => (fn === "a2_status" ? { data: opts.status ?? { active: true }, error: null } : { data: opts.a2Rows ?? [], error: null }),
+    };
+  };
+  const row = (tenant_id, lease_id, start_date, end_date = null) => ({ tenant_id, lease_id, leases: { id: lease_id, start_date, end_date } });
+
+  test("embeds only columns that exist on production's leases table", async () => {
+    const c = leaseClient({ data: [], error: null });
+    await F.fetchLeaseContext(c);
+    const [table, cols] = c.calls[0];
+    assert.equal(table, "lease_tenants");
+    const embed = /leases\(([^)]*)\)/.exec(cols);
+    assert.ok(embed, "embeds leases(...)");
+    const leaseCols = embed[1].split(",").map((x) => x.trim());
+    for (const col of leaseCols) assert.ok(PROD_LEASE_COLUMNS.has(col), `leases.${col} does not exist in production`);
+    assert.deepEqual(leaseCols, ["id", "start_date", "end_date"]);
+  });
+
+  test("current lease wins over a newer future lease and an older ended one", async () => {
+    const rows = [row(T1, L_OLD, "2025-01-01", "2025-12-31"), row(T1, L_NEXT, "2027-01-01"), row(T1, L_CUR, "2026-01-01", "2026-12-31")];
+    const ctx = await F.fetchLeaseContext(leaseClient({ data: rows, error: null }), { today: "2026-12-07" });
+    assert.equal(ctx.mode, "ok");
+    assert.equal(ctx.leaseByTenant.get(T1), L_CUR);
+  });
+
+  test("current window is inclusive on both start_date and end_date", async () => {
+    const onStart = await F.fetchLeaseContext(leaseClient({ data: [row(T1, L_NEXT, "2027-01-01"), row(T1, L_CUR, "2026-12-07")], error: null }), { today: "2026-12-07" });
+    assert.equal(onStart.leaseByTenant.get(T1), L_CUR);
+    const onEnd = await F.fetchLeaseContext(leaseClient({ data: [row(T1, L_NEXT, "2027-01-01"), row(T1, L_CUR, "2026-01-01", "2026-12-07")], error: null }), { today: "2026-12-07" });
+    assert.equal(onEnd.leaseByTenant.get(T1), L_CUR);
+  });
+
+  test("no current lease → most recent start_date (upcoming beats ended)", async () => {
+    const rows = [row(T1, L_OLD, "2025-01-01", "2025-12-31"), row(T1, L_NEXT, "2027-01-01")];
+    const ctx = await F.fetchLeaseContext(leaseClient({ data: rows, error: null }), { today: "2026-12-07" });
+    assert.equal(ctx.leaseByTenant.get(T1), L_NEXT);
+  });
+
+  test("co-tenants on the same lease → one primary, the rest in coTenantIds", async () => {
+    const ctx = await F.fetchLeaseContext(leaseClient({ data: [row(T1, L_CUR, "2026-01-01"), row(T2, L_CUR, "2026-01-01")], error: null }), { today: "2026-12-07" });
+    assert.equal(ctx.leaseByTenant.get(T1), L_CUR);
+    assert.equal(ctx.leaseByTenant.get(T2), L_CUR);
+    assert.deepEqual([...ctx.coTenantIds], [T2]);
+  });
+
+  test("query error / bad data / throw → mode 'error', never an 'ok' empty result", async () => {
+    const missingColumn = { data: null, error: { code: "42703", message: "column leases_1.status does not exist" } };
+    for (const c of [leaseClient(missingColumn), leaseClient({ data: null, error: null }), leaseClient(null, { throws: true })]) {
+      const ctx = await F.fetchLeaseContext(c);
+      assert.equal(ctx.mode, "error");
+      assert.equal(ctx.leaseByTenant.size, 0);
+      assert.equal(ctx.coTenantIds.size, 0);
+    }
+    assert.equal((await F.fetchLeaseContext(leaseClient({ data: [], error: null }))).mode, "ok", "a readable empty table is 'ok'");
+  });
+
+  test("fetchLandlordBalances reports leaseContext 'ok' / 'error' alongside its balance mode", async () => {
+    const ok = await F.fetchLandlordBalances(leaseClient({ data: [row(T2, L_CUR, "2026-01-01")], error: null }));
+    assert.equal(ok.mode, "ledger"); assert.equal(ok.leaseContext, "ok");
+    assert.equal(ok.leaseByTenant.get(T2), L_CUR, "tenant with no A2 rows keeps its lease mapping");
+
+    const err = { data: null, error: { message: "column leases_1.status does not exist" } };
+    const led = await F.fetchLandlordBalances(leaseClient(err, { a2Rows: [{ tenant_id: T1, lease_id: L_CUR, balance_cents: 100 }] }));
+    assert.equal(led.mode, "ledger", "balances themselves are still valid");
+    assert.equal(led.leaseContext, "error", "lease membership is flagged unavailable, not silently empty");
+    assert.equal(led.leaseByTenant.get(T1), L_CUR, "A2 lease ids still carried through");
+
+    assert.equal((await F.fetchLandlordBalances(leaseClient(err, { status: { active: false } }))).leaseContext, "error");
+    assert.equal((await F.fetchLandlordBalances(leaseClient({ data: [], error: null }, { status: { active: false } }))).leaseContext, "ok");
+  });
+});
+
+describe("fetchLeaseContext source guard", () => {
+  const src = readFileSync(new URL("../src/lib/tenantFinancials.js", import.meta.url), "utf8");
+  test("never embeds leases.status (column does not exist in production)", () => {
+    assert.doesNotMatch(src, /leases\([^)]*\bstatus\b[^)]*\)/);
+  });
+});
