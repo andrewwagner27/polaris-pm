@@ -55,10 +55,11 @@ function computeRentCollection(payments, units, tenants, now) {
     const d = new Date(p.paid_at || p.created_at);
     return d.getFullYear() === y && d.getMonth() === mo;
   };
-  // Security Deposit is a liability, not revenue — exclude from collection figures.
+  // Rent only: a late fee, utility or deposit payment is not rent collected (a deposit is a liability, not revenue).
+  // Older records without a category are treated as rent, as before.
   const isRentCategory = (p) => {
     const cat = String(p.category || "").trim().toLowerCase();
-    return cat !== "security deposit";
+    return cat === "" || cat === "rent";
   };
 
   let collectedCents = 0, processingCents = 0;
@@ -181,7 +182,7 @@ function RentCollectionCard({ data, loading, now }) {
               <div style={{
                 position: "absolute", inset: 0,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
+                fontSize: 12, fontWeight: 600, letterSpacing: "0.04em",
                 color: labelInFilled ? "#0B0D10" : C.textSub,
                 fontVariantNumeric: "tabular-nums",
                 pointerEvents: "none",
@@ -302,7 +303,7 @@ function ActionCenter({ attention, loading, navigate }) {
       {groups.map((g, gi) => (
         <div key={g.label}>
           {gi > 0 && <Divider/>}
-          <div style={{ padding: "10px 20px 4px", fontSize: 10, fontWeight: 700, color: C.textMuted, letterSpacing: "0.12em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ padding: "10px 20px 4px", fontSize: 10, fontWeight: 600, color: C.textMuted, letterSpacing: "0.12em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 7 }}>
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: g.dot, flexShrink: 0 }} aria-hidden="true"/>
             {g.label}
           </div>
