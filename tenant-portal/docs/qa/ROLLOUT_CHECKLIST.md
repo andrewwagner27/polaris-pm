@@ -24,7 +24,13 @@ Deploy in this order. Each step is safe on its own.
 1. [ ] **Edge Functions**:
    - `supabase functions deploy create-payment-intent`: the P0 overpayment fix and the applicable lease after renewal;
    - `supabase functions deploy stripe-webhook`: a late failure can no longer overwrite a success.
-2. [ ] **Vercel app**: merge the PR. It brings the Home fix, household messages, documents, the Lease panel and `api/stripe-webhook.js`.
+2. [ ] **Vercel app**: merge the PR. It brings:
+   - the Home fix, household messages, documents and the Lease panel;
+   - `api/stripe-webhook.js`;
+   - household email notifications (`api/notify`: `management_message`, `ticket_status`, `landlord_comment`);
+   - AI reply privacy (`api/classify-and-route.js`).
+
+   It needs the existing `RESEND_API_KEY` and `LANDLORD_EMAIL`, and no new environment variables.
    The app works with or without step 4: each new screen falls back to today's behaviour.
 3. [ ] If not already applied, the two financial migrations from `overnight-handoff/RELEASE_APPROVAL.md`
    (`STAGED_20261203000100…`, `STAGED_20261203000000…`), after their PREFLIGHT.
@@ -125,8 +131,10 @@ select lower(email), count(*) from tenants where coalesce(archived,false)=false 
   - Rent is shared: one person can pay all of it, or each pays a part.
   - The balance updates for everyone once a payment settles (3–5 business days for ACH).
   - Maintenance requests **and messages to management** are shared with everyone on the lease (after step 2.4).
+    - Questions to the AI assistant stay private to the person asking (management can review them).
     - Earlier private messages stay private.
-    - There are no email notifications for new messages, so check the portal.
+  - Everyone on the lease with a portal account gets an email when management sends a message, updates a request's status or comments on it. The email has a link to it.
+- [ ] Before the first real message, send one test message to a household you control and check that the email arrives and the link opens. Don't use a real tenant's household.
 - [ ] Don't create a second management/landlord account. Every landlord account sees **all** properties and tenants: there's no per-owner separation.
   - A hired property manager would see everything, including Financials and Stripe settings.
 

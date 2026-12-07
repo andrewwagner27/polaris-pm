@@ -42,7 +42,8 @@ async function signIn(page, email, landlord = false, pw = PASSWORD) {
 const text = async (page) => (await page.locator("body").innerText()).replace(/\s+/g, " ");
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 async function goto(page, route, settle = 2000) { await page.goto(APP + route); await page.waitForTimeout(settle); }
-async function sendTenant(page, body) {
+async function sendTenant(page, body, to = "management") {
+  await page.getByRole("radio", { name: to === "management" ? /Message management/ : /Ask the assistant/ }).click();
   await page.getByLabel("Message to Modus Property Management").fill(body);
   await page.getByRole("button", { name: "Send message" }).click();
   await page.getByText(body).first().waitFor({ timeout: 8000 });
@@ -70,9 +71,16 @@ for (const vp of ["320", "390", "1280"]) {
   await signIn(ava, "ava@test.invalid");
   await goto(ava, "/messages");
   const t = await text(ava);
-  ok(/shared with everyone on your lease/i.test(t) && t.includes("Ben") && t.includes("Cal"), `[${vp}] Ava's conversation says it is shared with Ben and Cal`);
+  ok(/Messages to management are shared with everyone on your lease/i.test(t) && t.includes("Ben") && t.includes("Cal") && /Questions to the assistant stay private/.test(t),
+    `[${vp}] Ava is told what is shared (management) and what is private (assistant)`);
   ok(t.includes("Welcome to the Modus portal, Unit 4"), `[${vp}] Ava sees management's household message`);
   await sendTenant(ava, `Ava at ${vp}: the hallway light is out`);
+  ok(psql(`select count(*) from messages where body = 'Ava at ${vp}: the hallway light is out' and lease_id is not null`) === "1", `[${vp}] sent to management = shared with the lease`);
+  if (vp === "390") {
+    await sendTenant(ava, "Private question: can I sublet my room?", "assistant");
+    ok(psql(`select count(*) from messages where body = 'Private question: can I sublet my room?' and lease_id is null`) === "1", "[390] a question to the assistant is stored private");
+    ok((await text(ava)).includes("Private to you"), "[390] Ava's own view labels it private");
+  }
   ok((await overflow(ava)) <= 1, `[${vp}] /messages has no horizontal overflow`);
   await goto(ava, "/documents");
   ok((await overflow(ava)) <= 1, `[${vp}] /documents has no horizontal overflow`);
@@ -88,6 +96,7 @@ await goto(ben, "/home", 2500);
 await goto(ben, "/messages");
 let bt = await text(ben);
 ok(bt.includes("Ava at 1280: the hallway light is out") && /Ava · your household/.test(bt), "Ben sees Ava's message, labelled with her name");
+ok(!bt.includes("can I sublet my room"), "Ben does NOT see Ava's private question to the assistant");
 await sendTenant(ben, "Ben: I can let the electrician in");
 ok(!ben.errors.length, `no page errors for Ben (${ben.errors.join(" | ")})`);
 
@@ -97,6 +106,7 @@ await ll.getByText("Ava, Ben and Cal").first().click(); await ll.waitForTimeout(
 lt = await text(ll);
 ok(lt.includes("Ava at 320: the hallway light is out") && lt.includes("Ben: I can let the electrician in"), "the household thread holds both tenants' messages");
 ok(/Household of 3/.test(lt), "thread header says Household of 3");
+ok(lt.includes("can I sublet my room") && /Private · only Ava/.test(lt), "management can review Ava's assistant chat, marked private to Ava");
 const reply = "Management: electrician booked for Thursday 10 AM";
 await composer().fill(reply);
 await ll.getByRole("button", { name: "Send message" }).last().click();

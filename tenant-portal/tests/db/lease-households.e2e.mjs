@@ -17,9 +17,13 @@ const ZED = "00000000-0000-0000-0000-000000000b81", YAN = "00000000-0000-0000-00
 const S = {};
 let smtp;
 const rpc = (fn, token, body = {}) => rest(`/rpc/${fn}`, { method: "POST", token, body });
-const say = async (who, body) => {        // MessagingScreen.jsx insert, request for request
+// MessagingScreen.jsx insert, request for request. "Message management" (default here) sends the tenant's current
+// lease id to ask for the household conversation; "Ask the assistant" ({ private: true }) sends none.
+const say = async (who, body, { private: priv = false } = {}) => {
+  const tenantId = T[who] ?? S[who].tenantId;
+  const lease = priv ? null : (await rpc("my_current_lease", S[who].token, { p_tenant: tenantId })).json;
   const r = await rest("/messages", { method: "POST", token: S[who].token, headers: { Prefer: "return=representation" },
-    body: { sender_id: S[who].userId, recipient_id: LANDLORD.id, tenant_id: T[who] ?? S[who].tenantId, body } });
+    body: { sender_id: S[who].userId, recipient_id: LANDLORD.id, tenant_id: tenantId, body, ...(lease ? { lease_id: lease } : {}) } });
   assert.equal(r.status, 201, `${who} could not send: ${JSON.stringify(r.json)}`);
   return r.json[0];
 };
@@ -116,11 +120,38 @@ describe("one conversation per lease", () => {
     assert.ok(!(await bodies("yan")).includes("Zed's last message"));
     assert.ok(!(await bodies("zed")).includes("Yan's first message"));
   });
-  test("AI replies (service role) join the asker's household conversation", async () => {
+  test("the AI's answer to a message sent to management joins the household conversation (classify-and-route copies its audience)", async () => {
+    const q = await say("noah", "Is our rent processing?");
+    assert.equal(q.lease_id, L.u1);
     const r = await rest("/messages", { method: "POST", token: SERVICE, headers: { Prefer: "return=representation" },
-      body: { sender_id: null, recipient_id: S.noah.userId, tenant_id: T.noah, body: "AI: your household's rent is processing.", agent_name: "Modus AI" } });
+      body: { sender_id: null, recipient_id: S.noah.userId, tenant_id: T.noah, lease_id: q.lease_id, body: "AI: your household's rent is processing.", agent_name: "Modus AI" } });
     assert.equal(r.status, 201); assert.equal(r.json[0].lease_id, L.u1);
     assert.ok((await bodies("maya")).includes("AI: your household's rent is processing."));
+  });
+  test("a private question to the assistant, and its answer, stay with the asker (and management); co-tenants never see them", async () => {
+    const before = { ava: await unread("ava"), ben: await unread("ben"), cal: await unread("cal") };
+    const q = await say("ava", "Can I sublet my room for the summer?", { private: true });
+    assert.equal(q.lease_id, null, "not stamped with the lease");
+    const a = await rest("/messages", { method: "POST", token: SERVICE, headers: { Prefer: "return=representation" },
+      body: { sender_id: null, recipient_id: S.ava.userId, tenant_id: T.ava, body: "AI: subletting needs written approval from management.", agent_name: "Modus AI" } });
+    assert.equal(a.json[0].lease_id, null, "the AI's answer to a private question is private");
+    for (const b of ["Can I sublet my room for the summer?", "AI: subletting needs written approval from management."]) {
+      assert.ok((await bodies("ava")).includes(b), "Ava has her own chat");
+      for (const who of ["ben", "cal"]) assert.ok(!(await bodies(who)).includes(b), `${who} must not see Ava's assistant chat`);
+      const ll = (await rest(`/messages?body=eq.${encodeURIComponent(b)}&select=id`, { token: S.landlord.token })).json;
+      assert.equal(ll.length, 1, "management can review it");
+    }
+    assert.equal(await unread("ava"), before.ava + 1, "the answer is unread for Ava");
+    assert.equal(await unread("ben"), before.ben, "and changes nothing for Ben");
+    assert.equal(await unread("cal"), before.cal);
+    const service = (await rest(`/messages?tenant_id=eq.${T.ben}&select=body`, { token: SERVICE })).json.map((m) => m.body);
+    assert.ok(!service.includes("Can I sublet my room for the summer?"), "the AI's history for Ben (by Ben's tenant record) never includes Ava's chat");
+  });
+  test("the AI cannot be used to post into the household: a service-role row is shared only if asked, and only into the tenant's own lease", async () => {
+    const r = await rest("/messages", { method: "POST", token: SERVICE, headers: { Prefer: "return=representation" },
+      body: { sender_id: null, recipient_id: S.sam.userId, tenant_id: T.sam, lease_id: L.u4, body: "AI: misfiled", agent_name: "Modus AI" } });
+    assert.equal(r.json[0].lease_id, L.u2, "re-derived from Sam's own lease");
+    assert.ok(!(await bodies("ava")).includes("AI: misfiled"));
   });
 });
 
@@ -222,7 +253,8 @@ describe("lease management (landlord) and its financial integrity", () => {
     assert.equal(psql(`select lease_id from payments where tenant_id='${T.sam}'`), newLease, "the payment and its lock are on the current lease");
   });
   test("renewal keeps the household's conversation history; new messages go to the renewed lease", async () => {
-    const before = await bodies("ava");
+    // the household's shared conversation (Ava's private assistant chat is hers alone and is not part of it)
+    const before = (await thread("ava")).filter((m) => m.lease_id).map((m) => m.body);
     assert.ok(before.includes("Thursday works for me."), "precondition: Ava sees Ben's earlier message");
     const r = await rpc("lease_renew", S.landlord.token, { p_lease: L.u4, p_start: "2026-12-01", p_end: "2027-11-30", p_monthly_rent: null });
     assert.equal(r.status, 200, JSON.stringify(r.json));
@@ -285,3 +317,41 @@ function psqlAs(userId, sql) {
   return psql(`begin; set local role authenticated; select set_config('request.jwt.claims', '{"sub":"${userId}","role":"authenticated"}', true), set_config('request.jwt.claim.sub', '${userId}', true); ${sql}; commit;`)
     .split("\n").filter((l) => /^\d+$/.test(l)).pop();
 }
+
+// The notification code's own queries, run against the real schema through PostgREST with the service role (as the
+// /api/notify function does). Email sending is replaced by a recorder: nothing leaves the machine.
+describe("household notifications (real schema, recorded sends)", () => {
+  const sendLog = [];
+  const send = async (args) => { sendLog.push(args); return { ok: true, data: { id: `em_${sendLog.length}` } }; };
+  let admin;
+  before(async () => {
+    const { createClient } = await import("@supabase/supabase-js");
+    admin = createClient("http://127.0.0.1:54321", SERVICE, { auth: { persistSession: false } });
+    // Production's maintenance_requests (created before this repo) relates to units: the existing ticket emails embed
+    // units(...). The reconstructed local table lacks that foreign key; add it here, locally, so the same query runs.
+    psql(`do $$ begin if not exists (select 1 from pg_constraint where conname = 'e2e_mr_unit_fk') then
+            alter table maintenance_requests add constraint e2e_mr_unit_fk foreign key (unit_id) references units(id); end if; end $$;
+          notify pgrst, 'reload schema'`);
+    await new Promise((r) => setTimeout(r, 1500));
+  });
+  test("a management message to Unit 4 emails Ava, Ben and Cal once each, with a link to the conversation", async () => {
+    const { managementMessage } = await import("../../api/_lib/messageNotify.js");
+    const id = psql(`select id from messages where body = 'Your maintenance appointment is Thursday.'`);
+    sendLog.length = 0;
+    const r = await managementMessage({ db: admin, send, caller: { role: "landlord", user: { id: LANDLORD.id } }, body: { message_id: id }, retryDelayMs: 0 });
+    assert.equal(r.status, "sent", JSON.stringify(r));
+    assert.deepEqual(sendLog.map((s) => s.to[0]).sort(), ["ava@test.invalid", "ben@test.invalid", "cal@test.invalid"]);
+    for (const s of sendLog) assert.match(s.html, /\/messages"/);
+    assert.ok(!sendLog.some((s) => /sam@|maya@|noah@/.test(s.to[0])), "nobody outside the household");
+  });
+  test("a maintenance status update on Ben's ticket emails every member, not only Ben", async () => {
+    const M = await import("../../api/_lib/maintenanceNotify.js");
+    const unit = psql(`select unit_id from tenants where id='${T.ben}'`);
+    const tk = psql(`insert into maintenance_requests (tenant_id, unit_id, title, status) values ('${T.ben}', '${unit}', 'Hallway light', 'in_progress') returning id`).split("\n")[0];
+    sendLog.length = 0;
+    const r = await M.ticketStatus({ db: admin, send, env: {}, caller: { role: "landlord", user: { id: LANDLORD.id } }, body: { ticket_id: tk }, retryDelayMs: 0 });
+    assert.equal(r.status, "sent", JSON.stringify(r));
+    assert.deepEqual(sendLog.map((s) => s.to[0]).sort(), ["ava@test.invalid", "ben@test.invalid", "cal@test.invalid"]);
+    for (const s of sendLog) assert.match(s.html, new RegExp(`/maintenance/${tk}"`));
+  });
+});

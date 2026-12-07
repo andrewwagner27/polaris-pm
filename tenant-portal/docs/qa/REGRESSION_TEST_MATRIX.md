@@ -99,7 +99,7 @@ For each page it checks for page errors, horizontal overflow, a blank page or st
 | Real-stack e2e (new) | — | 16 + 12 + 7 + 7, all pass with staged migrations |
 | `npm run build` | OK, 7/12 functions | OK, 7/12 functions |
 
-## Lease households (`tests/db/lease-households.e2e.mjs`, 24 tests; 1/24 without the migration, 24/24 with it)
+## Lease households (`tests/db/lease-households.e2e.mjs`, 28 tests; 1/28 without the migration, 28/28 with it)
 | ID | Workflow | Result |
 |---|---|---|
 | H1 | Each tenant resolves to their own current lease (1, 2, 3 tenants; former vs new household) | PASS |
@@ -121,8 +121,28 @@ For each page it checks for page errors, horizontal overflow, a blank page or st
 | H17 | Renewal keeps household conversation and documents; new messages go to the renewed lease | PASS |
 | H18 | End lease voids only not-yet-due rent; overlapping lease refused; new household lease | PASS |
 | H19 | Password reset from the emailed link; old password refused; unknown email gets the same answer | PASS |
+| H20 | Private question to the assistant + its answer: invisible to co-tenants, visible to management, unread unaffected for others | PASS |
+| H21 | AI answer to a message sent to management is shared; a service-role row can't be pushed into another lease | PASS |
+| H22 | Management message → recorded email to each of Ava, Ben, Cal (real schema, nothing sent) | PASS |
+| H23 | Maintenance status update on Ben's ticket → every member, link to the request (real schema) | PASS |
 
-## Household browser workflows (`tests/db/e2e/household-browser.mjs`, Chromium; 55/55)
+## Household notifications (`tests/household-notifications.test.mjs`, 10 unit tests)
+- Recipients:
+  - active members with an account and a valid email;
+  - archived members and not-yet-signed-up invitees skipped;
+  - duplicate addresses get one email;
+  - before the migration, the filer only.
+- Management message:
+  - one email per member, with the text and the `/messages` link;
+  - repeat requests reuse the same keys;
+  - a message with no lease goes to its tenant only;
+  - tenants, other landlords' messages, AI messages and bad ids are refused.
+- Maintenance:
+  - status update and management comment go to every member, with the `/maintenance/<id>` link and per-person keys;
+  - a co-tenant's reply alerts management; a stranger's is refused.
+
+## Household browser workflows (`tests/db/e2e/household-browser.mjs`, Chromium; 63/63)
+Includes the audience choice: sending to management stores it on the lease; a question to the assistant is stored private, marked "Private to you", and is not visible to Ben. The landlord sees it marked "Private · only Ava".
 Three-tenant conversation at 320, 390 and 1280px:
 - the household note;
 - management's message;

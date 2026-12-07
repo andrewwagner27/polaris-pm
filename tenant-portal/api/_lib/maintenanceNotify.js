@@ -24,6 +24,7 @@ import { sendSms, sendTenantSms, normalizePhone } from "./sms.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
 import { ownerTopic, specialistFor } from "./ownerRouting.js";
+import { householdRecipients, isHouseholdMember } from "./householdRecipients.js";
 
 // Fire-and-forget landlord SMS; never throws, logs only real errors (not "disabled").
 async function landlordSms(body, env) {
@@ -193,10 +194,13 @@ export async function maintenanceCreated({ db, send, sms = sendEmergencySms, env
   return { ...result, emergency: guidance, ...(priority ? { priority: priority.kind } : {}), ...(topic ? { topic: topic.topic } : {}), ...(smsStatus ? { sms: smsStatus } : {}) };
 }
 
-// A tenant replied on their own ticket. The comment must exist, be theirs, and be tenant-visible.
+// A tenant replied on their household's ticket (the filer, or a co-tenant on the same lease: tickets are shared
+// with the household). The comment must exist, be theirs, and be tenant-visible.
 export async function tenantComment({ db, send, env, caller, body, retryDelayMs }) {
   const t = await loadTicket(db, body?.ticket_id);
-  if (t.tenants?.user_id !== uid(caller)) throw new NotifyError(403, "Not your ticket");
+  if (t.tenants?.user_id !== uid(caller) && !(await isHouseholdMember(db, { anchorTenantId: t.tenant_id, userId: uid(caller) }))) {
+    throw new NotifyError(403, "Not your ticket");
+  }
   const c = await loadComment(db, body?.comment_id, t.id);
   if (c.author_id !== uid(caller) || c.visible_to_tenant !== true || (c.author_type ?? "tenant") !== "tenant") throw new NotifyError(403, "Not your comment");
   const label = "tenant reply";
@@ -243,13 +247,30 @@ async function loadComment(db, commentId, ticketId) {
 
 function requireLandlord(caller) { if (!isLandlord(caller)) throw new NotifyError(403, "Landlord access required"); }
 
+// Tenant-facing maintenance updates go to everyone on the ticket's lease (one email each), not only the filer.
+// Each recipient has their own idempotency key, so a retry or a double click never sends anyone a second copy.
+async function toHousehold({ db, send, t, keyBase, label, retryDelayMs, build }) {
+  const { recipients } = await householdRecipients(db, { anchorTenantId: t.tenant_id, anchor: t.tenants });
+  if (!recipients.length) return { status: "skipped", reason: "tenant has no valid email" };
+  const results = [];
+  for (const r of recipients) {
+    results.push(await deliver({ db, send, ticketId: t.id, to: [r.email], key: `${keyBase}:${r.tenantId}`, label: `${label} (${r.name || "tenant"})`, retryDelayMs, email: build(r) }));
+  }
+  return summarize(results);
+}
+// One status for the event, plus each recipient's outcome: "sent" if any was sent and none failed.
+function summarize(results) {
+  const by = (s) => results.filter((r) => r.status === s).length;
+  const status = by("failed") ? "failed" : by("unconfirmed") ? "unconfirmed" : by("sent") ? "sent" : "duplicate";
+  return { status, recipients: results.length, sent: by("sent"), duplicate: by("duplicate"), failed: by("failed"), unconfirmed: by("unconfirmed") };
+}
+
 export async function ticketStatus({ db, send, env, caller, body, retryDelayMs }) {
   requireLandlord(caller);
   const t = await loadTicket(db, body?.ticket_id);
-  const email = t.tenants?.email;
-  if (!isValidEmail(email)) return { status: "skipped", reason: "tenant has no valid email" };
-  const result = await deliver({ db, send, ticketId: t.id, to: [email], key: `ticket-status:${t.id}:${t.status}:${t.updated_at || ""}`, label: "status update to tenant", retryDelayMs,
-    email: T.ticketStatusEmail({ tenantName: t.tenants?.name, ticketTitle: t.title, status: t.status, ticketId: t.id }) });
+  const result = await toHousehold({ db, send, t, keyBase: `ticket-status:${t.id}:${t.status}:${t.updated_at || ""}`, label: "status update to tenant", retryDelayMs,
+    build: (r) => T.ticketStatusEmail({ tenantName: r.name, ticketTitle: t.title, status: t.status, ticketId: t.id }) });
+  if (result.status === "skipped") return result;
   // SMS tenant only for meaningful status changes they should act on.
   const s = String(t.status || "").toLowerCase();
   if (result.status !== "duplicate" && (s === "in_progress" || s === "resolved")) {
@@ -264,10 +285,9 @@ export async function landlordComment({ db, send, env, caller, body, retryDelayM
   const t = await loadTicket(db, body?.ticket_id);
   const c = await loadComment(db, body?.comment_id, t.id);
   if (c.visible_to_tenant !== true) throw new NotifyError(409, "Comment is not visible to the tenant");
-  const email = t.tenants?.email;
-  if (!isValidEmail(email)) return { status: "skipped", reason: "tenant has no valid email" };
-  const result = await deliver({ db, send, ticketId: t.id, to: [email], key: `landlord-comment:${c.id}`, label: "message to tenant", retryDelayMs,
-    email: T.landlordCommentEmail({ tenantName: t.tenants?.name, ticketTitle: t.title, commentBody: c.body, ticketId: t.id }) });
+  const result = await toHousehold({ db, send, t, keyBase: `landlord-comment:${c.id}`, label: "message to tenant", retryDelayMs,
+    build: (r) => T.landlordCommentEmail({ tenantName: r.name, ticketTitle: t.title, commentBody: c.body, ticketId: t.id }) });
+  if (result.status === "skipped") return result;
   if (result.status !== "duplicate") {
     await tenantSms(t.tenants?.phone, `[Modus] New message on your ticket "${t.title}". View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
   }

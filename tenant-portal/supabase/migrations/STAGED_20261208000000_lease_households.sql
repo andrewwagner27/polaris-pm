@@ -16,7 +16,12 @@
 -- 3. Shared maintenance (previously this file alone): wp1_tenant_owns_request() means "filed by me or a
 --    household member"; one SELECT policy on maintenance_requests. Internal comments stay landlord-only.
 -- 4. Lease conversation. messages.lease_id is set ON INSERT, by trigger, from the tenant the message is
---    filed under (callers cannot choose it). Members of that lease can read it. Rows that exist today keep
+--    filed under (callers cannot choose WHICH lease). Members of that lease can read it. What is shared:
+--      * every message from management (a staff sender) -> the household conversation;
+--      * a tenant's message only when they send it to management (the client asks by sending a lease_id;
+--        the trigger replaces it with the tenant's own current lease), and the AI's reply to it;
+--      * a tenant's question to the AI assistant, and the AI's answer, stay private (lease_id NULL): only that
+--        tenant and management can read them, as before. Rows that exist today keep
 --    lease_id NULL and stay private to their tenant (no historical message is exposed to anyone new). After a
 --    renewal the members keep reading the earlier lease's conversation (wp1_my_lease_ids).
 --    Individual unread state: message_reads (one "read up to" time per person per lease) +
@@ -40,7 +45,8 @@ DECLARE v_bad text;
 BEGIN
   SELECT string_agg(f, ', ') INTO v_bad FROM unnest(ARRAY[
     'public.wp1_tenant_owns_request(text)', 'public.wp1_my_property_ids()', 'public.wp1_my_tenant_ids()',
-    'public.is_landlord()', 'public.a2_today()', 'public.a2_cat(text)', 'public.a2_pay_rent_internal(uuid)']) f
+    'public.is_landlord()', 'public.a2_today()', 'public.a2_cat(text)', 'public.a2_pay_rent_internal(uuid)',
+    'public.wp1_is_staff_user(uuid)']) f
   WHERE to_regprocedure(f) IS NULL;
   IF v_bad IS NOT NULL THEN RAISE EXCEPTION 'lease households: missing prerequisite functions: %', v_bad; END IF;
   IF to_regclass('public.lease_tenants') IS NULL THEN
@@ -144,7 +150,13 @@ CREATE INDEX IF NOT EXISTS messages_lease_created_idx ON public.messages (lease_
 CREATE FUNCTION public.messages_stamp_lease() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
-  NEW.lease_id := CASE WHEN NEW.tenant_id IS NULL THEN NULL ELSE lease_current_for_tenant(NEW.tenant_id) END;
+  IF NEW.tenant_id IS NULL THEN
+    NEW.lease_id := NULL;
+  ELSIF NEW.sender_id IS NOT NULL AND public.wp1_is_staff_user(NEW.sender_id) THEN
+    NEW.lease_id := lease_current_for_tenant(NEW.tenant_id);            -- management -> the household
+  ELSIF NEW.lease_id IS NOT NULL THEN
+    NEW.lease_id := lease_current_for_tenant(NEW.tenant_id);            -- sent to management: MY lease, never another
+  END IF;                                                               -- otherwise private (assistant chat)
   RETURN NEW;
 END $$;
 REVOKE EXECUTE ON FUNCTION public.messages_stamp_lease() FROM PUBLIC, anon, authenticated;

@@ -58,6 +58,11 @@ export default function MessagingScreen() {
   const legacyUnread = messages.filter(message => !message.read && message.recipient_id === myUserId && !message.lease_id);
   const unread = { length: household.leaseId ? unreadTotal : legacyUnread.length };
   const sharedWith = othersSentence(household.members);
+  // Where the next message goes (only once the household conversation exists):
+  //   "assistant" — a private question to the AI assistant: not shared with anyone on the lease;
+  //   "household" — to management, in the conversation everyone on the lease shares.
+  const [audience, setAudience] = useState("assistant");
+  const toHousehold = !!household.leaseId && audience === "household";
   const [awaitingReply, setAwaitingReply] = useState(false); // typing indicator
   const [assistantIssue, setAssistantIssue] = useState(false); // last AI request failed (message still saved)
 
@@ -142,7 +147,8 @@ export default function MessagingScreen() {
     } finally { setMarkingRead(false); }
   }
 
-  async function sendMessage(text, clearDraft = false) {
+  // Asking for a person is always a message to management (shared with the household).
+  async function sendMessage(text, clearDraft = false, shareWithHousehold = toHousehold || text === TALK_TO_PERSON_MESSAGE) {
     if (!text.trim() || sending || !myUserIdRef.current || !tenantIdRef.current) return;
     setSending(true);
     setMessageError("");
@@ -154,6 +160,9 @@ export default function MessagingScreen() {
         recipient_id: landlordIdRef.current,
         tenant_id: tenantIdRef.current,
         body: text.trim(),
+        // Asks the database to post it in the household conversation; it stamps MY current lease (a client can't
+        // pick another). Without this the message stays private (only me and management).
+        ...(shareWithHousehold && householdRef.current.leaseId ? { lease_id: householdRef.current.leaseId } : {}),
       }).select().single();
 
       if (!error && data) {
@@ -217,7 +226,7 @@ export default function MessagingScreen() {
               }
             </div>
           </div>
-          <button onClick={() => sendMessage(TALK_TO_PERSON_MESSAGE)} disabled={sending}
+          <button onClick={() => { if (household.leaseId) setAudience("household"); sendMessage(TALK_TO_PERSON_MESSAGE); }} disabled={sending}
             style={{ minHeight:44, padding:"0 14px", background:C.gold, border:"none", borderRadius:22, fontSize:13, fontWeight:600, color:"#FFFFFF", cursor:"pointer", whiteSpace:"nowrap", fontFamily:"var(--m-font)", flexShrink:0 }}>
             Talk to a person
           </button>
@@ -225,7 +234,7 @@ export default function MessagingScreen() {
 
         {sharedWith && (
           <div role="note" data-household-note style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.5, flexShrink:0 }}>
-            This conversation is shared with everyone on your lease ({sharedWith}). Management sees one conversation for your household.
+            Messages to management are shared with everyone on your lease ({sharedWith}). Questions to the assistant stay private to you (management can review them).
           </div>
         )}
 
@@ -292,6 +301,7 @@ export default function MessagingScreen() {
                   </div>
                 </div>
                 <div style={{ fontSize:11, color:C.textMuted, textAlign:fromProperty?"left":"right", marginBottom:6, paddingLeft:fromProperty?34:0 }}>
+                  {household.leaseId && (item.lease_id ? <span data-msg-shared>Shared with your household · </span> : <span data-msg-private>Private to you · </span>)}
                   {new Date(item.created_at).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" })}
                 </div>
               </div>
@@ -336,7 +346,7 @@ export default function MessagingScreen() {
 
         {/* Quick replies */}
         <div role="group" aria-label="Suggested messages" style={{ padding:"8px 12px 6px", display:"flex", gap:8, overflowX:"auto", flexShrink:0, background:C.surface, borderTop:`1px solid ${C.border}`, scrollbarWidth:"none" }}>
-          <button className="t-quick" onClick={() => sendMessage(TALK_TO_PERSON_MESSAGE)}
+          <button className="t-quick" onClick={() => { if (household.leaseId) setAudience("household"); sendMessage(TALK_TO_PERSON_MESSAGE); }}
             style={{ minHeight:44, padding:"0 14px", background:C.goldBg, border:`1px solid ${C.gold}`, borderRadius:22, fontSize:13, color:C.gold, cursor:"pointer", whiteSpace:"nowrap", fontFamily:"var(--m-font)", fontWeight:600, flexShrink:0 }}>
             Talk to a person
           </button>
@@ -349,13 +359,24 @@ export default function MessagingScreen() {
         </div>
 
         {/* Input */}
+        {household.leaseId && (
+          <div role="radiogroup" aria-label="Who this message goes to" style={{ display:"flex", gap:6, padding:"8px 12px 0", background:C.surface, flexWrap:"wrap", flexShrink:0 }}>
+            {[["assistant", "Ask the assistant · private"], ["household", sharedWith ? `Message management · shared with ${sharedWith}` : "Message management"]].map(([v, label]) => (
+              <button key={v} type="button" role="radio" aria-checked={audience === v} onClick={() => setAudience(v)}
+                style={{ minHeight:36, padding:"0 12px", borderRadius:18, fontSize:12, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)", maxWidth:"100%", overflowWrap:"anywhere",
+                  background: audience === v ? C.goldBg : "transparent", border:`1px solid ${audience === v ? C.gold : C.border}`, color: audience === v ? C.gold : C.textSub }}>
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="msg-input-row" style={{ background:C.surface, borderTop:`1px solid ${C.border}`, padding:"10px 12px 12px", display:"flex", alignItems:"flex-end", gap:8, flexShrink:0 }}>
           <textarea
             value={input}
             onChange={e => setInput(e.target.value)}
             disabled={!tenantId}
             onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input, true); } }}
-            placeholder="Write a message…"
+            placeholder={!household.leaseId ? "Write a message…" : toHousehold ? "Message management (your household sees this)…" : "Ask the assistant (only you see this)…"}
             aria-label="Message to Modus Property Management"
             enterKeyHint="send"
             rows={1}

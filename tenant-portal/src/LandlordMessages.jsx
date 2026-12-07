@@ -7,6 +7,7 @@ import { useMessageScroll } from "./lib/messageScroll";
 import { usePropertyScope, ALL } from "./lib/propertyScope";
 import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
 import { buildHouseholdThreads, threadIdForMessage } from "./lib/leaseConversation";
+import { notifyHouseholdMessage } from "./notifications";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
 const C = {
@@ -65,25 +66,29 @@ function GhostBtn({ children, onClick, small }) {
 }
 
 // ─── Broadcast Modal ───────────────────────────────────────────────────────
-function BroadcastModal({ tenants, properties, landlordId, onClose, onSent }) {
+function BroadcastModal({ tenants, threads, properties, landlordId, onClose, onSent }) {
   const [propFilter, setPropFilter] = useState("all");
   const [body, setBody]             = useState("");
   const [sending, setSending]       = useState(false);
   const [error, setError]           = useState("");
 
   const recipients = propFilter === "all" ? tenants : tenants.filter(t => t.property_id === propFilter);
+  // One message per conversation: a household on one lease gets ONE copy (the database shares it with every
+  // member, and each member gets one email), not one per tenant.
+  const conversations = (threads || []).filter(th => propFilter === "all" || th.property_id === propFilter);
 
   async function send() {
     if (!body.trim()) { setError("Message cannot be empty."); return; }
     if (recipients.length === 0) { setError("No recipients."); return; }
     setSending(true);
-    const inserts = recipients.filter(t => t.user_id).map(t => ({
-      sender_id: landlordId, recipient_id: t.user_id, tenant_id: t.id, body: body.trim(),
+    const inserts = conversations.filter(th => th.user_id).map(th => ({
+      sender_id: landlordId, recipient_id: th.user_id, tenant_id: th.primaryTenantId, body: body.trim(),
     }));
     if (inserts.length === 0) { setError("None of the selected tenants have accepted their invite yet."); setSending(false); return; }
-    const { error } = await supabase.from("messages").insert(inserts);
+    const { data, error } = await supabase.from("messages").insert(inserts).select("id");
     setSending(false);
     if (error) { setError(error.message); return; }
+    for (const m of data || []) notifyHouseholdMessage({ messageId: m.id });   // emails; never throws
     onSent(inserts.length);
   }
 
@@ -109,7 +114,7 @@ function BroadcastModal({ tenants, properties, landlordId, onClose, onSent }) {
               style={{ width: "100%", minHeight: 100, padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", resize: "vertical" }} />
           </div>
           <div style={{ fontSize: 12, color: C.textSub }}>
-            Will be sent to {recipients.filter(t => t.user_id).length} tenant{recipients.filter(t => t.user_id).length !== 1 ? "s" : ""} who have accepted their invite.
+            Will be sent to {conversations.filter(th => th.user_id).length} conversation{conversations.filter(th => th.user_id).length !== 1 ? "s" : ""} ({recipients.filter(t => t.user_id).length} tenant{recipients.filter(t => t.user_id).length !== 1 ? "s" : ""} who have accepted their invite); each is emailed.
             {recipients.filter(t => !t.user_id).length > 0 && ` (${recipients.filter(t => !t.user_id).length} pending invite will be skipped)`}
           </div>
         </div>
@@ -318,6 +323,7 @@ export default function LandlordMessages() {
       setMessages(prev => prev.filter(m => m.id !== optimistic.id));
     } else if (data) {
       setMessages(prev => prev.map(m => m.id === optimistic.id ? data : m));
+      notifyHouseholdMessage({ messageId: data.id });   // email every member of the household; never throws
     }
   }
 
@@ -325,6 +331,7 @@ export default function LandlordMessages() {
   const totalUnread  = Object.values(unreadCounts).reduce((s, n) => s + n, 0);
   const activeMessages = activeTenant ? messages.filter(m => m.id?.toString().startsWith("temp-") || threadIdForMessage(m, threads) === activeId) : [];
   const tenantByUser = new Map(tenants.filter(t => t.user_id).map(t => [t.user_id, t]));
+  const tenantById = new Map(tenants.map(t => [t.id, t]));
   const household = (activeTenant?.members?.length || 0) > 1;
   // Only this conversation's history scrolls; polls and other threads' messages never move it.
   const { containerRef: historyRef, onScroll: onHistoryScroll, hasNew: hasNewMessage, markOwnSend, jumpToLatest } = useMessageScroll(activeId, activeMessages.length);
@@ -525,7 +532,7 @@ export default function LandlordMessages() {
                     </div>
                     <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
-                      {privateEarlier && <span title="Sent before shared household conversations: only this tenant and management can see it" style={{ color: C.textMuted }}>Private (earlier)</span>}
+                      {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Private · only {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]}</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
                         <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
@@ -585,7 +592,7 @@ export default function LandlordMessages() {
       </div>
 
       {showBroadcast && (
-        <BroadcastModal tenants={tenants} properties={properties} landlordId={landlordId}
+        <BroadcastModal tenants={tenants} threads={threads} properties={properties} landlordId={landlordId}
           onClose={() => setShowBroadcast(false)}
           onSent={count => { setShowBroadcast(false); setBroadcastSent(count); setTimeout(() => setBroadcastSent(null), 4000); }}
         />

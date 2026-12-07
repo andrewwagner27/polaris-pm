@@ -144,15 +144,15 @@ Its "14 landlord routes clean" result was not valid. The harness is fixed, and t
 
 | Level | Baseline (start of this phase) | Final |
 |---|---|---|
-| Unit tests: `npm test` | 1128/1128 | **1138/1138** |
+| Unit tests: `npm test` | 1128/1128 | **1148/1148** (incl. 10 new household-notification tests) |
 | DB tests: `npm run test:db` | 13/13 | **13/13** |
 | Build | OK | **OK**; Vercel functions unchanged (7/12) |
-| Real stack: `lease-households` (24 tests) | without the migration: 1/24 | **24/24** |
+| Real stack: `lease-households` (28 tests) | without the migration: 1/28 | **28/28** (incl. AI privacy and real-schema notification queries) |
 | Real stack: `shared-maintenance` | 12/12 | **12/12** |
 | Real stack: `payment-concurrency` | 7/7 | **7/7** |
 | Real stack: `payment-lifecycle` | 7/7 (intermittent race) | **7/7**, race fixed and unit-tested |
 | Real stack: `cotenant-signup` | 16/16 | **16/16** |
-| Browser: `household-browser` (Chromium, 320/390/1280) | — | **55/55** |
+| Browser: `household-browser` (Chromium, 320/390/1280) | — | **63/63** (incl. assistant vs management audience) |
 | Browser: `portal-sweep` (Chromium, 3 viewports, tenant + landlord) | 60/60, landlord half invalid | **60/60**, landlord signed in |
 | Stripe test mode, WebKit, production, live AI | BLOCKED | BLOCKED |
 
@@ -180,19 +180,74 @@ Policies the repo doesn't contain (production `messages` SELECT/UPDATE, `tenant_
 - the §3 policy checks.
 
 **Product limitations, documented and not changed:**
-- **No message notification emails.** The in-app unread badge is the only signal.
-  - Maintenance emails go to the person who filed the request only.
-  - Tell households to check the portal.
-- **The household conversation is shared by design:**
-  - Everything a tenant writes to management, or asks the AI, is visible to everyone on the lease.
-  - The screen says so.
-  - Earlier private messages stay private.
-  - There is no private channel. Use phone or email for private matters.
-- **Unpaid rent after a renewal:** rent still owed on the old lease is not payable through Pay Rent after the renewal starts. It stays on the old lease's record. Collect it before renewing, or enter it on the new lease.
+- **Notification preferences don't exist yet.**
+  - The Account screen's "Email notifications" and "SMS notifications" switches are not saved anywhere, and no code reads them.
+  - Every tenant-facing email is therefore sent to every applicable member. That's also how today's maintenance emails behave.
+  - Decide before release whether to hide those switches or make them work. See "Release update" below.
+- **Emails go only to members with a portal account.** Tenants who were invited but haven't signed up are skipped, because they have nothing to open yet.
+- **Co-tenants are not emailed about each other's replies.**
+  - Management is emailed about every tenant reply on a ticket.
+  - Other household members see those replies in the portal.
+- **Notification emails are triggered by the landlord's browser** right after a message or update is saved.
+  - If that request never reaches the server, the update is still saved and visible in the portal, but no email goes out.
+  - There is no sweep for missed tenant emails. Maintenance has one only for alerts to management.
+- **The AI assistant can file a maintenance request** when a tenant describes a repair. That request is shared with the household, as all requests are; the private chat itself is not. The assistant tells the tenant it filed one.
+- **Unpaid rent after a renewal** (existing limitation; the payment architecture is unchanged). See "Release update" below.
 - **The first tenant message in a household** that has never talked to management is addressed to the production landlord account (as today). Single-owner only.
 - **No landlord isolation:** any landlord account sees everything. Don't create a second management account.
 - **The landlord sign-in screen admits a fixed list of emails.**
 - **WebKit / Safari:** layout verified in Chromium mobile emulation only.
+
+## Release update: notifications and AI conversation privacy
+
+**1. Tenant notifications (implemented).** Existing email infrastructure only: Resend through `api/notify`, with escaped server-side templates and per-payload idempotency keys. No SMS, push or new platform.
+- **Management message → every household member.**
+  - The landlord inbox, and broadcast, raise `management_message { message_id }` after saving.
+  - The server checks that the caller is management and sent this message.
+  - Recipients are every non-archived member of the message's lease who has a portal account and a valid email (`api/_lib/householdRecipients.js`).
+  - Each person gets one email: the message text and a link to `/messages`.
+- **Maintenance updates → every household member.**
+  - Status changes (`ticket_status`) and management comments (`landlord_comment`) go to every member of the ticket's lease, not only the filer.
+  - Each email links to `/maintenance/<id>`.
+  - Internal notes are never emailed.
+  - SMS behaviour is unchanged: still the filer only, for status changes and replies.
+- **A co-tenant's reply on a shared ticket now alerts management.** Before, `tenant_comment` refused anyone but the filer, so the request returned 403.
+- **No duplicates:**
+  - One email per person per event. The idempotency key is `<event>:<record id>:<tenant id>`, plus a hash of the payload.
+  - Two records sharing an address get one email.
+  - Broadcast now writes one message per household instead of one per tenant. Otherwise a 3-person household would have received 3 copies in the shared conversation and 9 emails.
+- **Before the lease migration** the recipients fall back to exactly today's behaviour: the filer, or the tenant the message is filed under.
+
+**2. AI conversation privacy (fixed).** I checked first, and the earlier draft of this PR did **not** separate the two: the lease migration stamped every message with the lease, so a tenant's questions to the assistant, and its answers, would have been visible to co-tenants. Now:
+- **Management → tenant messages** are always on the lease, shared with the household.
+- **Tenant → management** messages are shared only when the tenant sends them to management.
+  - The screen has a two-way choice: "Ask the assistant · private" and "Message management · shared with …". "Talk to a person" always goes to management.
+  - The client asks for sharing by sending its lease id. The database replaces it with the tenant's own current lease, so nobody can post into another lease.
+- **Assistant chats stay private:** a tenant's questions to the assistant, and its answers, have no lease. Only that tenant and management can read them, as before.
+  - The tenant sees "Private to you" on those messages.
+  - The landlord sees "Private · only <name>".
+- **The AI's reply follows the message it answers** (`classify-and-route`, the fail-safe reply and the unanswered-message sweep): a private question gets a private answer; a message to management gets a shared one.
+- **What the AI can read:**
+  - conversation history from the asking tenant's own record only, so never a co-tenant's private chat;
+  - shared lease information through the existing lease-aware payment context and approved knowledge.
+
+  Unchanged, and verified by test.
+- Tests:
+  - On the real stack: Ava's private question and the AI's answer are invisible to Ben and Cal, visible to management, and leave Ben's unread count unchanged.
+  - A service-role row can't be pushed into another lease.
+  - In the browser: the private question is stored without a lease and Ben doesn't see it.
+
+**3. Outstanding balance on a lease after renewal (documented; payment architecture unchanged).**
+- **Today:**
+  - Renewing ends the old lease the day before the new one starts.
+  - From then on, Pay Rent and the Home balance price only the applicable (new) lease.
+  - Any charge still unpaid on the old lease stays on the old lease's ledger, visible to management in Financials, but tenants can't pay it in the portal.
+- **Operational workaround:**
+  - Collect anything outstanding before renewing.
+  - Or, after renewal, void the old charge with a reason and enter the same amount as a one-off charge on the new lease, so it's payable and the history shows both.
+- **Recommended future resolution** (separate, reviewed change): make Pay Rent's payable amount "all unpaid charges on every lease this household is a member of, oldest first", allocated to the oldest lease first.
+  - That needs `a2_pay_rent_internal`, the payment lock and receipt allocation to span leases.
+  - That's a payment-architecture change and deliberately out of scope.
 
 ## G. Ordered actions for you
 
