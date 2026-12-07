@@ -1,0 +1,100 @@
+# Clifton Manor tenant rollout checklist
+
+Work top to bottom. Don't invite anyone until sections 1–3 are complete.
+Every SQL block is read-only: run it in the Supabase SQL editor. Nothing here writes to production.
+
+## 1. Jaida's payment (Unit 12)
+- [ ] Check the PaymentIntent in the Stripe Dashboard: status **Succeeded**, amount $1,500.00,
+  application fee $75.00, destination is the owner's `acct_…`.
+- [ ] Check that Modus updated by itself, with nobody editing anything:
+  ```sql
+  select status, amount_cents, platform_fee_cents, stripe_application_fee_cents, stripe_transfer_destination,
+         lease_id, paid_at, created_at
+  from payments where stripe_payment_intent_id = '<pi_… from Stripe>';
+  ```
+  - Expect exactly **one** row with `status = 'paid'`, `paid_at` set and `lease_id` = the Unit 12 lease.
+  - If it still says `pending` after Stripe says Succeeded, look in Stripe → Developers → Webhooks → endpoint → **Recent deliveries**:
+    - A non-2xx delivery means the handler refused it, and Stripe will keep retrying.
+    - **Resend** the event once the cause is fixed. The handler is idempotent.
+- [ ] Log in as Jaida, then as Alisia: both Home screens should say **"You're paid up"**.
+  - If Alisia (who didn't pay) still shows $1,500, the co-tenant ledger migration is missing. See section 2.
+
+## 2. Deploy and verify the approved fixes (PR from `claude/modus-overnight-qa-wzbixh`)
+Deploy in this order. Each step is safe on its own.
+1. [ ] **Edge Function `create-payment-intent`**. This is the P0 co-tenant overpayment fix:
+   `supabase functions deploy create-payment-intent`.
+2. [ ] **Vercel app**: merge the PR. This brings the Home rent card fix and the client half of shared maintenance.
+   The app works with or without step 4.
+3. [ ] If not already applied, the two financial migrations from `overnight-handoff/RELEASE_APPROVAL.md`
+   (`STAGED_20261203000100…`, `STAGED_20261203000000…`), after their PREFLIGHT.
+4. [ ] **Migration `STAGED_20261208000000_lease_shared_maintenance.sql`** (shared maintenance; rollback file alongside it).
+5. [ ] Smoke test as the landlord and as one tenant: Home shows the real amount, not "Balance unavailable". Don't pay.
+
+Check which migrations production has (read-only):
+```sql
+select proname, md5(pg_get_functiondef(oid)) from pg_proc
+ where proname in ('a2_tenant_ledger','acquire_payment_token','a2_pay_rent_internal','wp1_my_lease_tenant_ids','wp1_tenant_owns_request');
+select count(*) filter (where pronargs = 2) as old_token_overload from pg_proc where proname = 'acquire_payment_token';
+```
+- `wp1_my_lease_tenant_ids` exists → shared maintenance is applied.
+- `old_token_overload = 0` → the token fix is applied.
+
+## 3. Confirm the policies the repo cannot show (read-only)
+These tables' tenant policies were created before the repo existed. Their behaviour decides co-tenant privacy.
+```sql
+select tablename, policyname, cmd, roles, qual, with_check from pg_policies
+ where tablename in ('messages','tenant_payment_methods','maintenance_requests','conversations','tenants')
+ order by tablename, policyname;
+```
+- [ ] **tenant_payment_methods**: tenants may read and write only rows whose `tenant_id` is their own record.
+  - Any `true`, unit-wide or property-wide condition is a **P0**. A co-tenant could see, and then charge, a lease-mate's bank account.
+- [ ] **messages**: tenant SELECT only where `tenant_id` is their own record (each co-tenant has a private thread).
+- [ ] **maintenance_requests**: no `anon` policy (the vendor portal uses the service role).
+
+## 4. Leases and rent: one lease per occupied unit, every co-tenant on it
+Modus has **no screen that creates leases or adds a person to one**. Leases were backfilled once on 2026-12-01.
+Anyone added to a unit afterwards is not on the lease, and sees $0 rent.
+```sql
+-- every active tenant and their lease (lease_id null = NOT on a lease → fix before inviting)
+select u.unit_number, t.name, t.email, t.archived, lt.lease_id, l.start_date, l.end_date
+from tenants t join units u on u.id = t.unit_id
+left join lease_tenants lt on lt.tenant_id = t.id left join leases l on l.id = lt.lease_id
+where coalesce(t.archived,false) = false order by u.unit_number::int, t.name;
+
+-- recurring rent: must be ONE active Rent schedule per lease, stamped with lease_id, amount = contract rent
+select u.unit_number, rc.tenant_id, rc.lease_id, rc.category, rc.amount, rc.start_date, rc.end_date
+from recurring_charges rc join tenants t on t.id = rc.tenant_id join units u on u.id = t.unit_id
+where rc.category ilike 'rent%' order by u.unit_number::int;
+
+-- tenants who share an email (only ONE of them can ever log in)
+select lower(email), count(*) from tenants where coalesce(archived,false)=false group by 1 having count(*) > 1;
+```
+- [ ] Every current tenant has a `lease_id`. Ask me (or a developer) to add any missing `lease_tenants` rows. There's no UI for this.
+- [ ] Each unit has **exactly one** Rent schedule with `lease_id` set, at the contract amount.
+  - Rent added per tenant from the landlord screen has no `lease_id`. On a shared lease that bills twice ($3,000), or shows $0 to the other co-tenant.
+- [ ] Every co-tenant has their **own** email address.
+- [ ] Opening balances: anything owed from the previous system, and any prepaid credit, must be entered as a charge or a credit before invites.
+  - Otherwise the first statement is wrong.
+  - Deposits are **not** rent: don't enter a deposit as a payment.
+
+## 5. Documents
+- [ ] Lease PDFs are stored **per tenant**. Upload the lease to **each** co-tenant's record (Tenants → tenant → Lease).
+  - A co-tenant can't open a lease uploaded to their lease-mate.
+- [ ] Modus has no property-wide, addendum or insurance document feature. Keep those in the previous system or send them by email for now.
+
+## 6. Invite
+- [ ] Invite **one** household first. Watch it complete onboarding (invite → password → unit → bank link → Home).
+- [ ] Tell co-tenants:
+  - Each person has their own login and their own bank account.
+  - Rent is shared: one person can pay all of it, or each pays a part.
+  - The balance updates for everyone once a payment settles (3–5 business days for ACH).
+  - Maintenance requests are shared within the household (after step 2.4); messages to management are private.
+- [ ] Don't create a second management/landlord account. Every landlord account sees **all** properties and tenants: there's no per-owner separation.
+  - A hired property manager would see everything, including Financials and Stripe settings.
+
+## 7. First month
+- [ ] Each day while ACH payments are processing:
+  - Landlord → Financials should match the Stripe Dashboard.
+  - No payment should stay `pending` more than 7 business days.
+- [ ] Keep the previous property management system running until every tenant has paid once through Modus.
+  Also wait until historical ledgers, deposits, documents and insurance records have been exported.
