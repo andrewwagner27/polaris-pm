@@ -12,7 +12,7 @@ P="psql -d $DB -v ON_ERROR_STOP=1 -q"
 $P -f tests/db/base_schema.sql
 for f in 20261103000000_a1_ledger_foundation 20261104000000_a2_receivables 20261104120000_a2_aging_stub 20261105000000_a3_financial_foundation \
          20261120000000_ach_idempotency_tokens 20261121000000_fix_idempotency_expiry \
-         20261201000000_lease_financial_boundary ${EXTRA_MIGRATIONS:-}; do
+         20261201000000_lease_financial_boundary 20261204000000_fix_14day_pending_window ${EXTRA_MIGRATIONS:-}; do
   $P -f "supabase/migrations/$f.sql" >/dev/null 2>"${TMPDIR:-/tmp}/mig.err" || { echo "migration $f failed:"; grep ERROR "${TMPDIR:-/tmp}/mig.err"; exit 1; }
 done
 echo "ok: $DB rebuilt"
