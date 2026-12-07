@@ -31,6 +31,8 @@ MIGS="20261103000000_a1_ledger_foundation 20261104000000_a2_receivables 20261104
 [ "${STAGED:-1}" = 1 ] && MIGS="$MIGS STAGED_20261203000000_co_tenant_ledger_receipts STAGED_20261203000100_acquire_payment_token_fix"
 for f in $MIGS; do $P -d modus_e2e -f "supabase/migrations/$f.sql" >/dev/null; done
 $P -d modus_e2e -f tests/db/tenant_auth_layer.sql >/dev/null
+$P -d modus_e2e -f supabase/migrations/20261117000000_vendor_credentials_private.sql >/dev/null
+for f in ${E2E_EXTRA:-}; do $P -d modus_e2e -f "supabase/migrations/$f.sql" >/dev/null; done
 $P -d modus_e2e -f tests/db/cotenant_fixture.sql >/dev/null
 docker run -d --name pgrst-e2e --network host -e PGRST_SERVER_PORT=3301 \
   -e PGRST_DB_URI=postgres://authenticator:auth@localhost:${PGPORT}/modus_e2e -e PGRST_DB_SCHEMAS=public \

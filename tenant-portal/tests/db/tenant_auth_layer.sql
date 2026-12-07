@@ -25,8 +25,19 @@ ALTER TABLE public.properties ADD COLUMN IF NOT EXISTS property_code text;
 ALTER TABLE public.units ADD COLUMN IF NOT EXISTS payment_due_day int DEFAULT 1;
 CREATE TABLE IF NOT EXISTS public.maintenance_requests (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid REFERENCES public.tenants(id), unit_id uuid,
-  title text, description text, category text, status text DEFAULT 'open', priority text, urgency text,
-  created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now());
+  category text, title text, description text, status text DEFAULT 'open', priority text, urgency text, photos text[],
+  resolved_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz DEFAULT now(), notes text,
+  vendor_name text, vendor_phone text, vendor_email text, vendor_token text, vendor_pin text, vendor_token_expires_at timestamptz,
+  scheduled_date date, scheduled_time text, cost numeric, property_name text, availability text, entry_instructions text,
+  invoice_url text, invoice_notes text, nte_amount numeric, quote_amount numeric, quote_notes text, quote_submitted_at timestamptz,
+  quote_approved_at timestamptz, quote_approved_by text, work_order_accepted_at timestamptz, work_order_accepted_by text,
+  work_order_accepted_ip text, invoice_amount numeric, receipts jsonb, owner_approval_required boolean DEFAULT false,
+  owner_approved_at timestamptz, billable_to_tenant boolean DEFAULT false, is_emergency boolean DEFAULT false,
+  ai_generated boolean DEFAULT false, ai_intent_summary text);
+CREATE TABLE IF NOT EXISTS public.maintenance_comments (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), request_id uuid REFERENCES public.maintenance_requests(id),
+  author_id uuid, author_name text, author_type text, body text, visible_to_tenant boolean DEFAULT true,
+  created_at timestamptz DEFAULT now());
 CREATE TABLE IF NOT EXISTS public.messages (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(), tenant_id uuid REFERENCES public.tenants(id),
   sender_id uuid, recipient_id uuid, body text, read boolean DEFAULT false, created_at timestamptz DEFAULT now());
@@ -128,3 +139,34 @@ CREATE TRIGGER tenants_no_staff_link
 -- Tenants read their own unit/property (portal header); production scopes these with RLS too.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY profiles_self ON public.profiles FOR SELECT TO authenticated USING (id = auth.uid() OR is_landlord());
+
+-- ── maintenance: verbatim wp1 helpers (20261108120000 §2.1) ───────────────────────────────
+CREATE OR REPLACE FUNCTION public.wp1_my_tenant_ids() RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT id FROM tenants WHERE user_id = auth.uid();
+$$;
+CREATE OR REPLACE FUNCTION public.wp1_tenant_owns_request(p text) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM maintenance_requests r JOIN tenants t ON t.id = r.tenant_id
+                 WHERE r.id::text = p AND t.user_id = auth.uid());
+$$;
+REVOKE EXECUTE ON FUNCTION public.wp1_my_tenant_ids(), public.wp1_tenant_owns_request(text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.wp1_my_tenant_ids(), public.wp1_tenant_owns_request(text) TO authenticated;
+-- reconstructed (production, pre-repo; "RLS lets a tenant read and insert their OWN tickets", 20261117 header)
+ALTER TABLE public.maintenance_requests ENABLE ROW LEVEL SECURITY;
+CREATE POLICY mr_landlord_all ON public.maintenance_requests TO authenticated USING (is_landlord()) WITH CHECK (is_landlord());
+CREATE POLICY mr_tenant_read_own ON public.maintenance_requests FOR SELECT TO authenticated
+  USING (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
+CREATE POLICY mr_tenant_insert_own ON public.maintenance_requests FOR INSERT TO authenticated
+  WITH CHECK (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
+CREATE POLICY mr_tenant_update_own ON public.maintenance_requests FOR UPDATE TO authenticated
+  USING (tenant_id IN (SELECT public.wp1_my_tenant_ids())) WITH CHECK (tenant_id IN (SELECT public.wp1_my_tenant_ids()));
+-- verbatim wp1 §2.6 comment policies (ALTERed there; created here)
+ALTER TABLE public.maintenance_comments ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "landlord can read all comments" ON public.maintenance_comments FOR SELECT TO authenticated USING (is_landlord());
+CREATE POLICY "tenant can read visible comments" ON public.maintenance_comments FOR SELECT TO authenticated
+  USING (visible_to_tenant = true AND public.wp1_tenant_owns_request(request_id::text));
+CREATE POLICY "authenticated can insert" ON public.maintenance_comments FOR INSERT TO authenticated
+  WITH CHECK (is_landlord() OR (
+    auth.uid() = author_id AND public.wp1_tenant_owns_request(request_id::text)
+    AND visible_to_tenant = true AND coalesce(author_type, 'tenant') = 'tenant'));
