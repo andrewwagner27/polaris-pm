@@ -66,6 +66,20 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "this invitation is for a different email address" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
+    // Role-safety guard: never downgrade a landlord or tenant to manager.
+    const { data: existing } = await admin
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+    const existingRole = existing?.role;
+    if (existingRole && existingRole !== "manager") {
+      return new Response(
+        JSON.stringify({ error: `cannot accept: account already has role '${existingRole}'` }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
+    }
+
     // Upsert the user's profile to role='manager'
     const { error: profileErr } = await admin
       .from("profiles")
