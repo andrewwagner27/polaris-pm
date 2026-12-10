@@ -123,15 +123,9 @@ CREATE TRIGGER manager_audit_append_only
   BEFORE UPDATE OR DELETE ON public.manager_audit_log
   FOR EACH ROW EXECUTE FUNCTION public.manager_audit_append_only();
 
--- updated_at triggers
-CREATE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+-- updated_at triggers (CREATE OR REPLACE in case it already exists from another migration)
+CREATE OR REPLACE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
-
-DO $$ BEGIN
-  IF to_regprocedure('public.set_updated_at()') IS NULL THEN
-    -- already created above
-  END IF;
-END $$;
 
 CREATE TRIGGER manager_approval_requests_updated_at
   BEFORE UPDATE ON public.manager_approval_requests
