@@ -540,17 +540,13 @@ function OwnerApprovalsPanel() {
   async function resolve(id, decision, note) {
     setSaving(true);
     const { data: { user } } = await supabase.auth.getUser();
+    // The status-transition guard trigger validates the transition and auto-stamps
+    // resolved_by/resolved_at. The audit trigger inserts into manager_audit_log
+    // atomically, so no separate insert is needed here.
     await supabase.from("manager_approval_requests").update({
       status: decision,
       resolution_note: note || null,
-      resolved_by: user.id,
-      resolved_at: new Date().toISOString(),
     }).eq("id", id);
-    await supabase.from("manager_audit_log").insert({
-      actor_id: user.id,
-      action: `approval_${decision}`,
-      details: { request_id: id, resolution_note: note || null },
-    }).catch(() => {});
     setResolving(null);
     setNoteText("");
     await load();

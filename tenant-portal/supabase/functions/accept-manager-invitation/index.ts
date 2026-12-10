@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     // Look up the invitation
     const { data: inv, error: invErr } = await admin
       .from("manager_invitations")
-      .select("id, email, status, expires_at")
+      .select("id, email, status, expires_at, accepted_by")
       .eq("token", token)
       .maybeSingle();
 
@@ -54,6 +54,10 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "invitation not found" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     if (inv.status !== "pending") {
+      // Idempotent retry: if this caller already accepted, return success instead of 409.
+      if (inv.status === "accepted" && inv.accepted_by === user.id) {
+        return new Response(JSON.stringify({ success: true, already_accepted: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
       return new Response(JSON.stringify({ error: `invitation is ${inv.status}` }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     if (new Date(inv.expires_at) < new Date()) {
