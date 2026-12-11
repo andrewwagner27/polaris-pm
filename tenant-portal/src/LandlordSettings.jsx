@@ -385,6 +385,14 @@ function TeamAccessPanel() {
     await load();
   }
 
+  async function revokeManagerAccess(managerId) {
+    // Calls a SECURITY DEFINER function that resets the manager's profile role,
+    // removes all property assignments, and revokes accepted invitations atomically.
+    const { error } = await supabase.rpc("revoke_manager_role", { p_manager_user_id: managerId });
+    if (error) { alert(`Failed to revoke access: ${error.message}`); return; }
+    await load();
+  }
+
   // Group assignments by manager; also seed entries for accepted managers with no assignments yet.
   const byManager = {};
   for (const inv of invitations) {
@@ -482,8 +490,12 @@ function TeamAccessPanel() {
           <div key={mgr.managerId} style={{ borderBottom: `1px solid ${C.border}` }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px 8px" }}>
               <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{mgr.email || `Manager ${mgr.managerId.slice(0, 8)}…`}</div>
-              <button onClick={() => { setAssigning({ managerId: mgr.managerId }); setAssignPropId(""); }}
-                style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>+ Assign Property</button>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <button onClick={() => { setAssigning({ managerId: mgr.managerId }); setAssignPropId(""); }}
+                  style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>+ Assign Property</button>
+                <button onClick={() => { if (window.confirm(`Revoke all access for ${mgr.email || mgr.managerId.slice(0,8)}? This removes their manager role and all property assignments.`)) revokeManagerAccess(mgr.managerId); }}
+                  style={{ background: "none", border: "none", fontSize: 12, color: C.red, cursor: "pointer", fontFamily: "var(--m-font)" }}>Revoke Access</button>
+              </div>
             </div>
             {assigning?.managerId === mgr.managerId && (
               <div style={{ padding: "0 20px 10px", display: "flex", gap: 8 }}>
@@ -534,7 +546,7 @@ function OwnerApprovalsPanel() {
 
   async function load() {
     const { data } = await supabase.from("manager_approval_requests")
-      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, resolved_at, properties(name)")
+      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, resolved_at, manager_response, manager_responded_at, properties(name)")
       .order("created_at", { ascending: false });
     setItems(data || []);
     setLoading(false);
@@ -591,19 +603,20 @@ function OwnerApprovalsPanel() {
               {item.description && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, lineHeight: 1.5 }}>{item.description}</div>}
               {item.recommendation && <div style={{ marginTop: 4, fontSize: 12, color: C.textMuted, fontStyle: "italic" }}>Manager recommends: {item.recommendation}</div>}
               {item.resolution_note && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px" }}>Resolution note: {item.resolution_note}</div>}
+              {item.manager_response && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px", borderLeft: `3px solid ${C.action}` }}><span style={{ fontWeight: 600 }}>Manager response:</span> {item.manager_response}</div>}
             </div>
             <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${STATUS_COLORS[item.status] || C.textMuted}18`, color: STATUS_COLORS[item.status] || C.textMuted, flexShrink: 0 }}>
               {item.status.replace(/_/g, " ")}
             </span>
           </div>
 
-          {/* Action buttons — only for pending */}
-          {item.status === "pending" && resolving?.id !== item.id && (
+          {/* Action buttons — pending, or info_requested after manager has responded */}
+          {(item.status === "pending" || (item.status === "info_requested" && item.manager_response)) && resolving?.id !== item.id && (
             <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
               {[
                 { label: "Approve", decision: "approved", color: C.green },
                 { label: "Decline", decision: "declined", color: C.red },
-                { label: "Need more info", decision: "info_requested", color: C.blue },
+                ...(item.status === "pending" ? [{ label: "Need more info", decision: "info_requested", color: C.blue }] : []),
               ].map(({ label, decision, color }) => (
                 <button key={decision}
                   onClick={() => { setResolving({ id: item.id, decision }); setNoteText(""); }}
