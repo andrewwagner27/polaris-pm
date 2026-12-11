@@ -81,7 +81,12 @@ async function ensureProfile(userId, role) {
 
 async function seedTenant(name, email, userId, unitId) {
   const { data: existing } = await admin.from("tenants").select("id").eq("email", email).maybeSingle();
-  if (existing) { log(`tenant exists  ${email}  ${existing.id}`); return existing.id; }
+  if (existing) {
+    // Always sync name so the Financials filter dropdown shows the expected label.
+    await admin.from("tenants").update({ name }).eq("id", existing.id);
+    log(`tenant exists  ${email}  ${existing.id}`);
+    return existing.id;
+  }
 
   const { data, error } = await admin.from("tenants").insert({
     name, email, user_id: userId, unit_id: unitId,
@@ -115,7 +120,9 @@ async function ensureLeaseTenant(leaseId, tenantId) {
 // ── Seed a pending payment ───────────────────────────────────────────────────
 
 async function seedPendingPayment(tenantId, leaseId) {
-  const { data: existing } = await admin.from("payments").select("id").eq("tenant_id", tenantId).eq("status", "pending").maybeSingle();
+  // Idempotent: check by the fixed stripe_payment_intent_id.
+  const { data: existing } = await admin.from("payments").select("id")
+    .eq("stripe_payment_intent_id", "pi_QA_TEST_PENDING_001").maybeSingle();
   if (existing) { log(`pending payment exists  ${existing.id}`); return existing.id; }
 
   const { data, error } = await admin.from("payments").insert({
