@@ -32,9 +32,10 @@
 
 export type Deps = {
   enabled: boolean;                // TWILIO_ENABLED === "true"
-  /** Look up a tenant's E.164 phone and their landlord's user ID */
+  /** Look up a tenant's E.164 phone, SMS consent, and their landlord's user ID */
   resolveTenant: (tenantId: string) => Promise<{
     phone_e164: string | null;
+    sms_consent: boolean;
     landlord_id: string | null;
     tenant_id: string;
   } | null>;
@@ -88,6 +89,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   if (!tenant.phone_e164) {
     return json({ error: "Tenant has no SMS phone number on file" }, 422);
+  }
+  if (!tenant.sms_consent) {
+    return json({ error: "Tenant has not consented to SMS" }, 422);
   }
   if (!tenant.landlord_id) {
     return json({ error: "Could not resolve landlord for tenant" }, 422);

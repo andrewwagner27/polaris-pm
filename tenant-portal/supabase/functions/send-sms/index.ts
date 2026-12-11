@@ -42,6 +42,7 @@ serve(async (req) => {
         .select(`
           id,
           phone_e164,
+          sms_consent,
           unit_id,
           units!inner(property_id, properties!inner(owner_email))
         `)
@@ -58,8 +59,9 @@ serve(async (req) => {
       const owner = ownerUser?.users?.find(u => u.email === ownerEmail);
 
       return {
-        tenant_id:  data.id,
-        phone_e164: data.phone_e164 ?? null,
+        tenant_id:   data.id,
+        phone_e164:  data.phone_e164 ?? null,
+        sms_consent: (data as any).sms_consent === true,
         landlord_id: owner?.id ?? null,
       };
     },
