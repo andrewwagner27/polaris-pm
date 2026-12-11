@@ -148,6 +148,15 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
   WHERE mpa.manager_user_id = auth.uid();
 $$;
 
+-- Returns all unit IDs in the manager's assigned properties.
+-- SECURITY DEFINER so the inner query on units bypasses units RLS,
+-- preventing the units->tenants->units infinite-recursion cycle.
+CREATE OR REPLACE FUNCTION public.my_manager_unit_ids()
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT u.id FROM units u
+  WHERE u.property_id IN (SELECT my_manager_property_ids());
+$$;
+
 -- Returns true if the current user is a manager assigned to the given property.
 CREATE FUNCTION public.is_manager_for(p_property_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
@@ -281,14 +290,10 @@ CREATE POLICY "manager can read assigned units"
   USING (property_id IN (SELECT my_manager_property_ids()));
 
 -- tenants: manager can read tenants in assigned property units
+-- Uses my_manager_unit_ids() (SECURITY DEFINER) to avoid units->tenants->units recursion.
 CREATE POLICY "manager can read assigned tenants"
   ON public.tenants FOR SELECT
-  USING (
-    unit_id IN (
-      SELECT u.id FROM units u
-      WHERE u.property_id IN (SELECT my_manager_property_ids())
-    )
-  );
+  USING (unit_id IN (SELECT my_manager_unit_ids()));
 
 -- leases: manager can read leases in assigned properties
 CREATE POLICY "manager can read assigned leases"

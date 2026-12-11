@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -336,8 +336,8 @@ function TeamAccessPanel() {
 
   async function load() {
     const [{ data: inv }, { data: asgn }, { data: props }] = await Promise.all([
-      supabase.from("manager_invitations").select("id, email, status, expires_at, created_at, token").order("created_at", { ascending: false }),
-      supabase.from("manager_property_assignments").select("id, manager_user_id, property_id, assigned_at, properties(name), profiles:manager_user_id(id)").order("assigned_at", { ascending: false }),
+      supabase.from("manager_invitations").select("id, email, status, expires_at, created_at, token, accepted_by").order("created_at", { ascending: false }),
+      supabase.from("manager_property_assignments").select("id, manager_user_id, property_id, assigned_at, properties(name)").order("assigned_at", { ascending: false }),
       supabase.from("properties").select("id, name").order("name"),
     ]);
     setInvitations(inv || []);
@@ -385,10 +385,15 @@ function TeamAccessPanel() {
     await load();
   }
 
-  // Group assignments by manager
+  // Group assignments by manager; also seed entries for accepted managers with no assignments yet.
   const byManager = {};
+  for (const inv of invitations) {
+    if (inv.status === "accepted" && inv.accepted_by) {
+      if (!byManager[inv.accepted_by]) byManager[inv.accepted_by] = { managerId: inv.accepted_by, email: inv.email, properties: [] };
+    }
+  }
   for (const a of assignments) {
-    if (!byManager[a.manager_user_id]) byManager[a.manager_user_id] = { managerId: a.manager_user_id, properties: [] };
+    if (!byManager[a.manager_user_id]) byManager[a.manager_user_id] = { managerId: a.manager_user_id, email: null, properties: [] };
     byManager[a.manager_user_id].properties.push(a);
   }
 
@@ -476,7 +481,7 @@ function TeamAccessPanel() {
         ) : Object.values(byManager).map(mgr => (
           <div key={mgr.managerId} style={{ borderBottom: `1px solid ${C.border}` }}>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px 8px" }}>
-              <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>Manager ID: {mgr.managerId.slice(0, 8)}…</div>
+              <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{mgr.email || `Manager ${mgr.managerId.slice(0, 8)}…`}</div>
               <button onClick={() => { setAssigning({ managerId: mgr.managerId }); setAssignPropId(""); }}
                 style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>+ Assign Property</button>
             </div>
