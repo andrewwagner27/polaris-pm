@@ -26,7 +26,7 @@ function SectionHeader({ title, count, action }) {
     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", borderBottom: `1px solid ${C.border}` }}>
       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{title}</span>
-        {count > 0 && <span style={{ fontSize: 10, fontWeight: 700, padding: "2px 7px", borderRadius: 10, background: "rgba(240,112,112,0.15)", color: C.red }}>{count}</span>}
+        {count > 0 && <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 7px", borderRadius: 10, background: "rgba(240,112,112,0.15)", color: C.red }}>{count}</span>}
       </div>
       {action && <button onClick={action.fn} style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>{action.label} →</button>}
     </div>

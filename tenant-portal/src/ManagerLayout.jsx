@@ -139,7 +139,7 @@ export default function ManagerLayout({ children, openMaintenance = 0, unreadMes
         <nav style={{ flex: 1, padding: "8px 10px", overflowY: "auto" }}>
           {NAV.map((section) => (
             <div key={section.section} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 9, fontWeight: 700, color: C.textMuted, letterSpacing: "0.14em", padding: "0 10px", marginBottom: 4 }}>{section.section}</div>
+              <div style={{ fontSize: 9, fontWeight: 600, color: C.textMuted, letterSpacing: "0.14em", padding: "0 10px", marginBottom: 4 }}>{section.section}</div>
               {section.items.map((item) => {
                 const active = isActive(item.path);
                 return (
@@ -196,7 +196,7 @@ export default function ManagerLayout({ children, openMaintenance = 0, unreadMes
                 aria-label={item.label} aria-current={active ? "page" : undefined}
               >
                 {badge > 0 && (
-                  <div style={{ position: "absolute", top: 2, right: "calc(50% - 14px)", width: 16, height: 16, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 9, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center" }}>
+                  <div style={{ position: "absolute", top: 2, right: "calc(50% - 14px)", width: 16, height: 16, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 9, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
                     {badge > 9 ? "9+" : badge}
                   </div>
                 )}

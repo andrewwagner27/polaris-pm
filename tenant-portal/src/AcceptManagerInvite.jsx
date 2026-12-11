@@ -146,7 +146,7 @@ export default function AcceptManagerInvite() {
       <div style={{ width: "100%", maxWidth: 420 }}>
         {/* Logo */}
         <div style={{ textAlign: "center", marginBottom: 32 }}>
-          <div style={{ fontSize: 22, fontWeight: 700, color: C.text, letterSpacing: "-0.5px" }}>
+          <div style={{ fontSize: 22, fontWeight: 600, color: C.text, letterSpacing: "-0.5px" }}>
             <span style={{ color: C.action }}>Modus</span> PM
           </div>
           <div style={{ fontSize: 13, color: C.textSub, marginTop: 4 }}>Property Manager Invitation</div>
