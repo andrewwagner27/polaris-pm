@@ -1,0 +1,142 @@
+/**
+ * send-sms/handler.ts
+ *
+ * Sends an outbound SMS from the Modus landlord number to a tenant.
+ * Called by the LandlordMessages UI (and optionally ManagerMessages) when
+ * the landlord/manager sends a message to a tenant who has an SMS channel.
+ *
+ * REQUEST (POST JSON):
+ *   {
+ *     "tenant_id": "uuid",          -- tenant to send to
+ *     "body": "text",               -- message body (≤1600 chars)
+ *     "idempotency_key": "string"   -- client-supplied key to prevent duplicate sends
+ *   }
+ *
+ * RESPONSE:
+ *   200 { "message_sid": "...", "message_id": "uuid" }
+ *   400 { "error": "..." }
+ *   409 { "error": "duplicate", "existing_message_id": "uuid" }
+ *
+ * SAFETY RULES
+ *   1. TWILIO_ENABLED must be "true" (env) — defaults to false. This prevents
+ *      accidental outbound SMS during development.
+ *   2. Opt-out check before every send. A message to an opted-out number is
+ *      persisted in Modus (audit trail) but NOT sent via Twilio.
+ *   3. Body is capped at 1600 chars (Twilio max for a single message, before
+ *      concatenation; we keep it simple and enforce this server-side).
+ *   4. Only callers with a valid Supabase JWT who are landlord or manager (for
+ *      their assigned properties) may send.
+ *   5. Live sending is guarded by TWILIO_ENABLED so the whole feature can be
+ *      built and tested before A2P 10DLC registration is complete.
+ */
+
+export type Deps = {
+  enabled: boolean;                // TWILIO_ENABLED === "true"
+  /** Look up a tenant's E.164 phone and their landlord's user ID */
+  resolveTenant: (tenantId: string) => Promise<{
+    phone_e164: string | null;
+    landlord_id: string | null;
+    tenant_id: string;
+  } | null>;
+  /** Check if a phone has opted out */
+  isOptedOut: (phone: string) => Promise<boolean>;
+  /** Persist the message to the messages table (always, even if not sent) */
+  persistMessage: (params: {
+    senderId: string;
+    recipientId: string;
+    tenantId: string;
+    body: string;
+    messageSid: string | null;
+    deliveryStatus: string;
+    source: string;
+    idempotencyKey: string;
+  }) => Promise<{ message_id: string } | { duplicate: true; existing_id: string }>;
+  /** Send via Twilio REST API — only called when enabled && not opted out */
+  sendViaTwilio: (params: {
+    to: string;
+    body: string;
+  }) => Promise<{ sid: string }>;
+  /** ID of the authenticated caller (landlord or manager user ID) */
+  callerId: string;
+};
+
+const MAX_BODY = 1600;
+
+export async function handle(req: Request, deps: Deps): Promise<Response> {
+  if (req.method !== "POST") {
+    return json({ error: "Method not allowed" }, 405);
+  }
+
+  let payload: { tenant_id?: string; body?: string; idempotency_key?: string };
+  try {
+    payload = await req.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+
+  const { tenant_id, body, idempotency_key } = payload;
+
+  if (!tenant_id)       return json({ error: "tenant_id required" }, 400);
+  if (!body?.trim())    return json({ error: "body required" }, 400);
+  if (!idempotency_key) return json({ error: "idempotency_key required" }, 400);
+
+  const trimmedBody = body.trim().slice(0, MAX_BODY);
+
+  // --- Resolve tenant ---
+  const tenant = await deps.resolveTenant(tenant_id);
+  if (!tenant) return json({ error: "Tenant not found" }, 404);
+
+  if (!tenant.phone_e164) {
+    return json({ error: "Tenant has no SMS phone number on file" }, 422);
+  }
+  if (!tenant.landlord_id) {
+    return json({ error: "Could not resolve landlord for tenant" }, 422);
+  }
+
+  // --- Opt-out check ---
+  const optedOut = await deps.isOptedOut(tenant.phone_e164);
+
+  // --- Determine what Twilio will do ---
+  let messageSid: string | null = null;
+  let deliveryStatus = "not_sent";
+
+  if (deps.enabled && !optedOut) {
+    try {
+      const result = await deps.sendViaTwilio({ to: tenant.phone_e164, body: trimmedBody });
+      messageSid = result.sid;
+      deliveryStatus = "queued";
+    } catch (err) {
+      console.error("send-sms: Twilio API error", err);
+      deliveryStatus = "failed";
+    }
+  } else if (optedOut) {
+    deliveryStatus = "opted_out";
+  } else {
+    deliveryStatus = "disabled";
+  }
+
+  // --- Persist message (always, even if not sent) ---
+  const persisted = await deps.persistMessage({
+    senderId:        deps.callerId,
+    recipientId:     tenant_id,
+    tenantId:        tenant_id,
+    body:            trimmedBody,
+    messageSid,
+    deliveryStatus,
+    source:          "sms",
+    idempotencyKey:  idempotency_key,
+  });
+
+  if ("duplicate" in persisted) {
+    return json({ error: "duplicate", existing_message_id: persisted.existing_id }, 409);
+  }
+
+  return json({ message_sid: messageSid, message_id: persisted.message_id });
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}

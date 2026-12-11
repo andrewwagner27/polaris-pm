@@ -218,7 +218,7 @@ export default function LandlordMessages() {
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
     const [{ data: tenantsData }, { data: propsData }] = await Promise.all([
-      supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
+      supabase.from("tenants").select("*, phone_e164, units(unit_number, property_id, properties(id, name))"),
       supabase.from("properties").select("*"),
     ]);
     const enriched = (tenantsData || []).map((t, i) => ({
@@ -289,6 +289,30 @@ export default function LandlordMessages() {
     setMessages(prev => [...prev, optimistic]);
     setInput("");
     markOwnSend();
+
+    // If the tenant has an SMS number, route through the send-sms Edge Function.
+    // The EF persists the message and handles Twilio; fall through to direct insert otherwise.
+    if (at.phone_e164) {
+      try {
+        const resp = await supabase.functions.invoke("send-sms", {
+          body: {
+            tenant_id:       at.id,
+            body:            text.trim(),
+            idempotency_key: `${lId}-${activeId}-${Date.now()}`,
+          },
+        });
+        setSending(false);
+        if (resp.error) {
+          setMessages(prev => prev.filter(m => m.id !== optimistic.id));
+        } else {
+          await fetchMessages();
+        }
+        return;
+      } catch {
+        // Network error — fall through to in-app insert
+      }
+    }
+
     const { data, error } = await supabase.from("messages").insert({ sender_id: lId, recipient_id: at.user_id, tenant_id: activeId, body: text.trim() }).select().single();
     setSending(false);
     if (error) {
@@ -495,6 +519,9 @@ export default function LandlordMessages() {
                     </div>
                     <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
+                      {item.source === "sms" && <span title="Sent via SMS" style={{ fontSize: 9, color: C.textMuted }}>SMS</span>}
+                      {item.sms_delivery_status === "failed" && <span title="SMS delivery failed" style={{ fontSize: 9, color: C.red }}>⚠ failed</span>}
+                      {item.sms_delivery_status === "delivered" && fromTenant && <span title="Delivered via SMS" style={{ fontSize: 9, color: C.green }}>✓ SMS</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
                         <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
