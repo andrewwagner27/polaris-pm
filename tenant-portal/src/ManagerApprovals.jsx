@@ -26,10 +26,13 @@ export default function ManagerApprovals() {
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({ kind: "maintenance_spend", title: "", description: "", recommendation: "", amount_cents: "", due_date: "", property_id: "" });
   const [filterStatus, setFilter] = useState("all");
+  const [responding, setResponding] = useState(null);
+  const [responseText, setResponseText] = useState("");
+  const [responseSaving, setResponseSaving] = useState(false);
 
   async function load() {
     const { data } = await supabase.from("manager_approval_requests")
-      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, properties(name)")
+      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, manager_response, manager_responded_at, properties(name)")
       .order("created_at", { ascending: false });
     setItems(data || []);
     setLoading(false);
@@ -54,6 +57,19 @@ export default function ManagerApprovals() {
     });
     if (!error) { setShowForm(false); setForm({ kind: "maintenance_spend", title: "", description: "", recommendation: "", amount_cents: "", due_date: "", property_id: "" }); await load(); }
     setSubmitting(false);
+  }
+
+  async function submitResponse(id) {
+    if (!responseText.trim()) return;
+    setResponseSaving(true);
+    await supabase.from("manager_approval_requests").update({
+      manager_response: responseText.trim(),
+      manager_responded_at: new Date().toISOString(),
+    }).eq("id", id);
+    setResponding(null);
+    setResponseText("");
+    await load();
+    setResponseSaving(false);
   }
 
   const filtered = filterStatus === "all" ? items : items.filter(i => i.status === filterStatus);
@@ -161,7 +177,37 @@ export default function ManagerApprovals() {
                 </div>
                 {item.resolution_note && (
                   <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px" }}>
-                    Owner: {item.resolution_note}
+                    <span style={{ fontWeight: 600 }}>Owner:</span> {item.resolution_note}
+                  </div>
+                )}
+                {item.manager_response && (
+                  <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px", borderLeft: `3px solid ${C.action}` }}>
+                    <span style={{ fontWeight: 600 }}>Your response:</span> {item.manager_response}
+                  </div>
+                )}
+                {/* Manager can respond when owner has requested more info */}
+                {item.status === "info_requested" && !item.manager_response && responding !== item.id && (
+                  <button onClick={() => { setResponding(item.id); setResponseText(""); }}
+                    style={{ marginTop: 8, background: "none", border: `1px solid ${C.blue}44`, borderRadius: 7, padding: "5px 12px", fontSize: 11, fontWeight: 600, color: C.blue, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+                    Provide Information
+                  </button>
+                )}
+                {responding === item.id && (
+                  <div style={{ marginTop: 10, background: C.raised, borderRadius: 8, padding: "12px 14px" }}>
+                    <div style={{ fontSize: 12, fontWeight: 500, color: C.text, marginBottom: 8 }}>Add your response to the owner</div>
+                    <textarea value={responseText} onChange={e => setResponseText(e.target.value)} rows={3}
+                      placeholder="Provide the information the owner requested…"
+                      style={{ width: "100%", background: C.surface, border: `1px solid ${C.borderStrong || "#3A414C"}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 12, fontFamily: "var(--m-font)", resize: "vertical", boxSizing: "border-box" }}/>
+                    <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+                      <button onClick={() => submitResponse(item.id)} disabled={responseSaving || !responseText.trim()}
+                        style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: (responseSaving || !responseText.trim()) ? "default" : "pointer", opacity: (responseSaving || !responseText.trim()) ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
+                        {responseSaving ? "Saving…" : "Submit Response"}
+                      </button>
+                      <button onClick={() => setResponding(null)}
+                        style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 12px", fontSize: 12, color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+                        Cancel
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>

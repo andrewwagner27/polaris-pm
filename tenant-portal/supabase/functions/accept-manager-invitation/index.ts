@@ -46,7 +46,7 @@ Deno.serve(async (req) => {
     // Look up the invitation
     const { data: inv, error: invErr } = await admin
       .from("manager_invitations")
-      .select("id, email, status, expires_at")
+      .select("id, email, status, expires_at, accepted_by")
       .eq("token", token)
       .maybeSingle();
 
@@ -54,6 +54,10 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "invitation not found" }), { status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     if (inv.status !== "pending") {
+      // Idempotent retry: if this caller already accepted, return success instead of 409.
+      if (inv.status === "accepted" && inv.accepted_by === user.id) {
+        return new Response(JSON.stringify({ success: true, already_accepted: true }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
       return new Response(JSON.stringify({ error: `invitation is ${inv.status}` }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
     if (new Date(inv.expires_at) < new Date()) {
@@ -64,6 +68,20 @@ Deno.serve(async (req) => {
     // Email must match (case-insensitive)
     if (user.email?.toLowerCase() !== inv.email.toLowerCase()) {
       return new Response(JSON.stringify({ error: "this invitation is for a different email address" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    // Role-safety guard: never downgrade a landlord or tenant to manager.
+    const { data: existing } = await admin
+      .from("profiles")
+      .select("role")
+      .eq("id", user.id)
+      .maybeSingle();
+    const existingRole = existing?.role;
+    if (existingRole && existingRole !== "manager") {
+      return new Response(
+        JSON.stringify({ error: `cannot accept: account already has role '${existingRole}'` }),
+        { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      );
     }
 
     // Upsert the user's profile to role='manager'

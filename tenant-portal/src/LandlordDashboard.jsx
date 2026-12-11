@@ -181,7 +181,7 @@ function RentCollectionCard({ data, loading, now }) {
               <div style={{
                 position: "absolute", inset: 0,
                 display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: 12, fontWeight: 700, letterSpacing: "0.04em",
+                fontSize: 12, fontWeight: 600, letterSpacing: "0.04em",
                 color: labelInFilled ? "#0B0D10" : C.textSub,
                 fontVariantNumeric: "tabular-nums",
                 pointerEvents: "none",
@@ -302,7 +302,7 @@ function ActionCenter({ attention, loading, navigate }) {
       {groups.map((g, gi) => (
         <div key={g.label}>
           {gi > 0 && <Divider/>}
-          <div style={{ padding: "10px 20px 4px", fontSize: 10, fontWeight: 700, color: C.textMuted, letterSpacing: "0.12em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 7 }}>
+          <div style={{ padding: "10px 20px 4px", fontSize: 10, fontWeight: 600, color: C.textMuted, letterSpacing: "0.12em", textTransform: "uppercase", display: "flex", alignItems: "center", gap: 7 }}>
             <span style={{ width: 6, height: 6, borderRadius: "50%", background: g.dot, flexShrink: 0 }} aria-hidden="true"/>
             {g.label}
           </div>
@@ -387,10 +387,16 @@ export default function LandlordDashboard() {
   const rentData = computeRentCollection(d.payments, d.units, d.tenants, now);
 
   // ── Portfolio Health KPIs ──
-  const occupiedSet  = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
+  const occupied = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
   const totalUnits   = d.units.length;
-  const occupiedCount= d.units.filter((u) => occupiedSet.has(u.id)).length;
+  const occupiedCount= d.units.filter((u) => occupied.has(u.id)).length;
   const vacantCount  = totalUnits - occupiedCount;
+
+  // Delinquent count from the ledger (never inferred from payment records).
+  const _pendingByLease = pendingByObligation(d.payments);
+  const delinquentCount = d.balances?.mode === "ledger"
+    ? d.tenants.filter((t) => !t.archived && effectiveStanding(t, d.balances, { today: now, pendingByLease: _pendingByLease }).status === "owes").length
+    : null;
   const occupancyPct = totalUnits > 0 ? Math.round((occupiedCount / totalUnits) * 100) : null;
 
   const activeMaint  = d.tickets.length;

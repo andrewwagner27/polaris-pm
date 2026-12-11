@@ -48,7 +48,7 @@ export default function ManagerMaintenance() {
   const load = useCallback(async () => {
     setLoading(true);
     let q = supabase.from("maintenance_requests")
-      .select(`id, title, description, status, priority, is_emergency, created_at, unit_id, notes, vendor_name, vendor_phone, scheduled_date, cost, owner_approval_required, owner_approved_at,
+      .select(`id, title, description, status, priority, is_emergency, created_at, unit_id, notes, vendor_name, scheduled_date, cost, owner_approval_required, owner_approved_at,
         tenants(name, email, phone),
         units(unit_number, properties(name, approval_threshold))`)
       .order("is_emergency", { ascending: false })
@@ -71,7 +71,7 @@ export default function ManagerMaintenance() {
         setSelected(found);
         setNoteText(found.notes || "");
         setVendorName(found.vendor_name || "");
-        setVendorPhone(found.vendor_phone || "");
+        setVendorPhone("");
         setScheduledDate(found.scheduled_date || "");
         setUpdateStatus(found.status);
       }

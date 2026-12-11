@@ -55,6 +55,7 @@ import VendorAccess           from "./VendorAccess";
 import VendorTicket           from "./VendorTicket";
 import TermsOfUse             from "./TermsOfUse";
 import PrivacyPolicy          from "./PrivacyPolicy";
+import AcceptManagerInvite    from "./AcceptManagerInvite";
 
 function ProtectedTenantRoute({ children }) {
   const [status, setStatus] = useState("loading");
@@ -95,6 +96,7 @@ export default function App() {
         <Route path="/vendor/ticket/:token" element={<VendorTicket/>}/>
         <Route path="/terms"           element={<TermsOfUse/>}/>
         <Route path="/privacy"         element={<PrivacyPolicy/>}/>
+        <Route path="/accept-invite"   element={<AcceptManagerInvite/>}/>
 
         {/* Tenant */}
         <Route path="/home"              element={<ProtectedTenantRoute><HomeDashboard/></ProtectedTenantRoute>}/>

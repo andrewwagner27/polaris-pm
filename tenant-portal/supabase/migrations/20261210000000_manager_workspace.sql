@@ -123,15 +123,9 @@ CREATE TRIGGER manager_audit_append_only
   BEFORE UPDATE OR DELETE ON public.manager_audit_log
   FOR EACH ROW EXECUTE FUNCTION public.manager_audit_append_only();
 
--- updated_at triggers
-CREATE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+-- updated_at triggers (CREATE OR REPLACE in case it already exists from another migration)
+CREATE OR REPLACE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN NEW.updated_at = now(); RETURN NEW; END $$;
-
-DO $$ BEGIN
-  IF to_regprocedure('public.set_updated_at()') IS NULL THEN
-    -- already created above
-  END IF;
-END $$;
 
 CREATE TRIGGER manager_approval_requests_updated_at
   BEFORE UPDATE ON public.manager_approval_requests
@@ -152,6 +146,15 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public
   FROM manager_property_assignments mpa
   JOIN profiles p ON p.id = auth.uid() AND p.role = 'manager'
   WHERE mpa.manager_user_id = auth.uid();
+$$;
+
+-- Returns all unit IDs in the manager's assigned properties.
+-- SECURITY DEFINER so the inner query on units bypasses units RLS,
+-- preventing the units->tenants->units infinite-recursion cycle.
+CREATE OR REPLACE FUNCTION public.my_manager_unit_ids()
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT u.id FROM units u
+  WHERE u.property_id IN (SELECT my_manager_property_ids());
 $$;
 
 -- Returns true if the current user is a manager assigned to the given property.
@@ -287,14 +290,10 @@ CREATE POLICY "manager can read assigned units"
   USING (property_id IN (SELECT my_manager_property_ids()));
 
 -- tenants: manager can read tenants in assigned property units
+-- Uses my_manager_unit_ids() (SECURITY DEFINER) to avoid units->tenants->units recursion.
 CREATE POLICY "manager can read assigned tenants"
   ON public.tenants FOR SELECT
-  USING (
-    unit_id IN (
-      SELECT u.id FROM units u
-      WHERE u.property_id IN (SELECT my_manager_property_ids())
-    )
-  );
+  USING (unit_id IN (SELECT my_manager_unit_ids()));
 
 -- leases: manager can read leases in assigned properties
 CREATE POLICY "manager can read assigned leases"
