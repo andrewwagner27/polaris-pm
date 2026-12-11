@@ -270,6 +270,176 @@ function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
   );
 }
 
+// ─── Billing Reconciliation Panel ──────────────────────────────────────────
+// Shows every unit with occupancy, expected rent, configured charges, duplicate flags,
+// and a preview-before-save bulk setup. Only occupied units with an active lease get charges.
+function BillingReconciliationPanel({ charges, units, tenantMap, onRefresh }) {
+  const [expanded,  setExpanded]  = useState(false);
+  const [preview,   setPreview]   = useState(null);
+  const [saving,    setSaving]    = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [saved,     setSaved]     = useState(false);
+
+  const tenants = Object.values(tenantMap);
+
+  const rows = (units || []).map(u => {
+    const unitTenants = tenants.filter(t => t.unit_id === u.id);
+    const unitCharges = charges.filter(c => { const t = tenantMap[c.tenant_id]; return t && t.unit_id === u.id; });
+    const today = new Date().toISOString().slice(0,10);
+    const rentCharges = unitCharges.filter(c => c.category === "Rent" && c.active !== false && (!c.end_date || c.end_date >= today));
+    const duplicateRent = rentCharges.length > 1;
+    const configured = rentCharges.reduce((s,c) => s + parseFloat(c.amount || 0), 0);
+    const expected = parseFloat(u.rent_amount || 0);
+    const mismatch = expected > 0 && configured > 0 && Math.abs(configured - expected) > 0.01;
+    const vacant = unitTenants.length === 0;
+    const needsSetup = !vacant && expected > 0 && rentCharges.length === 0;
+    return { unit: u, unitTenants, unitCharges, rentCharges, duplicateRent, configured, expected, mismatch, vacant, needsSetup };
+  }).sort((a,b) => {
+    const na = parseInt(a.unit.unit_number || "999",10), nb = parseInt(b.unit.unit_number || "999",10);
+    return isNaN(na)||isNaN(nb) ? String(a.unit.unit_number||"").localeCompare(String(b.unit.unit_number||"")) : na-nb;
+  });
+
+  const needsSetupCount = rows.filter(r => r.needsSetup).length;
+  const duplicateCount  = rows.filter(r => r.duplicateRent).length;
+  const mismatchCount   = rows.filter(r => r.mismatch).length;
+  const issueCount = needsSetupCount + duplicateCount + mismatchCount;
+
+  function buildPreview() {
+    const toCreate = rows
+      .filter(r => r.needsSetup && r.unitTenants.length > 0)
+      .map(r => ({ unit: r.unit, tenant: r.unitTenants[0], amount: r.expected }));
+    setPreview({ rows: toCreate });
+  }
+
+  async function confirmBulkSetup() {
+    if (!preview?.rows?.length) return;
+    setSaving(true); setSaveError("");
+    const today = new Date().toISOString().slice(0,10);
+    for (const row of preview.rows) {
+      const existing = charges.filter(c => { const t = tenantMap[c.tenant_id]; return t?.unit_id === row.unit.id && c.category === "Rent" && c.active !== false && (!c.end_date || c.end_date >= today); });
+      if (existing.length > 0) continue;
+      const { error } = await supabase.from("recurring_charges").insert({
+        tenant_id: row.tenant.id, category: "Rent", amount: row.amount,
+        start_date: today, end_date: null, active: true, status: "active",
+        frequency: "Monthly", note: "Bulk setup from reconciliation",
+      });
+      if (error) { setSaveError(`Unit ${row.unit.unit_number}: ${error.message}`); setSaving(false); return; }
+    }
+    const savedCount = preview.rows.length;
+    setSaving(false); setPreview(null); setSaved(savedCount);
+    onRefresh();
+    setTimeout(() => setSaved(false), 5000);
+  }
+
+  const statusColor = issueCount === 0 ? C.green : (needsSetupCount > 0 ? C.red : C.amber);
+
+  return (
+    <div style={{ marginBottom:20,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+      <button type="button" onClick={() => setExpanded(e => !e)}
+        style={{ width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 16px",background:C.raised,border:"none",cursor:"pointer",fontFamily:"var(--m-font)",textAlign:"left" }}>
+        <div style={{ display:"flex",alignItems:"center",gap:10 }}>
+          <span style={{ width:8,height:8,borderRadius:"50%",background:statusColor,display:"inline-block",flexShrink:0 }}/>
+          <span style={{ fontSize:14,fontWeight:600,color:C.text }}>Billing reconciliation</span>
+          {issueCount > 0
+            ? <span style={{ background:"rgba(240,112,112,0.15)",color:C.red,fontSize:11,padding:"2px 8px",borderRadius:10,fontWeight:600 }}>{issueCount} {issueCount===1?"issue":"issues"}</span>
+            : <span style={{ fontSize:12,color:C.textSub }}>All units reconciled</span>}
+        </div>
+        <span style={{ fontSize:11,color:C.textSub }}>{expanded?"▲ Hide":"▼ Show"}</span>
+      </button>
+
+      {expanded && (
+        <div style={{ padding:16 }}>
+          {saved && (
+            <div style={{ background:"rgba(114,176,42,0.1)",border:`1px solid rgba(114,176,42,0.3)`,borderRadius:8,padding:"10px 14px",fontSize:13,color:C.green,marginBottom:14 }}>
+              {saved} rent charge{saved===1?"":"s"} created. Run <code style={{ fontSize:11 }}>SELECT * FROM a2_generate_charges();</code> in Supabase SQL Editor to generate charge rows for this period.
+            </div>
+          )}
+          {saveError && <div style={{ background:"rgba(240,112,112,0.1)",border:`1px solid rgba(240,112,112,0.3)`,borderRadius:8,padding:"10px 14px",fontSize:13,color:C.red,marginBottom:14 }}>{saveError}</div>}
+
+          {needsSetupCount > 0 && !preview && (
+            <div style={{ background:"rgba(201,169,104,0.08)",border:`1px solid rgba(201,169,104,0.25)`,borderRadius:8,padding:"12px 14px",marginBottom:14,display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:10 }}>
+              <div>
+                <div style={{ fontSize:13,fontWeight:600,color:C.gold }}>{needsSetupCount} unit{needsSetupCount===1?"":"s"} missing rent charge</div>
+                <div style={{ fontSize:12,color:C.textSub,marginTop:2 }}>Uses authoritative rent from unit record. Review before confirming.</div>
+              </div>
+              <PrimaryBtn small onClick={buildPreview}>Preview bulk setup</PrimaryBtn>
+            </div>
+          )}
+
+          {preview && (
+            <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,marginBottom:14,overflow:"hidden" }}>
+              <div style={{ padding:"10px 14px",borderBottom:`1px solid ${C.border}`,display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:8 }}>
+                <span style={{ fontSize:13,fontWeight:600,color:C.text }}>Preview — charges to create</span>
+                <div style={{ display:"flex",gap:8 }}>
+                  <button type="button" onClick={() => setPreview(null)} style={{ background:"none",border:`1px solid ${C.border}`,color:C.textSub,fontSize:12,padding:"4px 12px",borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)" }}>Cancel</button>
+                  <PrimaryBtn small onClick={confirmBulkSetup} disabled={saving}>{saving?"Saving…":"Confirm & create"}</PrimaryBtn>
+                </div>
+              </div>
+              {preview.rows.length === 0
+                ? <div style={{ padding:14,fontSize:13,color:C.textSub }}>No new charges to create — all units already set up.</div>
+                : <table style={{ width:"100%",borderCollapse:"collapse",fontSize:13 }}>
+                    <thead><tr style={{ background:C.raised }}>
+                      {["Unit","Primary tenant","Monthly rent","Category"].map(h => <th key={h} style={{ padding:"8px 12px",textAlign:"left",fontWeight:500,color:C.textSub }}>{h}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {preview.rows.map(r => (
+                        <tr key={r.unit.id} style={{ borderTop:`1px solid ${C.border}` }}>
+                          <td style={{ padding:"8px 12px",color:C.text,fontWeight:600 }}>Unit {r.unit.unit_number}</td>
+                          <td style={{ padding:"8px 12px",color:C.textSub }}>{r.tenant.name}</td>
+                          <td style={{ padding:"8px 12px",color:C.gold,textAlign:"right",fontWeight:600 }}>{fmt(r.amount)}</td>
+                          <td style={{ padding:"8px 12px",color:C.textSub }}>Rent · Monthly · Ongoing</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>}
+            </div>
+          )}
+
+          <table style={{ width:"100%",borderCollapse:"collapse",fontSize:13 }}>
+            <thead><tr style={{ background:C.raised }}>
+              {["Unit","Occupancy","Expected rent","Configured","Status"].map(h => (
+                <th key={h} style={{ padding:"8px 10px",textAlign:"left",fontWeight:500,color:C.textSub,borderBottom:`1px solid ${C.border}` }}>{h}</th>
+              ))}
+            </tr></thead>
+            <tbody>
+              {rows.map(r => {
+                let statusText, sc;
+                if (r.vacant)         { statusText="Vacant";                                           sc=C.textMuted; }
+                else if (r.duplicateRent) { statusText=`Duplicate rent (${r.rentCharges.length})`;    sc=C.red; }
+                else if (r.mismatch)  { statusText=`Mismatch: ${fmt(r.configured)} vs ${fmt(r.expected)}`; sc=C.amber; }
+                else if (r.needsSetup){ statusText="No rent charge";                                   sc=C.red; }
+                else if (r.expected===0 && !r.vacant){ statusText="No unit rent on record";             sc=C.amber; }
+                else                  { statusText="";                                                  sc=C.green; }
+                return (
+                  <tr key={r.unit.id} style={{ borderBottom:`1px solid ${C.border}` }}>
+                    <td style={{ padding:"8px 10px",color:C.text,fontWeight:600 }}>Unit {r.unit.unit_number}</td>
+                    <td style={{ padding:"8px 10px",color:r.vacant?C.textMuted:C.textSub }}>{r.vacant?"Vacant":r.unitTenants.map(t=>t.name).join(" & ")}</td>
+                    <td style={{ padding:"8px 10px",color:r.expected>0?C.gold:C.textMuted,fontWeight:r.expected>0?600:400 }}>{r.expected>0?fmt(r.expected):"—"}</td>
+                    <td style={{ padding:"8px 10px",color:r.configured>0?C.text:C.textMuted }}>
+                      {r.configured>0?`${fmt(r.configured)}/mo`:"—"}
+                      {r.unitCharges.filter(c=>c.category!=="Rent").length>0 && <span style={{ fontSize:11,color:C.textSub,marginLeft:6 }}>+{r.unitCharges.filter(c=>c.category!=="Rent").length} other</span>}
+                    </td>
+                    <td style={{ padding:"8px 10px" }}>
+                      {statusText ? <span style={{ color:sc,fontWeight:statusText==="Vacant"?400:500,fontSize:12 }}>{statusText}</span>
+                                  : <span style={{ color:C.green,fontSize:12 }}>✓ Ready</span>}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {(duplicateCount > 0 || mismatchCount > 0) && (
+            <div style={{ marginTop:12,fontSize:12,color:C.textSub,background:C.raised,borderRadius:7,padding:"10px 12px" }}>
+              {duplicateCount>0 && <div>⚠ Duplicate rent charges — delete extras in the list below.</div>}
+              {mismatchCount>0 && <div>⚠ Amount mismatch — update charge amount to match unit record.</div>}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ─── Recurring Charges Tab ─────────────────────────────────────────────────
 function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) {
   const activeCharges = charges;
@@ -304,6 +474,7 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
 
   return (
     <div>
+      <BillingReconciliationPanel charges={charges} units={units||[]} tenantMap={tenantMap} onRefresh={onRefresh}/>
       <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16 }}>
         <div>
           <div style={{ fontSize:13,color:C.textSub }}>
