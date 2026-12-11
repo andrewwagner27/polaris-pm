@@ -49,13 +49,15 @@ export default function AccountScreen() {
 
   // Notifications
   const [emailNotif, setEmailNotif] = useState(true);
-  const [smsNotif,   setSmsNotif]   = useState(true);
+  const [smsConsent, setSmsConsent] = useState(false);
+  const [smsConsentSaving, setSmsConsentSaving] = useState(false);
 
   useEffect(() => {
     if (tenant) {
       setName(tenant.name || "");
       setPhone(tenant.phone || "");
       setEmail(tenant.email || "");
+      setSmsConsent(tenant.sms_consent === true);
     }
   }, [tenant]);
 
@@ -64,6 +66,17 @@ export default function AccountScreen() {
     await supabase.from("tenants").update({ name, phone }).eq("id", tenant.id);
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 3000);
+  }
+
+  async function toggleSmsConsent(newValue) {
+    setSmsConsentSaving(true);
+    setSmsConsent(newValue);
+    await supabase.from("tenants").update({
+      sms_consent: newValue,
+      sms_consent_at: new Date().toISOString(),
+      sms_consent_method: newValue ? "tenant-settings" : "tenant-opt-out",
+    }).eq("id", tenant.id);
+    setSmsConsentSaving(false);
   }
 
   async function changePassword() {
@@ -146,14 +159,26 @@ export default function AccountScreen() {
                 {/* Notification preferences */}
                 <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"24px" }}>
                   <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:16 }}>Notification Preferences</div>
-                  {[["Email notifications",emailNotif,setEmailNotif],["SMS notifications",smsNotif,setSmsNotif]].map(([label,val,set])=>(
-                    <div key={label} style={{ display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 0",borderBottom:`1px solid ${C.border}` }}>
-                      <span style={{ fontSize:13,color:C.text }}>{label}</span>
-                      <div onClick={()=>set(v=>!v)} style={{ width:40,height:22,borderRadius:11,background:val?C.gold:C.border,cursor:"pointer",transition:"background 0.2s",position:"relative",flexShrink:0 }}>
-                        <div style={{ position:"absolute",top:3,left:val?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                  <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",padding:"12px 0",borderBottom:`1px solid ${C.border}` }}>
+                    <span style={{ fontSize:13,color:C.text }}>Email notifications</span>
+                    <div onClick={()=>setEmailNotif(v=>!v)} style={{ width:40,height:22,borderRadius:11,background:emailNotif?C.gold:C.border,cursor:"pointer",transition:"background 0.2s",position:"relative",flexShrink:0 }}>
+                      <div style={{ position:"absolute",top:3,left:emailNotif?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                    </div>
+                  </div>
+                  <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",padding:"12px 0",borderBottom:`1px solid ${C.border}` }}>
+                    <div>
+                      <div style={{ fontSize:13,color:C.text }}>SMS text messages</div>
+                      <div style={{ fontSize:11,color:C.textMuted,marginTop:3,maxWidth:220 }}>
+                        {smsConsent
+                          ? "You will receive SMS messages. Reply STOP to any message to unsubscribe."
+                          : "Opt in to receive rent reminders and important notices by text."}
                       </div>
                     </div>
-                  ))}
+                    <div onClick={()=>!smsConsentSaving && toggleSmsConsent(!smsConsent)}
+                      style={{ width:40,height:22,borderRadius:11,background:smsConsent?C.gold:C.border,cursor:smsConsentSaving?"not-allowed":"pointer",transition:"background 0.2s",position:"relative",flexShrink:0,opacity:smsConsentSaving?0.6:1 }}>
+                      <div style={{ position:"absolute",top:3,left:smsConsent?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Sign out */}

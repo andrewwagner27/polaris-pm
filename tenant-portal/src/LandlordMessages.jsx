@@ -218,7 +218,7 @@ export default function LandlordMessages() {
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
     const [{ data: tenantsData }, { data: propsData }] = await Promise.all([
-      supabase.from("tenants").select("*, phone_e164, units(unit_number, property_id, properties(id, name))"),
+      supabase.from("tenants").select("*, phone_e164, sms_consent, units(unit_number, property_id, properties(id, name))"),
       supabase.from("properties").select("*"),
     ]);
     const enriched = (tenantsData || []).map((t, i) => ({
@@ -290,9 +290,9 @@ export default function LandlordMessages() {
     setInput("");
     markOwnSend();
 
-    // If the tenant has an SMS number, route through the send-sms Edge Function.
+    // If the tenant has an SMS number and has consented, route through the send-sms Edge Function.
     // The EF persists the message and handles Twilio; fall through to direct insert otherwise.
-    if (at.phone_e164) {
+    if (at.phone_e164 && at.sms_consent) {
       try {
         const resp = await supabase.functions.invoke("send-sms", {
           body: {

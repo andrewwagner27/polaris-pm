@@ -146,6 +146,12 @@ BEGIN
   INSERT INTO sms_opt_outs (phone_e164)
   VALUES (p_phone)
   ON CONFLICT (phone_e164) DO UPDATE SET opted_out_at = now(), opted_in_at = NULL;
+  -- Sync to tenants.sms_consent so send-sms enforcement stays in step
+  UPDATE tenants
+  SET sms_consent = false,
+      sms_consent_at = now(),
+      sms_consent_method = 'sms-stop'
+  WHERE phone_e164 = p_phone;
 END $$;
 
 -- Record opt-in (START command received)
@@ -153,6 +159,12 @@ CREATE OR REPLACE FUNCTION public.sms_record_opt_in(p_phone text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   UPDATE sms_opt_outs SET opted_in_at = now() WHERE phone_e164 = p_phone;
+  -- Sync to tenants.sms_consent so send-sms enforcement stays in step
+  UPDATE tenants
+  SET sms_consent = true,
+      sms_consent_at = now(),
+      sms_consent_method = 'sms-start'
+  WHERE phone_e164 = p_phone;
 END $$;
 
 -- ============================================================
