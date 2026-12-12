@@ -292,9 +292,9 @@ export default function LandlordMaintenance() {
   const [rejectTicket, setRejectTicket]   = useState(null);
   const [rejectNotes, setRejectNotes]     = useState("");
   const [rejecting, setRejecting]         = useState(false);
-  // Escape closes the top-most layer only: the confirm/rejection dialogs sit above the drawer.
-  const showConfirmRef = useRef(false), rejectOpenRef = useRef(false);
-  useEffect(() => { showConfirmRef.current = showConfirm; rejectOpenRef.current = !!rejectTicket; }, [showConfirm, rejectTicket]);
+  // Escape closes the top-most layer only: the dialogs and photo viewer sit above the drawer.
+  const showConfirmRef = useRef(false), otherOpenRef = useRef(false);
+  useEffect(() => { showConfirmRef.current = showConfirm; otherOpenRef.current = !!(rejectTicket || vendorTicket || lightbox); }, [showConfirm, rejectTicket, vendorTicket, lightbox]);
 
   // Missed-alert safety net: LandlordLayout runs the safety sweep on every management page.
   // The scoped loader fetches on mount and on every scope change; local edits update `tickets` optimistically.
@@ -333,7 +333,7 @@ export default function LandlordMaintenance() {
   useEffect(() => {
     if (!selected) return;
     drawerRef.current?.focus();
-    const onKey = (e) => { if (e.key === "Escape" && !showConfirmRef.current && !rejectOpenRef.current) closeDetail(); };
+    const onKey = (e) => { if (e.key === "Escape" && !showConfirmRef.current && !otherOpenRef.current) closeDetail(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps

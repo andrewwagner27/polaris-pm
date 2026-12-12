@@ -87,3 +87,12 @@ test("opening an invitation isn't 'registered' until setup is finished", async (
   await fetchUnfinished({ functions: { invoke: async () => ({ error: { message: "down" } }) } });
   assert.deepEqual([...lastUnfinished()], ["t1"], "a failed read keeps the last known answer");
 });
+
+test("dialogs opened from a ticket or tenant panel appear in front of it", () => {
+  const css = read("index.css");
+  const drawer = Number(/\.m-drawer \{[^}]*z-index: (\d+)/.exec(css)[1]), scrim = Number(/\.m-scrim \{[^}]*z-index: (\d+)/.exec(css)[1]);
+  assert.ok(scrim > 95 && drawer > scrim, "above the menus");
+  const layers = ["LandlordMaintenance.jsx", "AssignVendorModal.jsx"].flatMap((f) => [...read(f).matchAll(/inset: ?0,[^}]*?zIndex: ?(\d+)/g)].map((m) => Number(m[1])));
+  assert.equal(layers.length, 4, "photo viewer, confirm, request more work, assign vendor");
+  for (const z of layers) assert.ok(z > drawer, `dialog ${z} is above the panel ${drawer}`);
+});

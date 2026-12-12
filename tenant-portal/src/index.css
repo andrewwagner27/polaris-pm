@@ -131,13 +131,14 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 .m-page { padding: 28px 32px; max-width: 1440px; }
 @media (min-width: 721px) and (max-width: 1024px) { .m-page { padding: 24px !important; } }
 
-/* Drawer / sheet: right-hand slide-over on desktop, full-height sheet on phones. */
+/* Drawer / sheet: right-hand slide-over on desktop, full-height sheet on phones. Above the menus (95), below every
+   dialog (200+), because dialogs open from inside it. */
 @keyframes m-slide-in { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes m-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes m-fade-in  { from { opacity: 0; } to { opacity: 1; } }
-.m-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 400; overflow-y: auto;
+.m-drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(560px, 100vw); z-index: 160; overflow-y: auto;
   animation: m-slide-in .2s ease-out; overscroll-behavior: contain; }
-.m-scrim { position: fixed; inset: 0; z-index: 390; background: rgba(0,0,0,0.6); animation: m-fade-in .15s ease-out; }
+.m-scrim { position: fixed; inset: 0; z-index: 150; background: rgba(0,0,0,0.6); animation: m-fade-in .15s ease-out; }
 @media (max-width: 720px) {
   .m-drawer { width: 100vw; top: env(safe-area-inset-top); animation: m-sheet-in .22s ease-out;
     border-radius: 14px 14px 0 0; padding-bottom: env(safe-area-inset-bottom); }
