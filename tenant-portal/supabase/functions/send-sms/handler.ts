@@ -1,4 +1,4 @@
-/**
+﻿/**
  * send-sms/handler.ts
  *
  * Sends an outbound SMS from the Modus landlord number to a tenant.
@@ -8,7 +8,7 @@
  * REQUEST (POST JSON):
  *   {
  *     "tenant_id": "uuid",          -- tenant to send to
- *     "body": "text",               -- message body (≤1600 chars)
+ *     "body": "text",               -- message body (â‰¤1600 chars)
  *     "idempotency_key": "string"   -- client-supplied key to prevent duplicate sends
  *   }
  *
@@ -18,7 +18,7 @@
  *   409 { "error": "duplicate", "existing_message_id": "uuid" }
  *
  * SAFETY RULES
- *   1. TWILIO_ENABLED must be "true" (env) — defaults to false. This prevents
+ *   1. TWILIO_ENABLED must be "true" (env) â€” defaults to false. This prevents
  *      accidental outbound SMS during development.
  *   2. Opt-out check before every send. A message to an opted-out number is
  *      persisted in Modus (audit trail) but NOT sent via Twilio.
@@ -52,7 +52,7 @@ export type Deps = {
     source: string;
     idempotencyKey: string;
   }) => Promise<{ message_id: string } | { duplicate: true; existing_id: string }>;
-  /** Send via Twilio REST API — only called when enabled && not opted out */
+  /** Send via Twilio REST API â€” only called when enabled && not opted out */
   sendViaTwilio: (params: {
     to: string;
     body: string;
@@ -154,3 +154,5 @@ function json(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+

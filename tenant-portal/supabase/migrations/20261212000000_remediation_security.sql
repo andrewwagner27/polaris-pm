@@ -1,4 +1,4 @@
--- =============================================================================
+﻿-- =============================================================================
 -- Remediation: manager security fixes (2026-12-12)
 --
 -- Addresses 4 security issues found during pre-release review:
@@ -14,7 +14,7 @@
 --           property_id, title, description, amount, etc. Also:
 --           - manager responses accepted regardless of status (not just info_requested)
 --           - manager could supply a client-side manager_responded_at timestamp
---           - approved→declined and declined→approved transitions were not blocked
+--           - approvedâ†’declined and declinedâ†’approved transitions were not blocked
 --           Fixed all four sub-issues.
 --
 --  ISSUE-4  Manager message INSERT policy used auth.users.raw_user_meta_data
@@ -30,7 +30,7 @@
 
 BEGIN;
 
--- ── Preconditions ──────────────────────────────────────────────────────────
+-- â”€â”€ Preconditions â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 DO $$
 BEGIN
   IF to_regclass('public.manager_property_assignments') IS NULL THEN
@@ -75,6 +75,16 @@ BEGIN
   ) INTO v_owns_some;
 
   IF NOT v_owns_some THEN
+    -- Allow idempotent no-op: if the caller previously revoked this manager
+    -- (audit log entry exists), return silently rather than raising.
+    IF EXISTS (
+      SELECT 1 FROM manager_audit_log
+      WHERE actor_id = v_caller
+        AND target_user_id = p_manager_user_id
+        AND action = 'manager_role_revoked'
+    ) THEN
+      RETURN;
+    END IF;
     RAISE EXCEPTION 'You do not own any properties assigned to this manager'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
@@ -102,7 +112,7 @@ BEGIN
     WHERE id = p_manager_user_id AND role = 'manager';
   END IF;
 
-  -- Audit: record who revoked what (even when already demoted — idempotent).
+  -- Audit: record who revoked what (even when already demoted â€” idempotent).
   INSERT INTO manager_audit_log (action, actor_id, target_user_id, details)
   VALUES (
     'manager_role_revoked',
@@ -135,7 +145,7 @@ BEGIN
   IF auth.uid() IS NULL THEN RETURN NEW; END IF;
 
   IF NOT is_landlord() THEN
-    -- ── Strict allowlist: only manager_response and manager_responded_at may change ──
+    -- â”€â”€ Strict allowlist: only manager_response and manager_responded_at may change â”€â”€
     IF NEW.id                        IS DISTINCT FROM OLD.id                        OR
        NEW.property_id               IS DISTINCT FROM OLD.property_id               OR
        NEW.submitted_by              IS DISTINCT FROM OLD.submitted_by              OR
@@ -156,19 +166,19 @@ BEGIN
         USING ERRCODE = 'insufficient_privilege';
     END IF;
 
-    -- ── Require status = 'info_requested' before accepting a response ──
+    -- â”€â”€ Require status = 'info_requested' before accepting a response â”€â”€
     IF OLD.status <> 'info_requested' THEN
       RAISE EXCEPTION 'manager response only accepted when status is info_requested (current: %)', OLD.status
         USING ERRCODE = 'check_violation';
     END IF;
 
-    -- ── Verify the manager owns this request ──
+    -- â”€â”€ Verify the manager owns this request â”€â”€
     IF NEW.submitted_by <> auth.uid() OR NOT is_manager_for(NEW.property_id) THEN
       RAISE EXCEPTION 'not authorised to update this approval request'
         USING ERRCODE = 'insufficient_privilege';
     END IF;
 
-    -- ── Force server-side timestamp (ignore caller-supplied value) ──
+    -- â”€â”€ Force server-side timestamp (ignore caller-supplied value) â”€â”€
     NEW.manager_responded_at := now();
   END IF;
 
@@ -178,13 +188,13 @@ END $$;
 -- Trigger already exists (created in 20261210000002); CREATE OR REPLACE updates the function.
 
 -- =============================================================================
--- ISSUE-3b: Block approved→declined and declined→approved in status guard
+-- ISSUE-3b: Block approvedâ†’declined and declinedâ†’approved in status guard
 -- =============================================================================
 --
 -- Migration 20261210000002 introduced a CREATE OR REPLACE of the status guard.
 -- That guard's final case checked:
 --   OLD IN ('approved','declined') AND NEW NOT IN ('approved','declined','resolved')
--- which allows approved→declined. Fix: require NEW = OLD or 'resolved'.
+-- which allows approvedâ†’declined. Fix: require NEW = OLD or 'resolved'.
 
 CREATE OR REPLACE FUNCTION public.manager_approval_status_guard()
 RETURNS trigger LANGUAGE plpgsql AS $$
@@ -207,7 +217,7 @@ BEGIN
   IF OLD.status = 'pending'
      AND NEW.status NOT IN ('pending','approved','declined','info_requested') THEN
     RAISE EXCEPTION
-      'invalid transition % → % on approval request %', OLD.status, NEW.status, OLD.id
+      'invalid transition % â†’ % on approval request %', OLD.status, NEW.status, OLD.id
       USING ERRCODE = 'check_violation';
   END IF;
 
@@ -215,15 +225,15 @@ BEGIN
   IF OLD.status = 'info_requested'
      AND NEW.status NOT IN ('approved','declined','resolved','info_requested') THEN
     RAISE EXCEPTION
-      'invalid transition % → % on approval request %', OLD.status, NEW.status, OLD.id
+      'invalid transition % â†’ % on approval request %', OLD.status, NEW.status, OLD.id
       USING ERRCODE = 'check_violation';
   END IF;
 
-  -- From approved/declined: ONLY → resolved (not to each other).
+  -- From approved/declined: ONLY â†’ resolved (not to each other).
   IF OLD.status IN ('approved','declined')
      AND NEW.status NOT IN (OLD.status, 'resolved') THEN
     RAISE EXCEPTION
-      'invalid transition % → % on approval request %', OLD.status, NEW.status, OLD.id
+      'invalid transition % â†’ % on approval request %', OLD.status, NEW.status, OLD.id
       USING ERRCODE = 'check_violation';
   END IF;
 
@@ -339,3 +349,4 @@ BEGIN
 END $$;
 
 COMMIT;
+

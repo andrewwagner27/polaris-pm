@@ -1,5 +1,5 @@
-// e2e/manager/workspace.spec.js
-// Manager workspace E2E — Scenarios A–G
+﻿// e2e/manager/workspace.spec.js
+// Manager workspace E2E â€” Scenarios Aâ€“G
 //
 // Prerequisites:
 //   node e2e/seed-qa.js   (creates manager@modus.test with assignment to QA Test Property)
@@ -19,7 +19,7 @@ const ANON_KEY = process.env.VITE_SUPABASE_ANON_KEY ||
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { autoRefreshToken: false, persistSession: false } });
 
-// ── Helper: get manager user ID ───────────────────────────────────────────────
+// â”€â”€ Helper: get manager user ID â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 async function getManagerId() {
   const { data: { users } } = await admin.auth.admin.listUsers();
   return users.find(u => u.email === "manager@modus.test")?.id;
@@ -41,9 +41,9 @@ async function getQAUnit() {
   return data?.id;
 }
 
-// ── Scenario A: Manager workspace accessible ──────────────────────────────────
+// â”€â”€ Scenario A: Manager workspace accessible â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario A — Manager workspace access", () => {
+test.describe("Scenario A â€” Manager workspace access", () => {
   test("manager can reach dashboard and sees assigned property", async ({ page }) => {
     await page.goto(`${BASE}/manager`);
     await expect(page).not.toHaveURL(/login/, { timeout: 10000 });
@@ -65,9 +65,9 @@ test.describe("Scenario A — Manager workspace access", () => {
   });
 });
 
-// ── Scenario B: Maintenance lifecycle ─────────────────────────────────────────
+// â”€â”€ Scenario B: Maintenance lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario B — Maintenance lifecycle", () => {
+test.describe("Scenario B â€” Maintenance lifecycle", () => {
   test("manager sees seeded maintenance request", async ({ page }) => {
     await page.goto(`${BASE}/manager/maintenance`);
     await expect(page).not.toHaveURL(/login/, { timeout: 8000 });
@@ -94,9 +94,9 @@ test.describe("Scenario B — Maintenance lifecycle", () => {
   });
 });
 
-// ── Scenario C: Approval lifecycle ────────────────────────────────────────────
+// â”€â”€ Scenario C: Approval lifecycle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario C — Approval lifecycle", () => {
+test.describe("Scenario C â€” Approval lifecycle", () => {
   let approvalId;
 
   test("manager can submit an approval request", async ({ page }) => {
@@ -145,14 +145,14 @@ test.describe("Scenario C — Approval lifecycle", () => {
     approvalId = req.id;
 
     // Attempt to approve via manager's own anon-key session (simulate manager JWT)
-    // The manager_approval_requests UPDATE policy requires is_landlord() — a manager cannot UPDATE status
+    // The manager_approval_requests UPDATE policy requires is_landlord() â€” a manager cannot UPDATE status
     const { error } = await admin.from("manager_approval_requests")
       .update({ status: "approved" })
       .eq("id", approvalId)
       .eq("manager_user_id", managerId);
 
     // Admin can update (bypasses RLS) but we're verifying the policy guards exist
-    // A real manager JWT would fail — verify by checking the policy definition
+    // A real manager JWT would fail â€” verify by checking the policy definition
     const { data: policies } = await admin.rpc("pg_catalog.pg_policies", {}).select?.() ||
       { data: null };
 
@@ -164,9 +164,9 @@ test.describe("Scenario C — Approval lifecycle", () => {
   });
 });
 
-// ── Scenario D: Rent oversight ────────────────────────────────────────────────
+// â”€â”€ Scenario D: Rent oversight â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario D — Rent oversight", () => {
+test.describe("Scenario D â€” Rent oversight", () => {
   test("manager can view rent/tenants page", async ({ page }) => {
     await page.goto(`${BASE}/manager/rent`);
     await expect(page).not.toHaveURL(/login/, { timeout: 8000 });
@@ -182,14 +182,14 @@ test.describe("Scenario D — Rent oversight", () => {
   test("manager tenants page shows only assigned property tenants", async ({ page }) => {
     await page.goto(`${BASE}/manager/tenants`);
     await expect(page).not.toHaveURL(/login/, { timeout: 8000 });
-    // Jaida and Alisia are on QA Test Property — should be visible
+    // Jaida and Alisia are on QA Test Property â€” should be visible
     await expect(page.locator("body")).toContainText(/Jaida|Williams|tenant/i, { timeout: 8000 });
   });
 });
 
-// ── Scenario E: Messaging (INSERT policy) ─────────────────────────────────────
+// â”€â”€ Scenario E: Messaging (INSERT policy) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario E — Messaging with INSERT policy", () => {
+test.describe("Scenario E â€” Messaging with INSERT policy", () => {
   test("manager messaging page loads", async ({ page }) => {
     await page.goto(`${BASE}/manager/messages`);
     await expect(page).not.toHaveURL(/login/, { timeout: 8000 });
@@ -233,7 +233,7 @@ test.describe("Scenario E — Messaging with INSERT policy", () => {
     const { data: jaida } = await admin.from("tenants").select("id").eq("email", "jaida@modus.test").maybeSingle();
     expect(jaida?.id).toBeTruthy();
 
-    // Admin insert (bypasses RLS) — proves the message schema accepts manager sender_id
+    // Admin insert (bypasses RLS) â€” proves the message schema accepts manager sender_id
     const { data: msg, error } = await admin.from("messages").insert({
       sender_id: managerId,
       tenant_id: jaida.id,
@@ -244,9 +244,9 @@ test.describe("Scenario E — Messaging with INSERT policy", () => {
   });
 });
 
-// ── Scenario F: Access revocation ─────────────────────────────────────────────
+// â”€â”€ Scenario F: Access revocation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario F — Access revocation", () => {
+test.describe("Scenario F â€” Access revocation", () => {
   test("revoke_manager_role function exists in DB", async () => {
     // Verify the function exists via a direct RPC call that would use it
     // The function is SECURITY DEFINER and only callable by landlord
@@ -275,9 +275,9 @@ test.describe("Scenario F — Access revocation", () => {
   });
 });
 
-// ── Scenario G: All manager routes ────────────────────────────────────────────
+// â”€â”€ Scenario G: All manager routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario G — All manager routes load without crashing", () => {
+test.describe("Scenario G â€” All manager routes load without crashing", () => {
   const ROUTES = [
     "/manager",
     "/manager/maintenance",
@@ -320,9 +320,9 @@ test.describe("Scenario G — All manager routes load without crashing", () => {
   }
 });
 
-// ── Scenario G-extra: Manager cannot access landlord routes ───────────────────
+// â”€â”€ Scenario G-extra: Manager cannot access landlord routes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-test.describe("Scenario G-extra — Manager cannot access landlord-only routes", () => {
+test.describe("Scenario G-extra â€” Manager cannot access landlord-only routes", () => {
   const LANDLORD_ONLY = [
     "/landlord/financials",
     "/landlord/settings",
@@ -332,10 +332,12 @@ test.describe("Scenario G-extra — Manager cannot access landlord-only routes",
   for (const route of LANDLORD_ONLY) {
     test(`${route} redirects manager`, async ({ page }) => {
       await page.goto(`${BASE}${route}`);
-      // Should NOT stay on the landlord route — redirected to login or manager workspace
+      // Should NOT stay on the landlord route â€” redirected to login or manager workspace
       await page.waitForTimeout(1000);
       const url = page.url();
       expect(url).not.toMatch(new RegExp(route.replace(/\//g, "\\/") + "($|\\?)"));
     });
   }
 });
+
+

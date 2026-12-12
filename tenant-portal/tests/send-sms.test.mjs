@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Tests for send-sms/handler.ts
  *
  * Covers:
@@ -29,11 +29,11 @@ try {
   const mod = await import(pathToFileURL(handlerPath).href);
   handle = mod.handle;
 } catch (err) {
-  console.warn("⚠ send-sms tests: could not import handler.ts:", err.message);
+  console.warn("âš  send-sms tests: could not import handler.ts:", err.message);
   process.exit(0);
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// â”€â”€ Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function makeReq(body) {
   return new Request("https://x.com/send-sms", {
@@ -64,7 +64,7 @@ function mockDeps(overrides = {}) {
   };
 }
 
-// ── Validation ───────────────────────────────────────────────────────────────
+// â”€â”€ Validation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("missing tenant_id returns 400", async () => {
   const res = await handle(makeReq({ body: "hi", idempotency_key: "k1" }), mockDeps());
@@ -95,7 +95,7 @@ test("tenant with no phone returns 422", async () => {
   assert.equal(res.status, 422);
 });
 
-// ── Happy path ───────────────────────────────────────────────────────────────
+// â”€â”€ Happy path â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("successful send: Twilio called and message persisted", async () => {
   const deps = mockDeps();
@@ -110,7 +110,7 @@ test("successful send: Twilio called and message persisted", async () => {
   assert.equal(json.message_sid, "SM-sent");
 });
 
-// ── Opt-out enforcement ───────────────────────────────────────────────────────
+// â”€â”€ Opt-out enforcement â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("opted-out tenant: message persisted as opted_out but Twilio NOT called", async () => {
   const deps = mockDeps({ isOptedOut: async () => true });
@@ -121,7 +121,7 @@ test("opted-out tenant: message persisted as opted_out but Twilio NOT called", a
   assert.equal(deps._calls.persist[0].deliveryStatus, "opted_out");
 });
 
-// ── TWILIO_ENABLED gate ────────────────────────────────────────────────────────
+// â”€â”€ TWILIO_ENABLED gate â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("disabled Twilio: message persisted as disabled but NOT sent", async () => {
   const deps = mockDeps({ enabled: false });
@@ -131,7 +131,7 @@ test("disabled Twilio: message persisted as disabled but NOT sent", async () => 
   assert.equal(deps._calls.persist[0].deliveryStatus, "disabled");
 });
 
-// ── Twilio error handling ─────────────────────────────────────────────────────
+// â”€â”€ Twilio error handling â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("Twilio API error: message persisted as failed, 200 returned", async () => {
   const deps = mockDeps({
@@ -142,7 +142,7 @@ test("Twilio API error: message persisted as failed, 200 returned", async () => 
   assert.equal(deps._calls.persist[0].deliveryStatus, "failed");
 });
 
-// ── Idempotency ───────────────────────────────────────────────────────────────
+// â”€â”€ Idempotency â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("duplicate idempotency key returns 409", async () => {
   const deps = mockDeps({
@@ -154,7 +154,7 @@ test("duplicate idempotency key returns 409", async () => {
   assert.equal(json.existing_message_id, "existing-msg-id");
 });
 
-// ── Body truncation ────────────────────────────────────────────────────────────
+// â”€â”€ Body truncation â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("body > 1600 chars is truncated before send", async () => {
   const longBody = "x".repeat(2000);
@@ -163,7 +163,7 @@ test("body > 1600 chars is truncated before send", async () => {
   assert.equal(deps._calls.twilio[0].body.length, 1600);
 });
 
-// ── Non-POST ────────────────────────────────────────────────────────────────────
+// â”€â”€ Non-POST â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("GET returns 405", async () => {
   const req = new Request("https://x.com/send-sms", { method: "GET" });
@@ -171,7 +171,7 @@ test("GET returns 405", async () => {
   assert.equal(res.status, 405);
 });
 
-// ── Fail-closed opt-out (ISSUE-5 regression) ─────────────────────────────────
+// â”€â”€ Fail-closed opt-out (ISSUE-5 regression) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 test("isOptedOut throwing returns 503 and does NOT call Twilio", async () => {
   const deps = mockDeps({
@@ -188,7 +188,8 @@ test("isOptedOut returning null is treated as opted-out (fail-closed)", async ()
     isOptedOut: async () => /** @type {any} */ (null),
   });
   const res = await handle(makeReq({ tenant_id: TENANT.tenant_id, body: "hi", idempotency_key: "k-null-optout" }), deps);
-  // With fail-closed: null → optedOut=true → no Twilio call
+  // With fail-closed: null â†’ optedOut=true â†’ no Twilio call
   // The 503 path only triggers on throw; null triggers the non-boolean branch which also blocks
   assert.equal(deps._calls.twilio.length, 0, "Twilio must NOT be called when isOptedOut returns null");
 });
+

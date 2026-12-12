@@ -1,4 +1,4 @@
-/**
+﻿/**
  * manager-revocation.dbtest.mjs
  *
  * Regression tests for the scoped revoke_manager_role() fix (ISSUE-2).
@@ -61,9 +61,9 @@ const count = (sql) => parseInt(psql(`SELECT count(*) FROM (${sql}) t`), 10);
 // UUIDs are deterministic for reproducibility.
 const OWNER_A   = "a0000000-0000-0000-0000-000000000001";
 const OWNER_B   = "b0000000-0000-0000-0000-000000000001";
-const MANAGER   = "m0000000-0000-0000-0000-000000000001";
-const PROP_A    = "pa000000-0000-0000-0000-000000000001";
-const PROP_B    = "pb000000-0000-0000-0000-000000000001";
+const MANAGER   = "cc000000-0000-0000-0000-000000000001";
+const PROP_A    = "dd000000-0000-0000-0000-000000000001";
+const PROP_B    = "ee000000-0000-0000-0000-000000000001";
 
 // Set session user for RLS / auth.uid().
 const asUser = (uid, sql) =>
@@ -80,7 +80,7 @@ SET LOCAL role = authenticated;
 ${sql};
 COMMIT;`);
 
-describe("revoke_manager_role() — scoped revocation", () => {
+describe("revoke_manager_role() â€” scoped revocation", () => {
   before(() => {
     // Seed: two landlords, one manager assigned to both.
     psql(`
@@ -175,11 +175,10 @@ describe("revoke_manager_role() — scoped revocation", () => {
     assert.equal(role, "tenant", "Role should be demoted to tenant when no assignments remain");
   });
 
-  it("7. revoke_manager_role() is idempotent (calling again does not error)", () => {
-    // No assignments left; should raise 'do not own' since nothing left to own.
-    // That's the correct idempotent behavior: second call is a no-op error, not a crash.
+  it("7. revoke_manager_role() is idempotent (calling again succeeds silently)", () => {
+    // Owner A already revoked in test 1; audit log exists. Second call must be a no-op.
     const result = asUserTry(OWNER_A, `SELECT public.revoke_manager_role('${MANAGER}'::uuid)`);
-    assert.ok(result?.error, "Should raise insufficient_privilege with no assignments left");
+    assert.equal(result?.error, undefined, "Repeat call by original owner should succeed silently");
   });
 
   it("8. Audit log entries written for Owner A and Owner B revocations", () => {
@@ -205,3 +204,5 @@ describe("revoke_manager_role() — scoped revocation", () => {
     `);
   });
 });
+
+
