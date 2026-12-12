@@ -145,7 +145,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
     const mobileNav = NAV_ITEMS.filter(n => n.route !== "/bulletin");
 
     return (
-      <div className={`t-light t-shell${fit ? " m-fit" : ""}`} style={{ display:"flex", flexDirection:"column", background:C.bg, fontFamily:"var(--m-font)" }}>
+      <div className={`t-light t-shell m-app${fit ? " m-fit" : ""}`} style={{ display:"flex", flexDirection:"column", background:C.bg, fontFamily:"var(--m-font)" }}>
         <style>{globalStyles}</style>
 
         {/* Top bar */}
@@ -167,7 +167,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
         </div>
 
         {/* Content */}
-        <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip", paddingBottom: fit ? "var(--m-bar-space)" : "calc(80px + env(safe-area-inset-bottom))" }}>{children}</div>
+        <div data-page-scroll className="m-app-scroll m-fit-col" style={{ minWidth:0, paddingBottom: fit ? 0 : 16 }}>{children}</div>
 
         {/* Bottom nav */}
         <nav aria-label="Main navigation" style={{ position:"fixed", height:"var(--m-bar-space)", bottom:0, left:0, right:0, background:C.surface, borderTop:`1px solid ${C.border}`, display:"flex", zIndex:50, paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -1px 8px rgba(0,0,0,0.06)" }}>

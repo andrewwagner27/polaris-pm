@@ -82,8 +82,11 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
    Header, sidebar/bottom navigation and composer stay put. Children take the REMAINING height (flex + min-height:0),
    never another 100vh. Pinned (not 100dvh tall in the page) so that arriving from a long, scrolled page, while a phone
    browser is still resizing its own toolbar, can't shift anything. The phone bottom bar is the same pinned element on
-   every screen (--m-bar tall); the column leaves room for it. */
+   every screen (--m-bar tall); the frame leaves room for it. */
 :root { --m-bar: 65px; --m-bar-space: calc(var(--m-bar) + env(safe-area-inset-bottom)); }
+/* Phones: every portal page scrolls inside this pinned frame, above the bottom bar (see lib/pageScroll.js). */
+.m-app { position: fixed; inset: 0; min-height: 0 !important; overflow: hidden; padding-bottom: var(--m-bar-space); }
+.m-app-scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; }
 .m-fit { position: fixed; inset: 0; min-height: 0 !important; overflow: hidden; }
 .m-fit .m-fit-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; flex: 1; }
 .m-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }

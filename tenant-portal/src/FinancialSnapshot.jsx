@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, peekPageState, writePageState, pageEpoch } from "./lib/pageState";
+import { scrollPageTo } from "./lib/pageScroll";
 import LandlordLayout from "./LandlordLayout";
 import { todayNY } from "./lib/accounting";
 import {
@@ -497,7 +498,7 @@ export default function FinancialSnapshot() {
   }, [data, ledger, range, today, scope]);
 
   const sel = model?.rows.find((r) => r.property.id === selected) || null;
-  const open = (id) => { setParams({ property: id }); window.scrollTo(0, 0); };
+  const open = (id) => { setParams({ property: id }); scrollPageTo(0); };
   const back = () => setParams({});
   const reload = () => { setModal(null); setRev((n) => n + 1); };
   async function deleteLoan(l) {

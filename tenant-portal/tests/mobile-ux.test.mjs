@@ -25,8 +25,8 @@ test("phones: the chat fits between the top bar and the bottom nav, so the compo
   // The shell is pinned to the screen and its column leaves exactly the bottom bar's height (--m-bar-space, also the
   // bar's own height), so the bar never covers the composer and never moves between screens.
   const layout = read("src/TenantLayout.jsx");
-  assert.match(layout, /className=\{`t-light t-shell\$\{fit \? " m-fit" : ""\}`\}/);
-  assert.match(layout, /paddingBottom: fit \? "var\(--m-bar-space\)"/);
+  assert.match(layout, /className=\{`t-light t-shell m-app\$\{fit \? " m-fit" : ""\}`\}/);
+  assert.match(read("src/index.css"), /\.m-app \{ position: fixed; inset: 0;[^}]*padding-bottom: var\(--m-bar-space\); \}/);
   assert.doesNotMatch(layout, /position: fit/);
   assert.match(read("src/index.css"), /\.m-chat \{ display: flex; flex-direction: column; flex: 1; min-height: 0;/);
 });
@@ -47,4 +47,26 @@ test("chat composer: labelled, send key, stays in view above the keyboard, 44px 
   // container is the only thing the app scrolls.
   assert.doesNotMatch(src, /scrollIntoView/);
   assert.match(src, /aria-label="Send message"\s+style=\{\{ width:44, height:44,/);
+});
+
+test("phones: pages scroll inside the pinned frame, never the browser's page", () => {
+  for (const f of ["TenantLayout", "LandlordLayout"]) assert.equal(read(`src/${f}.jsx`).match(/data-page-scroll/g).length, 1, f);
+  for (const f of ["BudgetVsActual", "FinancialSnapshot"]) assert.doesNotMatch(read(`src/${f}.jsx`), /window\.scrollTo/, f);
+});
+
+test("Back returns to where the page was, even while it is still filling in; a new page opens at its top", async () => {
+  const { createScrollMemory } = await import("../src/lib/pageScroll.js");
+  const el = { max: 1000, top: 0, get scrollTop() { return this.top; }, set scrollTop(v) { this.top = Math.min(v, this.max); } };
+  const queue = [];
+  const m = createScrollMemory({ next: (f) => queue.push(f) });
+  m.arrive("list", false, el); el.scrollTop = 700; m.save(700);
+  m.arrive("detail", false, el);
+  assert.equal(el.scrollTop, 0);
+  el.max = 100;
+  m.arrive("list", true, el);
+  assert.equal(el.scrollTop, 100);
+  el.max = 1000; queue.shift()();
+  assert.equal(el.scrollTop, 700);
+  m.arrive("detail", true, el); el.max = 50; m.arrive("list", true, el); m.stop(); el.max = 1000; queue.shift()();
+  assert.equal(el.scrollTop, 50, "stops once the person scrolls");
 });

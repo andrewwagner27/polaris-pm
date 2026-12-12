@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState } from "./lib/pageState";
+import { scrollPageTo } from "./lib/pageScroll";
 import LandlordLayout from "./LandlordLayout";
 import { Btn } from "./FinancialInputs";
 import { C, font } from "./lib/financialTheme";
@@ -389,7 +390,7 @@ export default function BudgetVsActual() {
   }, [base, yr, year, period, scope, today]);
 
   const sel = model?.rows.find((r) => r.property.id === (editing || selected)) || null;
-  const go = (p) => { setParams(p); window.scrollTo(0, 0); };
+  const go = (p) => { setParams(p); scrollPageTo(0); };
   const periodNote = period.status === "not_started" ? "This period hasn't started, so there are no actuals yet."
     : period.prorate ? `${MONTHS[period.prorate.month - 1]} is in progress: its actuals run through today and are compared with its budget to date (${period.prorate.day} of ${period.prorate.days} days).${period.status === "partial" ? " Later months show budget only." : ""}`
     : period.status === "partial" ? "Later months show budget only; variances compare against the budget for elapsed months." : "";

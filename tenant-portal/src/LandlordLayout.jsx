@@ -226,12 +226,13 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
         .l-content{flex:1;min-width:0;display:flex;flex-direction:column;}
         @media (max-width:1024px){ .l-header{padding:8px 24px;} .l-nav{min-height:44px!important;} .l-scope{min-height:44px;} .l-scope select{min-height:42px;} }
         @media (max-width:720px){
-          .l-shell{flex-direction:column;}
+          .l-shell{flex-direction:column;position:fixed;inset:0;min-height:0;overflow:hidden;padding-bottom:var(--m-bar-space);}
+          .l-content{min-height:0;}
           .l-side{display:none!important;}
           .l-header{padding:6px 12px 6px 14px;padding-top:max(6px, env(safe-area-inset-top));}
           .l-scope{min-height:44px;} .l-scope select{min-height:42px;}
-          .l-main{padding-bottom:calc(76px + env(safe-area-inset-bottom));}
-          .m-fit .l-main{padding-bottom:var(--m-bar-space);}
+          .l-main{min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;padding-bottom:12px;}
+          .m-fit .l-main{padding-bottom:0;overflow:hidden;}
           .l-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;height:var(--m-bar-space);z-index:90;background:${C.bg};border-top:1px solid ${C.border};padding:4px 4px calc(4px + env(safe-area-inset-bottom));}
           .l-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;border:none;background:transparent;color:${C.textSub};font:inherit;font-size:11px;font-weight:500;text-decoration:none;border-radius:10px;cursor:pointer;}
           .l-tab[aria-current="page"],.l-tab.l-tab-on{color:${C.action};font-weight:600;}
@@ -255,7 +256,7 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
           <div style={{ fontSize: 14, fontWeight: 600, color: C.text, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minWidth: 0 }}>{current?.label || ""}</div>
           <div style={{ marginLeft: "auto", minWidth: 0, display: "flex" }}><PropertyScopeSelect/></div>
         </header>
-        <main className="l-main m-fit-col" style={{ flex: 1, minWidth: 0 }}>{children}</main>
+        <main data-page-scroll className="l-main m-fit-col" style={{ flex: 1, minWidth: 0 }}>{children}</main>
       </div>
 
       {/* Bottom navigation (phones) */}

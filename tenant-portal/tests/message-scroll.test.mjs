@@ -53,7 +53,8 @@ test("the shells fit the viewport on Messages and let the chat take only the rem
   assert.match(read("LandlordLayout.jsx"), /const fit = location\.pathname\.startsWith\("\/landlord\/messages"\)/);
   // The bottom bar is the same pinned element on every screen; the chat leaves room for it.
   assert.doesNotMatch(read("LandlordLayout.jsx"), /\.m-fit \.l-bottom/);
-  assert.match(read("LandlordLayout.jsx"), /\.m-fit \.l-main\{padding-bottom:var\(--m-bar-space\);/);
+  assert.match(read("LandlordLayout.jsx"), /\.m-fit \.l-main\{padding-bottom:0;overflow:hidden;\}/);
+  assert.match(read("LandlordLayout.jsx"), /\.l-shell\{flex-direction:column;position:fixed;inset:0;min-height:0;overflow:hidden;padding-bottom:var\(--m-bar-space\);\}/);
   assert.match(read("TenantLayout.jsx"), /const fit\s+= pathname\.startsWith\("\/messages"\)/);
   assert.match(read("TenantLayout.jsx"), /position:"fixed", height:"var\(--m-bar-space\)"/);
 });
