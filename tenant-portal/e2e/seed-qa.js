@@ -81,7 +81,12 @@ async function ensureProfile(userId, role) {
 
 async function seedTenant(name, email, userId, unitId) {
   const { data: existing } = await admin.from("tenants").select("id").eq("email", email).maybeSingle();
-  if (existing) { log(`tenant exists  ${email}  ${existing.id}`); return existing.id; }
+  if (existing) {
+    // Always sync name so the Financials filter dropdown shows the expected label.
+    await admin.from("tenants").update({ name }).eq("id", existing.id);
+    log(`tenant exists  ${email}  ${existing.id}`);
+    return existing.id;
+  }
 
   const { data, error } = await admin.from("tenants").insert({
     name, email, user_id: userId, unit_id: unitId,
@@ -115,7 +120,9 @@ async function ensureLeaseTenant(leaseId, tenantId) {
 // ── Seed a pending payment ───────────────────────────────────────────────────
 
 async function seedPendingPayment(tenantId, leaseId) {
-  const { data: existing } = await admin.from("payments").select("id").eq("tenant_id", tenantId).eq("status", "pending").maybeSingle();
+  // Idempotent: check by the fixed stripe_payment_intent_id.
+  const { data: existing } = await admin.from("payments").select("id")
+    .eq("stripe_payment_intent_id", "pi_QA_TEST_PENDING_001").maybeSingle();
   if (existing) { log(`pending payment exists  ${existing.id}`); return existing.id; }
 
   const { data, error } = await admin.from("payments").insert({
@@ -126,6 +133,69 @@ async function seedPendingPayment(tenantId, leaseId) {
   }).select("id").single();
   if (error) fail("insert pending payment", error);
   log(`created pending payment  ${data.id}  $1,500`);
+  return data.id;
+}
+
+// ── Seed manager workspace ───────────────────────────────────────────────────
+
+async function seedManager(landlordId, propertyId) {
+  const managerId = await ensureUser("manager@modus.test", "MōdusTest123!", { role: "manager" });
+
+  const { data: existingProfile } = await admin.from("profiles").select("id, role").eq("id", managerId).maybeSingle();
+  if (!existingProfile) {
+    const { error } = await admin.from("profiles").insert({ id: managerId, role: "manager" });
+    if (error) fail("insert manager profile", error);
+    log(`created manager profile  ${managerId}`);
+  } else if (existingProfile.role !== "manager") {
+    await admin.from("profiles").update({ role: "manager" }).eq("id", managerId);
+    log(`updated manager profile to role=manager  ${managerId}`);
+  } else {
+    log(`manager profile exists  ${managerId}`);
+  }
+
+  const { data: existingInvite } = await admin.from("manager_invitations")
+    .select("id").eq("email", "manager@modus.test").eq("status", "accepted").maybeSingle();
+  if (!existingInvite) {
+    const { error } = await admin.from("manager_invitations").insert({
+      invited_by: landlordId, email: "manager@modus.test",
+      status: "accepted", accepted_by: managerId, accepted_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 7 * 86400000).toISOString(),
+    });
+    if (error) fail("insert manager invitation", error);
+    log(`created manager invitation (accepted)`);
+  } else {
+    log(`manager invitation exists`);
+  }
+
+  const { data: existingAssign } = await admin.from("manager_property_assignments")
+    .select("id").eq("manager_user_id", managerId).eq("property_id", propertyId).maybeSingle();
+  if (!existingAssign) {
+    const { error } = await admin.from("manager_property_assignments").insert({
+      manager_user_id: managerId, property_id: propertyId, assigned_by: landlordId,
+    });
+    if (error) fail("insert manager assignment", error);
+    log(`created manager property assignment`);
+  } else {
+    log(`manager assignment exists`);
+  }
+
+  return managerId;
+}
+
+// ── Seed maintenance request ─────────────────────────────────────────────────
+
+async function seedMaintenanceRequest(unitId, tenantId) {
+  const { data: existing } = await admin.from("maintenance_requests")
+    .select("id").eq("unit_id", unitId).eq("title", "QA Test: Leaky Faucet").maybeSingle();
+  if (existing) { log(`maintenance request exists  ${existing.id}`); return existing.id; }
+
+  const { data, error } = await admin.from("maintenance_requests").insert({
+    unit_id: unitId, tenant_id: tenantId,
+    title: "QA Test: Leaky Faucet", description: "Kitchen faucet drips constantly.",
+    status: "open", priority: "normal",
+  }).select("id").single();
+  if (error) fail("insert maintenance request", error);
+  log(`created maintenance request  ${data.id}`);
   return data.id;
 }
 
@@ -163,10 +233,15 @@ async function main() {
   // Pending payment for Jaida on Lease B
   await seedPendingPayment(jaidaTenantId, LEASE_B_ID);
 
+  // Manager workspace
+  await seedManager(landlordId, propertyId);
+  await seedMaintenanceRequest(unitId, jaidaTenantId);
+
   log("\n✓ QA seed complete.");
   log("  Landlord:  landlord@modus.test  / MōdusTest123!");
   log("  Jaida:     jaida@modus.test     / MōdusTest123!");
   log("  Alisia:    alisia@modus.test    / MōdusTest123!");
+  log("  Manager:   manager@modus.test   / MōdusTest123!");
   log("\nNext: npx playwright test");
 }
 

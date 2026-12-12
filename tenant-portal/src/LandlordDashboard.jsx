@@ -388,10 +388,16 @@ export default function LandlordDashboard() {
   const rentData = computeRentCollection(d.payments, d.units, d.tenants, now);
 
   // ── Portfolio Health KPIs ──
-  const occupiedSet  = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
+  const occupied = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
   const totalUnits   = d.units.length;
-  const occupiedCount= d.units.filter((u) => occupiedSet.has(u.id)).length;
+  const occupiedCount= d.units.filter((u) => occupied.has(u.id)).length;
   const vacantCount  = totalUnits - occupiedCount;
+
+  // Delinquent count from the ledger (never inferred from payment records).
+  const _pendingByLease = pendingByObligation(d.payments);
+  const delinquentCount = d.balances?.mode === "ledger"
+    ? d.tenants.filter((t) => !t.archived && effectiveStanding(t, d.balances, { today: now, pendingByLease: _pendingByLease }).status === "owes").length
+    : null;
   const occupancyPct = totalUnits > 0 ? Math.round((occupiedCount / totalUnits) * 100) : null;
 
   const activeMaint  = d.tickets.length;

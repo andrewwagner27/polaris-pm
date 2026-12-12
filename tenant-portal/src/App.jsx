@@ -4,6 +4,15 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
 
+// Manager workspace
+import ProtectedManagerRoute  from "./ProtectedManagerRoute";
+import ManagerDashboard       from "./ManagerDashboard";
+import ManagerMaintenance     from "./ManagerMaintenance";
+import ManagerMessages        from "./ManagerMessages";
+import ManagerTenants         from "./ManagerTenants";
+import ManagerApprovals       from "./ManagerApprovals";
+import { ManagerProperties, ManagerRent, ManagerInsurance, ManagerLeasing, ManagerInspections, ManagerTasks } from "./ManagerStubs";
+
 // Landlord
 import LandlordLogin          from "./LandlordLogin";
 import LandlordDashboard      from "./LandlordDashboard";
@@ -46,6 +55,7 @@ import VendorAccess           from "./VendorAccess";
 import VendorTicket           from "./VendorTicket";
 import TermsOfUse             from "./TermsOfUse";
 import PrivacyPolicy          from "./PrivacyPolicy";
+import AcceptManagerInvite    from "./AcceptManagerInvite";
 
 function ProtectedTenantRoute({ children }) {
   const [status, setStatus] = useState("loading");
@@ -86,6 +96,7 @@ export default function App() {
         <Route path="/vendor/ticket/:token" element={<VendorTicket/>}/>
         <Route path="/terms"           element={<TermsOfUse/>}/>
         <Route path="/privacy"         element={<PrivacyPolicy/>}/>
+        <Route path="/accept-invite"   element={<AcceptManagerInvite/>}/>
 
         {/* Tenant */}
         <Route path="/home"              element={<ProtectedTenantRoute><HomeDashboard/></ProtectedTenantRoute>}/>
@@ -124,6 +135,25 @@ export default function App() {
             <Route path="/landlord/settings"        element={<LandlordSettings/>}/>
             <Route path="/landlord/evictions"       element={<EvictionWatch/>}/>
             <Route path="/landlord/inspections"     element={<LandlordInspection/>}/>
+          </Route>
+        </Route>
+
+        {/* Manager workspace */}
+        <Route path="/manager/login" element={<LandlordLogin managerMode/>}/>
+        <Route element={<ProtectedManagerRoute/>}>
+          <Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>
+            <Route path="/manager"                  element={<ManagerDashboard/>}/>
+            <Route path="/manager/maintenance"      element={<ManagerMaintenance/>}/>
+            <Route path="/manager/maintenance/:id"  element={<ManagerMaintenance/>}/>
+            <Route path="/manager/messages"         element={<ManagerMessages/>}/>
+            <Route path="/manager/tenants"          element={<ManagerTenants/>}/>
+            <Route path="/manager/properties"       element={<ManagerProperties/>}/>
+            <Route path="/manager/rent"             element={<ManagerRent/>}/>
+            <Route path="/manager/insurance"        element={<ManagerInsurance/>}/>
+            <Route path="/manager/leasing"          element={<ManagerLeasing/>}/>
+            <Route path="/manager/inspections"      element={<ManagerInspections/>}/>
+            <Route path="/manager/tasks"            element={<ManagerTasks/>}/>
+            <Route path="/manager/approvals"        element={<ManagerApprovals/>}/>
           </Route>
         </Route>
 

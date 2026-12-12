@@ -230,7 +230,7 @@ export default function LandlordMessages() {
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
     const [{ data: tenantsData }, { data: propsData }, household] = await Promise.all([
-      supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
+      supabase.from("tenants").select("*, phone_e164, sms_consent, units(unit_number, property_id, properties(id, name))"),
       supabase.from("properties").select("*"),
       supabase.rpc("my_unread_message_count"),
     ]);
@@ -317,6 +317,30 @@ export default function LandlordMessages() {
     setMessages(prev => [...prev, optimistic]);
     setInput("");
     markOwnSend();
+
+    // If the tenant has an SMS number and has consented, route through the send-sms Edge Function.
+    // The EF persists the message and handles Twilio; fall through to direct insert otherwise.
+    if (at.phone_e164 && at.sms_consent) {
+      try {
+        const resp = await supabase.functions.invoke("send-sms", {
+          body: {
+            tenant_id:       at.id,
+            body:            text.trim(),
+            idempotency_key: `${lId}-${activeId}-${Date.now()}`,
+          },
+        });
+        setSending(false);
+        if (resp.error) {
+          setMessages(prev => prev.filter(m => m.id !== optimistic.id));
+        } else {
+          await fetchMessages();
+        }
+        return;
+      } catch {
+        // Network error — fall through to in-app insert
+      }
+    }
+
     const { data, error } = await supabase.from("messages").insert({ sender_id: lId, recipient_id: at.user_id, tenant_id: fileUnder, body: text.trim() }).select().single();
     setSending(false);
     if (error) {
@@ -532,6 +556,9 @@ export default function LandlordMessages() {
                     </div>
                     <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
+                      {item.source === "sms" && <span title="Sent via SMS" style={{ fontSize: 9, color: C.textMuted }}>SMS</span>}
+                      {item.sms_delivery_status === "failed" && <span title="SMS delivery failed" style={{ fontSize: 9, color: C.red }}>⚠ failed</span>}
+                      {item.sms_delivery_status === "delivered" && fromTenant && <span title="Delivered via SMS" style={{ fontSize: 9, color: C.green }}>✓ SMS</span>}
                       {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (

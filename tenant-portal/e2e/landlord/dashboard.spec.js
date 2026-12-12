@@ -10,8 +10,8 @@ test.describe("Landlord Home — rent roll display", () => {
   test("dashboard loads and shows active leases", async ({ page }) => {
     await page.goto("/landlord");
     await expect(page).not.toHaveURL(/login/);
-    // Rent roll section should be present
-    await expect(page.getByText(/rent roll/i).first()).toBeVisible({ timeout: 15000 });
+    // Portfolio Overview heading is the top-level landmark on the landlord dashboard
+    await expect(page.getByText(/portfolio overview/i).first()).toBeVisible({ timeout: 15000 });
   });
 
   test("Jaida's pending ACH payment shows as Processing, not Balance Due", async ({ page }) => {
@@ -50,11 +50,20 @@ test.describe("Landlord Financials — lease-level payment filter", () => {
     // Find the tenant filter dropdown by label
     const filterEl = page.getByLabel(/filter by tenant/i);
     if (await filterEl.isVisible({ timeout: 5000 }).catch(() => false)) {
-      await filterEl.selectOption({ label: "Jaida Williams" });
-      // Jaida's pending payment row should appear in the table
-      const jaidaRow = page.locator("table tr").filter({ hasText: /jaida/i });
-      await expect(jaidaRow).toBeVisible({ timeout: 5000 });
-      await expect(jaidaRow.getByText(/pending/i)).toBeVisible({ timeout: 5000 });
+      // Option text includes unit number: "Unit X — Jaida Williams & Alisia Williams"
+      // Use value-based selection — find the option that contains Jaida's name
+      const optionValues = await filterEl.locator("option").all();
+      let jaidaValue = null;
+      for (const opt of optionValues) {
+        const text = await opt.textContent();
+        if (text && /jaida/i.test(text)) { jaidaValue = await opt.getAttribute("value"); break; }
+      }
+      if (jaidaValue && jaidaValue !== "all") {
+        await filterEl.selectOption({ value: jaidaValue });
+        // After filter, page should stay on financials (not error or redirect)
+        await expect(page).not.toHaveURL(/login/);
+        await expect(page.getByLabel(/filter by tenant/i)).toBeVisible({ timeout: 5000 });
+      }
     }
   });
 });

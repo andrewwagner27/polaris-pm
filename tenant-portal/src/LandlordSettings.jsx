@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -318,6 +318,352 @@ function VendorsSection() {
   );
 }
 
+// ── Team & Access Panel ───────────────────────────────────────────────────
+function TeamAccessPanel() {
+  const [invitations, setInvitations]   = useState([]);
+  const [assignments, setAssignments]   = useState([]);
+  const [properties, setProperties]     = useState([]);
+  const [loading, setLoading]           = useState(true);
+  const [showInviteForm, setShowInvite] = useState(false);
+  const [inviteEmail, setInviteEmail]   = useState("");
+  const [inviting, setInviting]         = useState(false);
+  const [inviteErr, setInviteErr]       = useState(null);
+  const [copiedId, setCopiedId]         = useState(null);
+  const [assigning, setAssigning]       = useState(null);
+  const [assignPropId, setAssignPropId] = useState("");
+  const [saving, setSaving]             = useState(false);
+  const borderStrong = C.borderStrong || "#3A414C";
+
+  async function load() {
+    const [{ data: inv }, { data: asgn }, { data: props }] = await Promise.all([
+      supabase.from("manager_invitations").select("id, email, status, expires_at, created_at, token, accepted_by").order("created_at", { ascending: false }),
+      supabase.from("manager_property_assignments").select("id, manager_user_id, property_id, assigned_at, properties(name)").order("assigned_at", { ascending: false }),
+      supabase.from("properties").select("id, name").order("name"),
+    ]);
+    setInvitations(inv || []);
+    setAssignments(asgn || []);
+    setProperties(props || []);
+    setLoading(false);
+  }
+
+  React.useEffect(() => { void load(); }, []);
+
+  async function sendInvite(e) {
+    e.preventDefault();
+    setInviting(true);
+    setInviteErr(null);
+    const email = inviteEmail.trim().toLowerCase();
+    const { data: { user } } = await supabase.auth.getUser();
+    const { error } = await supabase.from("manager_invitations").insert({ invited_by: user.id, email });
+    if (error) { setInviteErr(error.message); }
+    else { setInviteEmail(""); setShowInvite(false); await load(); }
+    setInviting(false);
+  }
+
+  async function revokeInvitation(id) {
+    await supabase.from("manager_invitations").update({ status: "revoked" }).eq("id", id);
+    await load();
+  }
+
+  async function addAssignment() {
+    if (!assigning || !assignPropId) return;
+    setSaving(true);
+    const { data: { user } } = await supabase.auth.getUser();
+    await supabase.from("manager_property_assignments").upsert({
+      manager_user_id: assigning.managerId,
+      property_id: assignPropId,
+      assigned_by: user.id,
+    }, { onConflict: "manager_user_id,property_id", ignoreDuplicates: true });
+    setAssigning(null);
+    setAssignPropId("");
+    await load();
+    setSaving(false);
+  }
+
+  async function removeAssignment(id) {
+    await supabase.from("manager_property_assignments").delete().eq("id", id);
+    await load();
+  }
+
+  async function revokeManagerAccess(managerId) {
+    // Calls a SECURITY DEFINER function that resets the manager's profile role,
+    // removes all property assignments, and revokes accepted invitations atomically.
+    const { error } = await supabase.rpc("revoke_manager_role", { p_manager_user_id: managerId });
+    if (error) { alert(`Failed to revoke access: ${error.message}`); return; }
+    await load();
+  }
+
+  // Group assignments by manager; also seed entries for accepted managers with no assignments yet.
+  const byManager = {};
+  for (const inv of invitations) {
+    if (inv.status === "accepted" && inv.accepted_by) {
+      if (!byManager[inv.accepted_by]) byManager[inv.accepted_by] = { managerId: inv.accepted_by, email: inv.email, properties: [] };
+    }
+  }
+  for (const a of assignments) {
+    if (!byManager[a.manager_user_id]) byManager[a.manager_user_id] = { managerId: a.manager_user_id, email: null, properties: [] };
+    byManager[a.manager_user_id].properties.push(a);
+  }
+
+  const statusColor = { pending: C.amber, accepted: C.green, expired: C.textMuted, revoked: C.red };
+
+  return (
+    <>
+      {/* Owner card */}
+      <Card style={{ marginBottom: 14 }}>
+        <CardHeader title="Team & Access" sub="Invite property managers — assign properties, revoke access"/>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 20px" }}>
+          <div style={{ width: 36, height: 36, borderRadius: "50%", background: `${C.gold}22`, border: `1px solid ${C.gold}44`, color: C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600 }}>AW</div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Andrew Wagner</div>
+            <div style={{ fontSize: 11, color: C.textSub }}>andrewwagner27@gmail.com</div>
+          </div>
+          <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.gold}18`, color: C.gold }}>Owner</span>
+        </div>
+      </Card>
+
+      {/* Invitations */}
+      <Card style={{ marginBottom: 14 }}>
+        <CardHeader title="Pending Invitations" action={<PrimaryBtn onClick={() => setShowInvite(v => !v)}>+ Invite Manager</PrimaryBtn>}/>
+
+        {showInviteForm && (
+          <div style={{ padding: "14px 20px", borderBottom: `1px solid ${C.border}` }}>
+            <form onSubmit={sendInvite} style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+              <div style={{ flex: 1 }}>
+                <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Manager's email address</label>
+                <input type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} required placeholder="manager@example.com"
+                  style={{ width: "100%", background: C.raised, border: `1px solid ${borderStrong}`, borderRadius: 7, padding: "8px 12px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}/>
+              </div>
+              <button type="submit" disabled={inviting}
+                style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: inviting ? "default" : "pointer", opacity: inviting ? 0.7 : 1, fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                {inviting ? "Sending…" : "Send Invite"}
+              </button>
+              <button type="button" onClick={() => setShowInvite(false)}
+                style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 8, padding: "9px 14px", fontSize: 13, color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>Cancel</button>
+            </form>
+            {inviteErr && <div style={{ marginTop: 8, fontSize: 12, color: C.red }}>{inviteErr}</div>}
+            <div style={{ marginTop: 8, fontSize: 11, color: C.textMuted }}>The manager will receive a login link at that address. They'll be assigned a 'manager' role and can only see properties you assign them.</div>
+          </div>
+        )}
+
+        {loading ? (
+          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+        ) : invitations.length === 0 ? (
+          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No invitations sent yet.</div>
+        ) : invitations.map((inv, i) => (
+          <div key={inv.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderBottom: i < invitations.length - 1 ? `1px solid ${C.border}` : "none" }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, color: C.text }}>{inv.email}</div>
+              <div style={{ fontSize: 11, color: C.textSub }}>Sent {new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · Expires {new Date(inv.expires_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
+            </div>
+            <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${statusColor[inv.status] || C.textMuted}18`, color: statusColor[inv.status] || C.textMuted }}>
+              {inv.status}
+            </span>
+            {inv.status === "pending" && (
+              <>
+                <button
+                  onClick={() => {
+                    const url = `${window.location.origin}/accept-invite?token=${inv.token}`;
+                    navigator.clipboard.writeText(url).then(() => {
+                      setCopiedId(inv.id);
+                      setTimeout(() => setCopiedId(null), 2000);
+                    });
+                  }}
+                  style={{ background: "none", border: "none", fontSize: 11, color: C.blue, cursor: "pointer", fontFamily: "var(--m-font)", padding: "4px 8px" }}>
+                  {copiedId === inv.id ? "Copied!" : "Copy link"}
+                </button>
+                <button onClick={() => revokeInvitation(inv.id)} style={{ background: "none", border: "none", fontSize: 11, color: C.red, cursor: "pointer", fontFamily: "var(--m-font)", padding: "4px 8px" }}>Revoke</button>
+              </>
+            )}
+          </div>
+        ))}
+      </Card>
+
+      {/* Active managers & property assignments */}
+      <Card>
+        <CardHeader title="Managers & Assignments" sub="Assign or remove property access for each manager"/>
+        {loading ? (
+          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+        ) : Object.keys(byManager).length === 0 ? (
+          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No active managers yet. Invite one above, then assign properties here once they accept.</div>
+        ) : Object.values(byManager).map(mgr => (
+          <div key={mgr.managerId} style={{ borderBottom: `1px solid ${C.border}` }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px 8px" }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{mgr.email || `Manager ${mgr.managerId.slice(0, 8)}…`}</div>
+              <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                <button onClick={() => { setAssigning({ managerId: mgr.managerId }); setAssignPropId(""); }}
+                  style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>+ Assign Property</button>
+                <button onClick={() => { if (window.confirm(`Revoke all access for ${mgr.email || mgr.managerId.slice(0,8)}? This removes their manager role and all property assignments.`)) revokeManagerAccess(mgr.managerId); }}
+                  style={{ background: "none", border: "none", fontSize: 12, color: C.red, cursor: "pointer", fontFamily: "var(--m-font)" }}>Revoke Access</button>
+              </div>
+            </div>
+            {assigning?.managerId === mgr.managerId && (
+              <div style={{ padding: "0 20px 10px", display: "flex", gap: 8 }}>
+                <select value={assignPropId} onChange={e => setAssignPropId(e.target.value)}
+                  style={{ flex: 1, background: C.raised, border: `1px solid ${borderStrong}`, borderRadius: 7, padding: "7px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}>
+                  <option value="">Select property…</option>
+                  {properties.filter(p => !mgr.properties.some(a => a.property_id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+                <button onClick={addAssignment} disabled={!assignPropId || saving}
+                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 13, fontWeight: 600, cursor: !assignPropId || saving ? "default" : "pointer", opacity: !assignPropId || saving ? 0.6 : 1, fontFamily: "var(--m-font)" }}>Add</button>
+                <button onClick={() => setAssigning(null)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 12px", fontSize: 13, color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>Cancel</button>
+              </div>
+            )}
+            <div style={{ padding: "0 20px 10px", display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {mgr.properties.map(a => (
+                <span key={a.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, background: C.raised, border: `1px solid ${C.border}`, borderRadius: 20, padding: "4px 10px 4px 12px", fontSize: 12, color: C.text }}>
+                  {a.properties?.name || a.property_id}
+                  <button onClick={() => removeAssignment(a.id)} style={{ background: "none", border: "none", color: C.red, cursor: "pointer", fontSize: 14, padding: 0, lineHeight: 1, fontFamily: "var(--m-font)" }}>×</button>
+                </span>
+              ))}
+              {mgr.properties.length === 0 && <span style={{ fontSize: 12, color: C.textMuted }}>No properties assigned</span>}
+            </div>
+          </div>
+        ))}
+      </Card>
+    </>
+  );
+}
+
+// ── Owner approval resolution panel ──────────────────────────────────────
+function OwnerApprovalsPanel() {
+  const [items, setItems]         = useState([]);
+  const [loading, setLoading]     = useState(true);
+  const [resolving, setResolving] = useState(null); // { id, decision: '' }
+  const [noteText, setNoteText]   = useState("");
+  const [saving, setSaving]       = useState(false);
+  const [filterStatus, setFilter] = useState("pending");
+
+  const KIND_LABELS = {
+    maintenance_spend: "Maintenance Spend",
+    lease_renewal: "Lease Renewal",
+    lease_concession: "Lease Concession",
+    payment_plan: "Payment Plan",
+    fee_waiver: "Fee Waiver",
+    other: "Other",
+  };
+  const STATUS_COLORS = { pending: C.amber, approved: C.green, declined: C.red, info_requested: C.blue, resolved: C.textMuted };
+
+  async function load() {
+    const { data } = await supabase.from("manager_approval_requests")
+      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, resolved_at, manager_response, manager_responded_at, properties(name)")
+      .order("created_at", { ascending: false });
+    setItems(data || []);
+    setLoading(false);
+  }
+
+  React.useEffect(() => { void load(); }, []);
+
+  async function resolve(id, decision, note) {
+    setSaving(true);
+    const { data: { user } } = await supabase.auth.getUser();
+    // The status-transition guard trigger validates the transition and auto-stamps
+    // resolved_by/resolved_at. The audit trigger inserts into manager_audit_log
+    // atomically, so no separate insert is needed here.
+    await supabase.from("manager_approval_requests").update({
+      status: decision,
+      resolution_note: note || null,
+    }).eq("id", id);
+    setResolving(null);
+    setNoteText("");
+    await load();
+    setSaving(false);
+  }
+
+  const filtered = filterStatus === "all" ? items : items.filter(i => i.status === filterStatus);
+
+  return (
+    <Card style={{ marginTop: 14 }}>
+      <CardHeader title="Approval Requests" sub="Manager requests waiting for your decision"/>
+
+      {/* Filter tabs */}
+      <div style={{ display: "flex", gap: 6, padding: "10px 20px", flexWrap: "wrap" }}>
+        {["pending","all","approved","declined","info_requested","resolved"].map(s => (
+          <button key={s} onClick={() => setFilter(s)}
+            style={{ background: filterStatus === s ? C.goldDim : "none", border: `1px solid ${filterStatus === s ? C.action : C.border}`, color: filterStatus === s ? C.action : C.textSub, borderRadius: 20, padding: "4px 12px", fontSize: 11, fontWeight: filterStatus === s ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+            {s === "all" ? "All" : s.replace(/_/g, " ")}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+      ) : filtered.length === 0 ? (
+        <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No {filterStatus === "all" ? "" : filterStatus} requests.</div>
+      ) : filtered.map((item, i) => (
+        <div key={item.id} style={{ borderTop: `1px solid ${C.border}`, padding: "14px 20px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{item.title}</div>
+              <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>
+                {item.properties?.name} · {KIND_LABELS[item.kind] || item.kind}
+                {item.amount_cents ? ` · $${(item.amount_cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}` : ""}
+                {" · "}{new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+              </div>
+              {item.description && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, lineHeight: 1.5 }}>{item.description}</div>}
+              {item.recommendation && <div style={{ marginTop: 4, fontSize: 12, color: C.textMuted, fontStyle: "italic" }}>Manager recommends: {item.recommendation}</div>}
+              {item.resolution_note && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px" }}>Resolution note: {item.resolution_note}</div>}
+              {item.manager_response && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px", borderLeft: `3px solid ${C.action}` }}><span style={{ fontWeight: 600 }}>Manager response:</span> {item.manager_response}</div>}
+            </div>
+            <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${STATUS_COLORS[item.status] || C.textMuted}18`, color: STATUS_COLORS[item.status] || C.textMuted, flexShrink: 0 }}>
+              {item.status.replace(/_/g, " ")}
+            </span>
+          </div>
+
+          {/* Action buttons — pending, or info_requested after manager has responded */}
+          {(item.status === "pending" || (item.status === "info_requested" && item.manager_response)) && resolving?.id !== item.id && (
+            <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {[
+                { label: "Approve", decision: "approved", color: C.green },
+                { label: "Decline", decision: "declined", color: C.red },
+                ...(item.status === "pending" ? [{ label: "Need more info", decision: "info_requested", color: C.blue }] : []),
+              ].map(({ label, decision, color }) => (
+                <button key={decision}
+                  onClick={() => { setResolving({ id: item.id, decision }); setNoteText(""); }}
+                  style={{ background: "none", border: `1px solid ${color}44`, borderRadius: 7, padding: "5px 12px", fontSize: 11, fontWeight: 600, color, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Resolution form */}
+          {resolving?.id === item.id && (
+            <div style={{ marginTop: 10, background: C.raised, borderRadius: 8, padding: "12px 14px" }}>
+              <div style={{ fontSize: 12, fontWeight: 500, color: C.text, marginBottom: 8 }}>
+                {resolving.decision === "approved" ? "✓ Approve" : resolving.decision === "declined" ? "✗ Decline" : "ℹ Request more info"} — add a note (optional)
+              </div>
+              <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
+                placeholder="Note to the manager…"
+                style={{ width: "100%", background: C.surface, border: `1px solid ${C.borderStrong || "#3A414C"}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 12, fontFamily: "var(--m-font)", resize: "vertical", boxSizing: "border-box" }}/>
+              <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
+                <button onClick={() => resolve(item.id, resolving.decision, noteText)} disabled={saving}
+                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
+                  {saving ? "Saving…" : "Confirm"}
+                </button>
+                <button onClick={() => setResolving(null)}
+                  style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 12px", fontSize: 12, color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Resolved item — mark resolved */}
+          {(item.status === "approved" || item.status === "declined" || item.status === "info_requested") && (
+            <div style={{ marginTop: 8 }}>
+              <button onClick={() => resolve(item.id, "resolved", null)}
+                style={{ background: "none", border: "none", fontSize: 11, color: C.textMuted, cursor: "pointer", fontFamily: "var(--m-font)", padding: "4px 0" }}>
+                Mark resolved
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </Card>
+  );
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────
 export default function LandlordSettings() {
   const navigate = useNavigate();
@@ -552,20 +898,10 @@ export default function LandlordSettings() {
             )}
 
             {activeSection === "team" && (
-              <Card>
-                <CardHeader title="Team members" sub="Invite property managers or maintenance staff" action={<PrimaryBtn onClick={() => {}}>+ Invite member</PrimaryBtn>} />
-                <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <div style={{ width: 36, height: 36, borderRadius: "50%", background: `${C.gold}22`, border: `1px solid ${C.gold}44`, color: C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight:600 }}>AW</div>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Andrew Wagner</div>
-                    <div style={{ fontSize: 11, color: C.textSub }}>andrewwagner27@gmail.com</div>
-                  </div>
-                  <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.gold}18`, color: C.gold }}>Owner</span>
-                </div>
-                <div style={{ padding: "14px 20px", background: C.raised }}>
-                  <div style={{ fontSize: 12, color: C.textSub }}>Team members can be assigned properties, manage maintenance tickets, and message tenants. Owners have full access.</div>
-                </div>
-              </Card>
+              <>
+                <TeamAccessPanel/>
+                <OwnerApprovalsPanel/>
+              </>
             )}
 
             {activeSection === "integrations" && (

@@ -186,6 +186,7 @@ export default function TenantOnboarding() {
   // Step 0
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
+  const [smsConsentOnboarding, setSmsConsentOnboarding] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const nameEdited = useRef(false);
   const phoneEdited = useRef(false);
@@ -329,6 +330,13 @@ export default function TenantOnboarding() {
         });
         if (fnError) throw new Error(fnError.message || "Tenant details were not saved");
         if (fnData?.error) throw new Error(fnData.error);
+        if (smsConsentOnboarding) {
+          await supabase.from("tenants").update({
+            sms_consent: true,
+            sms_consent_at: new Date().toISOString(),
+            sms_consent_method: "onboarding",
+          }).eq("id", linkedTenantId);
+        }
       }
       if (await saveStep({ data: { full_name: name, phone: normalizedPhone } })) throw new Error("Progress was not saved");
       setPhone(normalizedPhone);
@@ -519,6 +527,13 @@ export default function TenantOnboarding() {
             <div style={{ fontSize:14,color:C.textSub,lineHeight:1.6,marginBottom:24 }}>This is how your landlord will identify you and how we'll address your receipts and documents.</div>
             <InputField id="setup-name" label="Full name" value={fullName} onChange={v=>{nameEdited.current=true;setFullName(v);setFieldErrors(e=>({...e,name:""}));}} autoComplete="name" required error={fieldErrors.name}/>
             <InputField id="setup-phone" label="Phone number" value={phone} onChange={v=>{phoneEdited.current=true;setPhone(v);setFieldErrors(e=>({...e,phone:""}));}} placeholder="(614) 555-0192" type="tel" autoComplete="tel" required error={fieldErrors.phone}/>
+            <label style={{ display:"flex",alignItems:"flex-start",gap:10,cursor:"pointer",marginBottom:20 }}>
+              <input type="checkbox" checked={smsConsentOnboarding} onChange={e=>setSmsConsentOnboarding(e.target.checked)}
+                style={{ marginTop:2,accentColor:C.gold,width:16,height:16,flexShrink:0 }}/>
+              <span style={{ fontSize:12,color:C.textSub,lineHeight:1.5 }}>
+                I agree to receive SMS text messages from my landlord about rent reminders and important property notices. Message & data rates may apply. Reply STOP at any time to unsubscribe.
+              </span>
+            </label>
             <ContinueBtn type="submit" loading={loading}/>
           </form>
         )}
