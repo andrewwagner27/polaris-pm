@@ -78,10 +78,13 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 :is(.l-shell, .t-light) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea, select):not(:focus):not([aria-invalid="true"]):not([style*="rgb(240, 112, 112)"]):not([style*="rgb(185, 28, 28)"]):not([style*="rgb(224, 85, 85)"]) { border-color: var(--m-border-strong) !important; }
 
 /* ── Viewport-fitted app shell (Messages) ──────────────────────────────────────────────────────────────────
-   The whole shell fits 100dvh and never scrolls; only the conversation list and the message history do.
+   The whole shell is pinned to the screen and never scrolls; only the conversation list and the message history do.
    Header, sidebar/bottom navigation and composer stay put. Children take the REMAINING height (flex + min-height:0),
-   never another 100vh. */
-.m-fit { height: 100vh; height: 100dvh; min-height: 0 !important; overflow: hidden; }
+   never another 100vh. Pinned (not 100dvh tall in the page) so that arriving from a long, scrolled page, while a phone
+   browser is still resizing its own toolbar, can't shift anything. The phone bottom bar is the same pinned element on
+   every screen (--m-bar tall); the column leaves room for it. */
+:root { --m-bar: 65px; --m-bar-space: calc(var(--m-bar) + env(safe-area-inset-bottom)); }
+.m-fit { position: fixed; inset: 0; min-height: 0 !important; overflow: hidden; }
 .m-fit .m-fit-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; flex: 1; }
 .m-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
 .m-chat-split { flex-direction: row; }

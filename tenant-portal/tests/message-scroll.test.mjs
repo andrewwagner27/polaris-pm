@@ -47,13 +47,15 @@ test("messaging screens never use scrollIntoView or their own 100vh/100dvh heigh
 
 test("the shells fit the viewport on Messages and let the chat take only the remaining height", () => {
   const css = read("index.css");
-  assert.match(css, /\.m-fit \{ height: 100vh; height: 100dvh; min-height: 0 !important; overflow: hidden; \}/);
+  assert.match(css, /\.m-fit \{ position: fixed; inset: 0; min-height: 0 !important; overflow: hidden; \}/);
   assert.match(css, /\.m-chat-history \{[^}]*flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;/);
   assert.match(css, /\.m-fit \.m-fit-col \{[^}]*min-height: 0;/);
   assert.match(read("LandlordLayout.jsx"), /const fit = location\.pathname\.startsWith\("\/landlord\/messages"\)/);
-  assert.match(read("LandlordLayout.jsx"), /\.m-fit \.l-bottom\{position:relative;/);   // one bar, in the column
+  // The bottom bar is the same pinned element on every screen; the chat leaves room for it.
+  assert.doesNotMatch(read("LandlordLayout.jsx"), /\.m-fit \.l-bottom/);
+  assert.match(read("LandlordLayout.jsx"), /\.m-fit \.l-main\{padding-bottom:var\(--m-bar-space\);/);
   assert.match(read("TenantLayout.jsx"), /const fit\s+= pathname\.startsWith\("\/messages"\)/);
-  assert.match(read("TenantLayout.jsx"), /position: fit \? "relative" : "fixed"/);
+  assert.match(read("TenantLayout.jsx"), /position:"fixed", height:"var\(--m-bar-space\)"/);
 });
 
 test("body and #root clip sideways overflow without becoming nested scroll containers", () => {

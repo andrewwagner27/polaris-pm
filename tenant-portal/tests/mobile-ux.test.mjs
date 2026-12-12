@@ -15,18 +15,19 @@ test("viewport allows pinch-zoom (accessibility) and enables safe-area insets fo
   assert.match(read("src/TenantLayout.jsx"), /paddingBottom:"env\(safe-area-inset-bottom\)"/);
 });
 
-test("form fields are 16px on phones (no iOS focus zoom) and full-screen views use dvh", () => {
+test("form fields are 16px on phones (no iOS focus zoom) and the chat shell is pinned to the screen", () => {
   const css = read("src/index.css");
   assert.match(css, /@media \(max-width: 767px\) \{\s*input, textarea, select \{ font-size: 16px !important; \}/);
-  assert.match(css, /\.m-fit \{ height: 100vh; height: 100dvh; min-height: 0 !important; overflow: hidden; \}/);
+  assert.match(css, /\.m-fit \{ position: fixed; inset: 0; min-height: 0 !important; overflow: hidden; \}/);
 });
 
 test("phones: the chat fits between the top bar and the bottom nav, so the composer is visible without scrolling", () => {
-  // The shell is 100dvh and the bottom nav is part of its column on Messages (no fixed bar over the composer, no
-  // hard-coded header/nav heights to subtract twice). Measured in the browser at 375/390/768/1024/1440.
+  // The shell is pinned to the screen and its column leaves exactly the bottom bar's height (--m-bar-space, also the
+  // bar's own height), so the bar never covers the composer and never moves between screens.
   const layout = read("src/TenantLayout.jsx");
   assert.match(layout, /className=\{`t-light t-shell\$\{fit \? " m-fit" : ""\}`\}/);
-  assert.match(layout, /position: fit \? "relative" : "fixed"/);
+  assert.match(layout, /paddingBottom: fit \? "var\(--m-bar-space\)"/);
+  assert.doesNotMatch(layout, /position: fit/);
   assert.match(read("src/index.css"), /\.m-chat \{ display: flex; flex-direction: column; flex: 1; min-height: 0;/);
 });
 

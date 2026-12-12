@@ -231,9 +231,8 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
           .l-header{padding:6px 12px 6px 14px;padding-top:max(6px, env(safe-area-inset-top));}
           .l-scope{min-height:44px;} .l-scope select{min-height:42px;}
           .l-main{padding-bottom:calc(76px + env(safe-area-inset-bottom));}
-          .m-fit .l-main{padding-bottom:0;}
-          .m-fit .l-bottom{position:relative;flex-shrink:0;}
-          .l-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:90;background:${C.bg};border-top:1px solid ${C.border};padding:4px 4px calc(4px + env(safe-area-inset-bottom));}
+          .m-fit .l-main{padding-bottom:var(--m-bar-space);}
+          .l-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;height:var(--m-bar-space);z-index:90;background:${C.bg};border-top:1px solid ${C.border};padding:4px 4px calc(4px + env(safe-area-inset-bottom));}
           .l-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;border:none;background:transparent;color:${C.textSub};font:inherit;font-size:11px;font-weight:500;text-decoration:none;border-radius:10px;cursor:pointer;}
           .l-tab[aria-current="page"],.l-tab.l-tab-on{color:${C.action};font-weight:600;}
           .l-tab[aria-current="page"]::before,.l-tab.l-tab-on::before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:${C.action};}

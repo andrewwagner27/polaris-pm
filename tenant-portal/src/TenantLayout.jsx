@@ -167,10 +167,10 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
         </div>
 
         {/* Content */}
-        <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip", paddingBottom: fit ? 0 : "calc(80px + env(safe-area-inset-bottom))" }}>{children}</div>
+        <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip", paddingBottom: fit ? "var(--m-bar-space)" : "calc(80px + env(safe-area-inset-bottom))" }}>{children}</div>
 
         {/* Bottom nav */}
-        <nav aria-label="Main navigation" style={{ position: fit ? "relative" : "fixed", flexShrink:0, bottom:0, left:0, right:0, background:C.surface, borderTop:`1px solid ${C.border}`, display:"flex", zIndex:50, paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -1px 8px rgba(0,0,0,0.06)" }}>
+        <nav aria-label="Main navigation" style={{ position:"fixed", height:"var(--m-bar-space)", bottom:0, left:0, right:0, background:C.surface, borderTop:`1px solid ${C.border}`, display:"flex", zIndex:50, paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -1px 8px rgba(0,0,0,0.06)" }}>
           {mobileNav.map(item => {
             const active = isActive(item.route);
             const badge  = item.label === "Messages" ? badgeCount : 0;
