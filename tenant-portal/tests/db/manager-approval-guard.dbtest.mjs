@@ -8,19 +8,17 @@
  *   2. Manager CANNOT post a response when status != 'info_requested'
  *   3. Manager response accepted when status = 'info_requested'
  *   4. manager_responded_at is server-stamped (caller-supplied value is ignored)
- *   5. approved→declined transition is blocked
- *   6. declined→approved transition is blocked
- *   7. Owner can approve after manager responds (info_requested → approved)
+ *   5. approved->declined transition is blocked
+ *   6. declined->approved transition is blocked
+ *   7. Owner can approve after manager responds (info_requested -> approved)
  *
- * Run: node --test tests/db/manager-approval-guard.dbtest.mjs
+ * Run: PGHOST=127.0.0.1 PGPORT=54322 PGDATABASE=postgres node --test tests/db/manager-approval-guard.dbtest.mjs
  */
 
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
 
 const env = {
   ...process.env,
@@ -49,6 +47,13 @@ function tryPsql(sql) {
 
 const psql  = (sql) => { const r = tryPsql(sql); if (r?.error) throw new Error(r.error); return r; };
 
+// Extract the first UUID from psql output (handles CRLF and extra "SET"/"INSERT 0 N" noise).
+function extractUuid(output) {
+  const m = String(output).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  if (!m) throw new Error(`No UUID found in psql output: ${output}`);
+  return m[0];
+}
+
 const OWNER   = "d1000000-0000-0000-0000-000000000001";
 const MANAGER = "d2000000-0000-0000-0000-000000000001";
 const PROP    = "d3000000-0000-0000-0000-000000000001";
@@ -68,38 +73,38 @@ SET LOCAL role = authenticated;
 ${sql};
 COMMIT;`);
 
-describe("manager_approval_response_guard — strict allowlist", () => {
+describe("manager_approval_response_guard -- strict allowlist", () => {
   before(() => {
     psql(`
       INSERT INTO auth.users (id, email) VALUES
         ('${OWNER}',   'guard-owner@test.invalid'),
         ('${MANAGER}', 'guard-mgr@test.invalid')
-      ON CONFLICT DO NOTHING;
+      ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email;
 
-      INSERT INTO public.profiles (id, role, full_name) VALUES
-        ('${OWNER}',   'landlord', 'Guard Owner'),
-        ('${MANAGER}', 'manager',  'Guard Mgr')
+      INSERT INTO public.profiles (id, role) VALUES
+        ('${OWNER}',   'landlord'),
+        ('${MANAGER}', 'manager')
       ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
 
-      INSERT INTO public.properties (id, name, owner_email) VALUES
-        ('${PROP}', 'Guard Property', 'guard-owner@test.invalid')
+      INSERT INTO public.properties (id, name, address, city, state, zip, owner_email) VALUES
+        ('${PROP}', 'Guard Property', '1 Guard St', 'Testville', 'TX', '00099', 'guard-owner@test.invalid')
       ON CONFLICT DO NOTHING;
 
       INSERT INTO public.manager_property_assignments (manager_user_id, property_id, assigned_by) VALUES
         ('${MANAGER}', '${PROP}', '${OWNER}')
       ON CONFLICT DO NOTHING;
+
+      DELETE FROM public.manager_approval_requests WHERE property_id = '${PROP}';
     `);
 
-    // Create an approval request (as manager)
-    REQUEST_ID = psql(`
-      SET LOCAL request.jwt.claims = '{"sub":"${MANAGER}","role":"authenticated"}';
-      SET LOCAL role = authenticated;
+    // Create approval request as postgres superuser (guard trigger only fires on UPDATE).
+    REQUEST_ID = extractUuid(psql(`
       INSERT INTO public.manager_approval_requests
         (property_id, submitted_by, kind, title, status)
       VALUES
         ('${PROP}', '${MANAGER}', 'fee_waiver', 'Test Request', 'pending')
       RETURNING id;
-    `).trim();
+    `));
   });
 
   it("1. Manager cannot change title (non-allowlisted field)", () => {
@@ -126,11 +131,11 @@ describe("manager_approval_response_guard — strict allowlist", () => {
   });
 
   it("4. Manager can respond when status = 'info_requested'", () => {
-    // Owner moves to info_requested
+    // Owner moves to info_requested.
     asUser(OWNER,
       `UPDATE public.manager_approval_requests SET status = 'info_requested' WHERE id = '${REQUEST_ID}'`
     );
-    // Manager responds
+    // Manager responds.
     asUser(MANAGER,
       `UPDATE public.manager_approval_requests SET manager_response = 'Here is the info' WHERE id = '${REQUEST_ID}'`
     );
@@ -141,7 +146,7 @@ describe("manager_approval_response_guard — strict allowlist", () => {
   });
 
   it("5. manager_responded_at is server-stamped (caller-supplied value ignored)", () => {
-    // Reset to info_requested for a new response test
+    // Reset to info_requested for a new response test.
     psql(`UPDATE public.manager_approval_requests SET status = 'info_requested', manager_response = NULL WHERE id = '${REQUEST_ID}'`);
     asUser(MANAGER,
       `UPDATE public.manager_approval_requests
@@ -151,7 +156,6 @@ describe("manager_approval_response_guard — strict allowlist", () => {
     const ts = psql(
       `SELECT manager_responded_at FROM public.manager_approval_requests WHERE id = '${REQUEST_ID}'`
     );
-    // The timestamp should NOT be year 2000 — it should be near now()
     assert.ok(!ts.includes("2000-01-01"), "Caller-supplied timestamp should be overwritten by now()");
   });
 
@@ -163,41 +167,44 @@ describe("manager_approval_response_guard — strict allowlist", () => {
     assert.equal(status, "approved");
   });
 
-  it("7. approved→declined transition is blocked", () => {
+  it("7. approved->declined transition is blocked", () => {
     const r = asUserTry(OWNER,
       `UPDATE public.manager_approval_requests SET status = 'declined' WHERE id = '${REQUEST_ID}'`
     );
-    assert.ok(r?.error, "approved→declined should be blocked");
+    assert.ok(r?.error, "approved->declined should be blocked");
     assert.match(r.error, /invalid transition/);
   });
 
-  it("8. declined→approved transition is blocked", () => {
-    // Set to declined first via resolved path: approved→resolved, then we need a fresh request
-    // Create a new declined request
-    const rid2 = psql(`
+  it("8. declined->approved transition is blocked", () => {
+    // Insert a fresh 'declined' request directly (bypass guard; trigger only fires on UPDATE).
+    const rid2 = extractUuid(psql(`
       INSERT INTO public.manager_approval_requests
         (property_id, submitted_by, kind, title, status)
       VALUES
         ('${PROP}', '${MANAGER}', 'fee_waiver', 'Declined Request', 'declined')
       RETURNING id;
-    `).trim();
+    `));
 
     const r = asUserTry(OWNER,
       `UPDATE public.manager_approval_requests SET status = 'approved' WHERE id = '${rid2}'`
     );
-    assert.ok(r?.error, "declined→approved should be blocked");
+    assert.ok(r?.error, "declined->approved should be blocked");
     assert.match(r.error, /invalid transition/);
 
     psql(`DELETE FROM public.manager_approval_requests WHERE id = '${rid2}'`);
   });
 
   after(() => {
+    // Disable user-defined triggers to clear FK-constrained audit log entries.
+    psql(`ALTER TABLE public.manager_audit_log DISABLE TRIGGER USER`);
+    psql(`DELETE FROM public.manager_audit_log WHERE property_id = '${PROP}'`);
+    psql(`ALTER TABLE public.manager_audit_log ENABLE TRIGGER USER`);
     psql(`
       DELETE FROM public.manager_approval_requests WHERE property_id = '${PROP}';
       DELETE FROM public.manager_property_assignments WHERE manager_user_id = '${MANAGER}';
       DELETE FROM public.properties WHERE id = '${PROP}';
-      DELETE FROM public.profiles WHERE id IN ('${OWNER}','${MANAGER}');
-      DELETE FROM auth.users WHERE email IN ('guard-owner@test.invalid','guard-mgr@test.invalid');
+      DELETE FROM public.profiles WHERE id IN ('${OWNER}', '${MANAGER}');
+      DELETE FROM auth.users WHERE email IN ('guard-owner@test.invalid', 'guard-mgr@test.invalid');
     `);
   });
 });
