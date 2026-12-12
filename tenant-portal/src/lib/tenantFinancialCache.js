@@ -7,16 +7,16 @@
 // while a background refresh completes.
 //
 // Keys are tenant_id — prevents cross-tenant pollution on session switches.
-// TTL is intentionally short (90s) so stale data ages out quickly. Payment completion
-// should call invalidate() to force an immediate refresh on the next read.
+// Every screen re-reads the server each time it opens, so a cached value only fills the moment until that
+// answer arrives. Payment completion calls invalidate(), so a figure from before a payment is never shown.
 //
 // Race protection: each slot carries a version counter. Invalidation increments it.
 // setCached* accepts an optional `version` argument and silently drops writes from
 // fetches that were started before the most recent invalidation (stale-fetch guard).
-// Error / unavailable states are never written to the cache so a failed refresh
-// never evicts a last-known-good value.
+// A failed read is never written to the cache, so it never evicts a last-known-good value. "No posted activity"
+// and "not set up" are real answers from the server, not failures, and are kept like any other.
 
-const TTL_MS = 90 * 1000;
+const TTL_MS = 30 * 60 * 1000;
 
 let _balance = { tenantId: null, data: null, fetchedAt: 0, version: 0 };
 let _rentDue  = { tenantId: null, data: null, fetchedAt: 0, version: 0 };
@@ -27,10 +27,10 @@ function fresh(entry, tenantId) {
 }
 
 // Balance has shape { state: "available"|"unavailable", cents?, reason? }.
-// Only "available" states are worth caching; unavailable / loading / null must not
-// overwrite a valid previous value.
+// A failed, loading or missing read must not overwrite a valid previous value.
 function isUsableBalance(data) {
-  return data != null && data.state === "available";
+  return data != null && (data.state === "available"
+    || (data.state === "unavailable" && (data.reason === "no_activity" || data.reason === "receivables_inactive")));
 }
 
 // RentDue from a2_pay_rent_internal; a valid row always has ledger_active set.

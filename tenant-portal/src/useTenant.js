@@ -6,10 +6,27 @@ import { buildTenantProfile } from "./tenantProfile";
 import { invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 const CACHE_KEY = "modus_tenant_cache";
-const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+const CACHE_TTL = 30 * 60 * 1000; // every screen refreshes it in the background as it opens
 
 // The signed-in user, remembered between screens so they don't each wait for it again before showing anything.
 let lastUser = null;
+
+// Lets the background loading start as soon as the tenant is identified, before the rest of the profile has arrived.
+// Always tied to the signed-in person, so one person's id is never used for the next.
+let known = null;      // { userId, tenantId }
+let waiting = [];
+function announceTenant(userId, tenantId) {
+  known = { userId, tenantId };
+  waiting = waiting.filter((w) => { if (w.userId !== userId) return true; w.resolve(tenantId); return false; });
+}
+export async function whenTenantKnown() {
+  const { user } = await sessionUser();
+  if (!user) return null;
+  const cached = readCache();
+  if (cached?.userId === user.id && cached.data?.id) return cached.data.id;
+  if (known?.userId === user.id) return known.tenantId;
+  return new Promise((resolve) => waiting.push({ userId: user.id, resolve }));
+}
 
 function readCache() {
   try {
@@ -27,6 +44,7 @@ function writeCache(userId, data) {
 
 export function clearTenantCache() {
   lastUser = null;
+  known = null;
   try { sessionStorage.removeItem(CACHE_KEY); } catch {}
   // Also clear the module-level financial data cache so a new session starts fresh.
   invalidateTenantFinancials(null);
@@ -63,6 +81,8 @@ export function useTenant() {
         ]);
 
         if (tenantError) throw new Error("We couldn't load your account. Check your connection and refresh.");
+
+        if (mounted && tenantData?.id) announceTenant(authUser.id, tenantData.id);
 
         const role     = profileData?.role || "tenant";
         const tenantId = tenantData?.id || authUser.id;
@@ -121,9 +141,6 @@ export function useTenant() {
 
   return { tenant, user, loading, error };
 }
-
-// The signed-in tenant's id, if a screen has already loaded it (lib/preload.js).
-export const cachedTenantId = () => readCache()?.data?.id ?? null;
 
 export async function getCurrentUser() {
   const { data: { user } } = await supabase.auth.getUser();

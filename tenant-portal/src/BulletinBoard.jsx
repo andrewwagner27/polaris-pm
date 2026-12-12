@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, peekPageState, pageEpoch, seedPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import TenantPageLoading from "./ui/TenantPageLoading";
@@ -136,6 +137,35 @@ function CommentThread({ post, tenant }) {
   );
 }
 
+const loadPosts = () => supabase
+  .from("bulletins")
+  .select("*")
+  .order("pinned", { ascending: false })
+  .order("created_at", { ascending: false });
+
+// Every like on these posts → how many each has, and which are this tenant's.
+async function loadLikes(tenantId, postList) {
+  const ids = postList.map(p => p.id);
+  const [all, own] = await Promise.all([
+    supabase.from("bulletin_likes").select("bulletin_id").in("bulletin_id", ids),
+    supabase.from("bulletin_likes").select("bulletin_id").eq("tenant_id", tenantId).in("bulletin_id", ids),
+  ]);
+  if (all.error || own.error) return null;
+  const counts = {}, mine = {};
+  (all.data || []).forEach(r => { counts[r.bulletin_id] = (counts[r.bulletin_id] || 0) + 1; });
+  (own.data || []).forEach(r => { mine[r.bulletin_id] = true; });
+  return { counts, mine };
+}
+
+registerPreload("tenant", async ({ tenantId }) => {
+  if (peekPageState("t.bulletin:loaded")) return;
+  const born = pageEpoch();
+  const { data, error } = await loadPosts();
+  if (error) return;
+  const likes = data?.length ? await loadLikes(tenantId, data) : null;
+  seedPage("t.bulletin", { "t.bulletin.posts": data || [], "t.bulletin.likes": likes?.mine || {}, "t.bulletin.counts": likes?.counts || {} }, born);
+});
+
 // ── Main bulletin board ───────────────────────────────────────────────────────
 export default function BulletinBoard() {
   const { tenant, loading } = useTenant();
@@ -157,34 +187,17 @@ export default function BulletinBoard() {
 
   const fetchPosts = useCallback(async () => {
     setFetching(true);
-    const { data } = await supabase
-      .from("bulletins")
-      .select("*")
-      .order("pinned", { ascending: false })
-      .order("created_at", { ascending: false });
-    setPosts(data || []);
+    const { data, error } = await loadPosts();
+    if (!error) setPosts(data || []);
     setFetching(false);
   }, []);
 
   const fetchLikes = useCallback(async (postList) => {
     if (!tenant?.id || !postList.length) return;
-    // Counts
-    const { data: counts } = await supabase
-      .from("bulletin_likes")
-      .select("bulletin_id")
-      .in("bulletin_id", postList.map(p=>p.id));
-    const countMap = {};
-    (counts||[]).forEach(r => { countMap[r.bulletin_id] = (countMap[r.bulletin_id]||0)+1; });
-    setLikeCounts(countMap);
-    // Own likes
-    const { data: mine } = await supabase
-      .from("bulletin_likes")
-      .select("bulletin_id")
-      .eq("tenant_id", tenant.id)
-      .in("bulletin_id", postList.map(p=>p.id));
-    const likeMap = {};
-    (mine||[]).forEach(r => { likeMap[r.bulletin_id] = true; });
-    setLikes(likeMap);
+    const found = await loadLikes(tenant.id, postList);
+    if (!found) return;
+    setLikeCounts(found.counts);
+    setLikes(found.mine);
   }, [tenant?.id]);
 
   useEffect(() => {

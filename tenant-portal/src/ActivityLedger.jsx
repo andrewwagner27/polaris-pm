@@ -2,11 +2,11 @@ import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { usePageState } from "./lib/pageState";
 import { registerPreload } from "./lib/preload";
-import { useTenant, cachedTenantId } from "./useTenant";
+import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import TenantPageLoading from "./ui/TenantPageLoading";
 import { ledgerToActivity } from "./lib/accounting";
-import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents, processingNote } from "./lib/tenantFinancials";
+import { fetchTenantLedger, fetchRentDue, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents, processingNote } from "./lib/tenantFinancials";
 import { getCachedLedger, setCachedLedger, getLedgerVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 
 const C = {
@@ -27,9 +27,8 @@ function fmtDate(d) {
 
 const cardLabel = { fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 };
 
-registerPreload("tenant", async () => {
-  const id = cachedTenantId();
-  if (!id || getCachedLedger(id)) return;
+registerPreload("tenant", async ({ tenantId: id }) => {
+  if (getCachedLedger(id)) return;
   const version = getLedgerVersion();
   setCachedLedger(id, await fetchTenantLedger(supabase), version);
 });
@@ -48,7 +47,7 @@ export default function ActivityLedger() {
     if (!tenant?.id) return;
     let active = true;
     const version = getRentDueVersion();
-    supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id }).then(({ data, error }) => {
+    fetchRentDue(supabase, tenant.id).then(({ data, error }) => {
       if (!active || error || !data) return;
       setCachedRentDue(tenant.id, data, version);
       setDue({ tenantId: tenant.id, data });

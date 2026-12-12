@@ -3,7 +3,7 @@ import { stripePromise } from "./lib/stripeClient";
 import { Elements, useStripe } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
 import { linkBankAccount } from "./lib/bankLink";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, writePageState } from "./lib/pageState";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 
@@ -74,6 +74,9 @@ function LinkBankForm({ tenant, user, onLinked }) {
   );
 }
 
+// Pay Rent remembers the active accounts: after a change here it must ask again.
+const forgetPayMethods = () => writePageState("t.pay.methods", undefined);
+
 function WalletContent({ tenant, user }) {
   const [methods,        setMethods]        = usePageState("t.wallet.methods", []);
   const [loading,        setLoading]        = usePageLoading("t.wallet");
@@ -107,6 +110,7 @@ function WalletContent({ tenant, user }) {
       .update({ status: "removed" })
       .eq("id", method.id);
 
+    forgetPayMethods();
     setMethods(prev => prev.filter(m => m.id !== method.id));
     setRemoving(null);
   }
@@ -119,12 +123,14 @@ function WalletContent({ tenant, user }) {
     await supabase.from("tenant_payment_methods")
       .update({ status: "active" })
       .eq("id", method.id);
+    forgetPayMethods();
     setMethods(prev => prev.map(m => ({ ...m, status: m.id === method.id ? "active" : (m.status === "active" ? "inactive" : m.status) })));
     setSuccessMsg("Default bank account updated.");
     setTimeout(() => setSuccessMsg(""), 3000);
   }
 
   function handleLinked(newMethod) {
+    forgetPayMethods();
     setMethods(prev => {
       const updated = prev.map(m => m.status === "active" ? { ...m, status: "inactive" } : m);
       return [newMethod, ...updated];

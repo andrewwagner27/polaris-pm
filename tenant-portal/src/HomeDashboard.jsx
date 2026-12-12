@@ -1,6 +1,7 @@
 import { useNavigate } from "react-router-dom";
-import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents, rentCardState } from "./lib/tenantFinancials";
+import { fetchTenantBalance, fetchRentDue, balancePresentation, monthlyChargesSummary, formatCents, rentCardState } from "./lib/tenantFinancials";
 import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
+import { registerPreload } from "./lib/preload";
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
@@ -177,6 +178,14 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
   );
 }
 
+registerPreload("tenant", async ({ tenantId }) => {
+  const balV = getBalanceVersion(), dueV = getRentDueVersion();
+  await Promise.all([
+    fetchTenantBalance(supabase).then((b) => setCachedBalance(tenantId, b, balV)),
+    fetchRentDue(supabase, tenantId).then(({ data, error }) => { if (!error && data) setCachedRentDue(tenantId, data, dueV); }),
+  ]);
+});
+
 export default function HomeDashboard() {
   const navigate = useNavigate();
   const { tenant, user, loading } = useTenant();
@@ -208,7 +217,7 @@ export default function HomeDashboard() {
     // Capture version before the async call so we can guard against stale writes.
     const rdVersion = getRentDueVersion();
     if (!cachedDue) {
-      supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
+      fetchRentDue(supabase, tenant.id)
         .then(({ data, error }) => {
           if (!active) return;
           if (!error && data) setCachedRentDue(tenant.id, data, rdVersion);
@@ -216,7 +225,7 @@ export default function HomeDashboard() {
         });
     } else {
       // Background refresh without clearing current value
-      supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id })
+      fetchRentDue(supabase, tenant.id)
         .then(({ data, error }) => {
           if (!active || error || !data) return;
           setCachedRentDue(tenant.id, data, rdVersion);
@@ -307,8 +316,10 @@ export default function HomeDashboard() {
   const daysUntilDue = Math.round((nextDue - new Date(new Date().toDateString())) / (1000*60*60*24));
 
   // due: undefined while loading, null on error, data object when resolved
+  // Until this screen's own read answers, show what is already known rather than a placeholder.
+  const shownBalance = (balance.state === "loading" && getCachedBalance(tenant.id)) || balance;
   const due = rentPaymentRead === undefined
-    ? undefined
+    ? getCachedRentDue(tenant.id) ?? undefined
     : rentPaymentRead?.tenantId === tenant?.id ? rentPaymentRead?.data : null;
 
   async function openLease() {
@@ -367,7 +378,7 @@ export default function HomeDashboard() {
 
             {/* Rent card — primary focus */}
             <RentCard
-              balance={balance}
+              balance={shownBalance}
               due={due}
               navigate={navigate}
               hasRentSchedule={hasRentSchedule}

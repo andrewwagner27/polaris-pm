@@ -6,6 +6,8 @@ import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { Link } from "react-router-dom";
 import { useTenant } from "./useTenant";
+import { registerPreload } from "./lib/preload";
+import { peekPageState, writePageState, pageEpoch } from "./lib/pageState";
 import { A3_ENABLED } from "./lib/release";
 import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
@@ -136,6 +138,22 @@ function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, pa
   );
 }
 
+// The tenant's active bank accounts, remembered for the session so the screen opens on them while it checks for changes.
+const METHODS = "t.pay.methods";
+async function loadMethods(tenantId) {
+  const born = pageEpoch();
+  const { data, error } = await supabase.from("tenant_payment_methods")
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .eq("status", "active")
+    .order("created_at", { ascending: false });
+  if (error) return null;
+  writePageState(METHODS, data || [], born);
+  return data || [];
+}
+registerPreload("tenant", ({ tenantId }) => loadMethods(tenantId));
+const onlyMethodId = (methods) => (methods.length === 1 ? methods[0].stripe_payment_method_id : null);
+
 function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) {
   const stripe   = useStripe();
   const navigate = useNavigate();
@@ -147,9 +165,11 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   const [newBankName,      setNewBankName]      = useState("");
   const [newLast4,         setNewLast4]         = useState("");
   // All active saved PMs; selectedMethodId is the one the user picks.
-  const [savedMethods,     setSavedMethods]     = useState([]);
-  const [selectedMethodId, setSelectedMethodId] = useState(null);
-  const [loadingMethod,    setLoadingMethod]    = useState(true);
+  const [savedMethods,     setSavedMethods]     = useState(() => peekPageState(METHODS) || []);
+  const [selectedMethodId, setSelectedMethodId] = useState(() => onlyMethodId(savedMethods));
+  const [loadingMethod,    setLoadingMethod]    = useState(() => !peekPageState(METHODS));
+  // Set once the tenant starts choosing another bank, so a late answer doesn't undo what they are doing.
+  const choosingRef = useRef(false);
   const [showConfirm,      setShowConfirm]      = useState(false);
   const [amountInput,      setAmountInput]      = useState((payableCents / 100).toFixed(2));
   const [submittedAmountCents, setSubmittedAmountCents] = useState(0);
@@ -168,23 +188,20 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   useEffect(() => {
     async function checkSaved() {
       if (!tenant?.id) { setLoadingMethod(false); return; }
-      const { data } = await supabase.from("tenant_payment_methods")
-        .select("*")
-        .eq("tenant_id", tenant.id)
-        .eq("status", "active")
-        .order("created_at", { ascending: false });
-      const methods = data || [];
+      const methods = await loadMethods(tenant.id);
+      setLoadingMethod(false);
+      if (!methods || choosingRef.current) return;
       setSavedMethods(methods);
       // Auto-select only when there is exactly one method so the user never has to pick.
       // With two or more methods the user must make an explicit choice.
-      if (methods.length === 1) setSelectedMethodId(methods[0].stripe_payment_method_id);
-      setLoadingMethod(false);
+      setSelectedMethodId(prev => (methods.some(m => m.stripe_payment_method_id === prev) ? prev : onlyMethodId(methods)));
     }
     checkSaved();
   }, [tenant?.id]);
 
   async function linkBank() {
     if (!stripe) return;
+    choosingRef.current = true;
     setStep("linking"); setError("");
 
     const { data, error: fnError } = await supabase.functions.invoke("create-setup-intent", {
@@ -271,6 +288,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
           if (existing) return prev.map(m => m.stripe_payment_method_id === pmId ? newMethod : m);
           return [newMethod, ...prev];
         });
+        writePageState(METHODS, [newMethod, ...(peekPageState(METHODS) || []).filter(m => m.stripe_payment_method_id !== pmId)]);
         setSelectedMethodId(pmId);
         setStep("linked");
         return;
@@ -486,7 +504,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
           >
             Pay {money(amountCents || payableCents)} →
           </button>
-          <button onClick={()=>{ setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+          <button onClick={()=>{ choosingRef.current = true; setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Use a different bank account
           </button>
         </>
@@ -562,7 +580,8 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
 export default function RentPaymentScreen() {
   const { tenant, user } = useTenant();
-  const [due, setDue] = useState(() => (tenant?.id ? getCachedRentDue(tenant.id) : null));
+  const [read, setDue] = useState(null);
+  const due = read ?? (tenant?.id ? getCachedRentDue(tenant.id) : null);   // last known amount until the check answers
 
   async function loadDue(background = false) {
     if (!background) {

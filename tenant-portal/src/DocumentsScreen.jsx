@@ -1,7 +1,8 @@
 import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
-import { usePageState } from "./lib/pageState";
+import { usePageState, peekPageState, writePageState, pageEpoch } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -34,6 +35,14 @@ const CATEGORIES = [
   { id: "notices",  label: "Notices" },
 ];
 
+const loadShared = () => supabase.from("shared_documents").select("id, audience, title, category, storage_path, created_at").order("created_at", { ascending: false });
+registerPreload("tenant", async () => {
+  if (peekPageState("t.documents")) return;
+  const born = pageEpoch();
+  const { data, error } = await loadShared();
+  if (!error && !peekPageState("t.documents")) writePageState("t.documents", { state: "ready", rows: data || [] }, born);
+});
+
 export default function DocumentsScreen() {
   const { tenant, loading } = useTenant();
   const [params, setParams] = useSearchParams();
@@ -48,7 +57,7 @@ export default function DocumentsScreen() {
   useEffect(() => {
     if (!tenant?.id) return;
     let live = true;
-    supabase.from("shared_documents").select("id, audience, title, category, storage_path, created_at").order("created_at", { ascending: false })
+    loadShared()
       .then(({ data, error: err }) => { if (live) setShared(err ? { state: "unavailable", rows: [] } : { state: "ready", rows: data || [] }); });
     return () => { live = false; };
   }, [tenant?.id]);

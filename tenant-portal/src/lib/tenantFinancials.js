@@ -1,4 +1,5 @@
 import { currentLeaseByTenant } from "./leaseConversation.js";
+import { getLedgerVersion, getRentDueVersion } from "./tenantFinancialCache.js";
 // src/lib/tenantFinancials.js
 // What the tenant Home dashboard shows about money. Pure helpers plus one read-only fetch; no writes.
 //
@@ -75,7 +76,26 @@ export function resolveBalance({ statusResult, ledgerResult }) {
 // Returns { mode, balance, rows }: mode "ledger" when the ledger was read, "legacy" when receivables
 // are inactive, "error" when the status or ledger couldn't be read. rows are the ledger rows (ledger mode
 // only). Home and Activity both use this, so they always show the same balance. Never throws.
-export async function fetchTenantLedger(client) {
+export function fetchTenantLedger(client) {
+  return shared(client, `ledger:${getLedgerVersion()}`, () => readTenantLedger(client));
+}
+
+// What Pay Rent would charge (a2_pay_rent_due) → { data, error }.
+export function fetchRentDue(client, tenantId) {
+  return shared(client, `due:${tenantId}:${getRentDueVersion()}`, async () => client.rpc("a2_pay_rent_due", { p_tenant: tenantId }));
+}
+
+// Screens that ask while the same read is already on its way share it. The cache version is part of the key, so a
+// read that began before a payment or a sign-out is never handed to anyone asking afterwards.
+const reading = new WeakMap();
+function shared(client, key, start) {
+  if (!reading.has(client)) reading.set(client, new Map());
+  const open = reading.get(client);
+  if (!open.has(key)) open.set(key, start().finally(() => open.delete(key)));
+  return open.get(key);
+}
+
+async function readTenantLedger(client) {
   try {
     const statusResult = await client.rpc("a2_status");
     if (statusResult?.error || !statusResult?.data) return { mode: "error", balance: resolveBalance({ statusResult }), rows: [] };

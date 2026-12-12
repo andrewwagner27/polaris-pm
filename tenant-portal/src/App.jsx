@@ -5,6 +5,8 @@ import { supabase } from "./supabase";
 import { TenantShell } from "./TenantLayout";
 import { LandlordShell } from "./LandlordLayout";
 import { runPreloads } from "./lib/preload";
+import { whenTenantKnown } from "./useTenant";
+import { fetchTenantLedger } from "./lib/tenantFinancials";
 import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
 
 // Landlord
@@ -50,9 +52,17 @@ import VendorTicket           from "./VendorTicket";
 import TermsOfUse             from "./TermsOfUse";
 import PrivacyPolicy          from "./PrivacyPolicy";
 
-// Fetch the other main screens quietly once the first one is up (see lib/preload.js).
+// Fetch the main screens' data in the background (see lib/preload.js). The balance is asked for first: it is the slowest
+// and doesn't need the tenant's profile, so it is usually there by the time Home has something to show.
 function TenantPreload() {
-  useEffect(() => { const p = runPreloads("tenant", {}); return p.stop; }, []);
+  useEffect(() => {
+    let active = true, stop = () => {};
+    fetchTenantLedger(supabase);
+    whenTenantKnown().then((tenantId) => {
+      if (active && tenantId) stop = runPreloads("tenant", { tenantId }, { delay: 0, together: true }).stop;
+    }).catch(() => {});
+    return () => { active = false; stop(); };
+  }, []);
   return null;
 }
 function LandlordPreload() {

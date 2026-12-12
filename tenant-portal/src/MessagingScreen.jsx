@@ -5,7 +5,7 @@ import { supabase, authHeaders, sessionUser } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { usePageState, usePageLoading, peekPageState, pageEpoch, seedPage } from "./lib/pageState";
 import { registerPreload } from "./lib/preload";
-import { useTenant, cachedTenantId } from "./useTenant";
+import { useTenant } from "./useTenant";
 import { useMessageScroll } from "./lib/messageScroll";
 import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead, managementUserId } from "./lib/leaseConversation";
 
@@ -42,9 +42,8 @@ const QUICK_REPLIES = [
 
 const DEFAULT_MANAGEMENT_ID = "858462c7-d86a-498f-8cc1-3fc1eecb1888";
 
-registerPreload("tenant", async () => {
-  const id = cachedTenantId();
-  if (!id || peekPageState("t.msg:loaded")) return;
+registerPreload("tenant", async ({ tenantId: id }) => {
+  if (peekPageState("t.msg:loaded")) return;
   const born = pageEpoch();
   const { user } = await sessionUser();
   const household = await loadHousehold(supabase, id);

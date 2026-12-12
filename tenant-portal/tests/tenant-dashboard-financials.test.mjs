@@ -420,7 +420,8 @@ describe("processingNote (Activity during a processing payment)", async () => {
   });
   test("Activity screen uses the same Pay Rent figures as Home", () => {
     const src = readFileSync(new URL("../src/ActivityLedger.jsx", import.meta.url), "utf8");
-    assert.match(src, /a2_pay_rent_due/);
+    assert.match(src, /fetchRentDue\(supabase, tenant\.id\)/);
+    assert.match(dashboard, /fetchRentDue\(supabase, tenant\.id\)/, "Home and Activity share one read");
     assert.match(src, /processingNote\(/);
   });
 });

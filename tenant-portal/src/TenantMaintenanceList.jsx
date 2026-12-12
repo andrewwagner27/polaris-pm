@@ -6,7 +6,7 @@ import { usePageState, usePageLoading, peekPageState, pageEpoch, seedPage } from
 import { registerPreload } from "./lib/preload";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
-import { useTenant, cachedTenantId } from "./useTenant";
+import { useTenant } from "./useTenant";
 
 const C = {
   bg:       "#F5F3EE",
@@ -52,9 +52,8 @@ async function loadTickets(tenantId) {
     .in("tenant_id", ids)
     .order("created_at", { ascending: false });
 }
-registerPreload("tenant", async () => {
-  const id = cachedTenantId();
-  if (!id || peekPageState("t.tickets:loaded")) return;
+registerPreload("tenant", async ({ tenantId: id }) => {
+  if (peekPageState("t.tickets:loaded")) return;
   const born = pageEpoch();
   const { data, error } = await loadTickets(id);
   if (!error) seedPage("t.tickets", { "t.tickets": data || [] }, born);
