@@ -7,12 +7,14 @@ import AssignVendorModal from "./AssignVendorModal";
 import { notifyTicketStatusUpdate, notifyTenantNewComment, notifyVendorApproved, notifyVendorMoreWork } from "./notifications";
 import { getSignedStorageUrl } from "./storageUtils";
 import { PrimaryBtn } from "./ui/Button";
-import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
+import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
+import { registerPreload } from "./lib/preload";
 import { ticketTimeline, nextAction, ageLabel, telHref } from "./lib/maintenanceView";
 
 // All tickets for one scope (ALL or a property id), newest first. The property id is passed explicitly; RLS decides
 // what the landlord may read. Contractor phone numbers come from the landlord-only vendor directory (the ticket's own
 // contractor contact columns are server-only since migration 20261117000000).
+registerPreload("landlord", ({ propertyId }) => preloadScoped("maintenance", loadTickets, propertyId));
 async function loadTickets(propertyId) {
   const scoped = propertyId !== ALL;
   let q = supabase.from("maintenance_requests")

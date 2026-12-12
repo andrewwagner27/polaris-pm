@@ -1,7 +1,10 @@
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from "react-router-dom";
-import { PropertyScopeProvider } from "./lib/propertyScope";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { PropertyScopeProvider, usePropertyScope } from "./lib/propertyScope";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { TenantShell } from "./TenantLayout";
+import { LandlordShell } from "./LandlordLayout";
+import { runPreloads } from "./lib/preload";
 import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
 
 // Landlord
@@ -47,15 +50,37 @@ import VendorTicket           from "./VendorTicket";
 import TermsOfUse             from "./TermsOfUse";
 import PrivacyPolicy          from "./PrivacyPolicy";
 
+// Fetch the other main screens quietly once the first one is up (see lib/preload.js).
+function TenantPreload() {
+  useEffect(() => { const p = runPreloads("tenant", {}); return p.stop; }, []);
+  return null;
+}
+function LandlordPreload() {
+  const { selectedPropertyId, loading } = usePropertyScope();
+  useEffect(() => {
+    if (loading) return undefined;
+    const p = runPreloads("landlord", { propertyId: selectedPropertyId });
+    return p.stop;
+  }, [selectedPropertyId, loading]);
+  return null;
+}
+
 // One guard around every tenant screen (a layout route), so moving between screens never re-checks and blanks the page.
 function ProtectedTenantRoute() {
   const [status, setStatus] = useState("loading");
+  const [setupUrl, setSetupUrl] = useState("");
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (!session) { setStatus("unauth"); return; }
       const meta = session.user?.user_metadata || {};
       if (meta.role === "landlord") { setStatus("landlord"); return; }
+      // An invited tenant finishes setup (including the bank account) before using the portal.
+      if (meta.invited && !meta.onboarding_complete) {
+        const id = meta.tenant_setup?.tenantId || meta.tenant_id;
+        setSetupUrl(id ? "/onboarding?tenant_id=" + encodeURIComponent(id) : "/onboarding");
+        setStatus("setup"); return;
+      }
       setStatus("ok");
     });
   }, []);
@@ -64,7 +89,8 @@ function ProtectedTenantRoute() {
   if (status === "loading") return <div style={{ minHeight:"100vh", background:"#F5F3EE" }}/>;
   if (status === "unauth")  return <Navigate to="/login" replace/>;
   if (status === "landlord") return <Navigate to="/landlord" replace/>;
-  return <Outlet/>;
+  if (status === "setup")   return <Navigate to={setupUrl} replace/>;
+  return <><TenantPreload/><TenantShell/></>;
 }
 
 export default function App() {
@@ -109,7 +135,7 @@ export default function App() {
         {/* Auth guard wraps the scope provider so the scope never mounts unauthenticated. */}
         <Route element={<ProtectedLandlordRoute/>}>
           {/* One property scope for the whole management app (survives navigation between landlord pages). */}
-          <Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>
+          <Route element={<PropertyScopeProvider><LandlordPreload/><LandlordShell/></PropertyScopeProvider>}>
             <Route path="/landlord"                 element={<LandlordDashboard/>}/>
             <Route path="/landlord/properties"      element={<LandlordProperties/>}/>
             <Route path="/landlord/tenants"         element={<LandlordTenants/>}/>

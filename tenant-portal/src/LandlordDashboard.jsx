@@ -5,11 +5,13 @@ import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import { paymentCents, isCollected } from "./lib/accounting";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, pendingByObligation, STANDING } from "./lib/tenantFinancials";
-import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
+import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
+import { registerPreload } from "./lib/preload";
 import { buildAttention } from "./lib/attention";
 import { DARK as C } from "./lib/tokens";
 
 // ─── Data loading ─────────────────────────────────────────────────────────────
+registerPreload("landlord", ({ propertyId }) => preloadScoped("dashboard", loadDashboard, propertyId));
 async function loadDashboard(propertyId) {
   const scoped = propertyId !== ALL;
   const q = {

@@ -42,6 +42,34 @@ test("tenant screens share one guard and keep the menu while loading", () => {
   for (const f of ["AccountScreen.jsx", "ActivityLedger.jsx", "BulletinBoard.jsx"]) assert.match(read(f), /if \(loading\) return <TenantPageLoading\/>;/);
 });
 
+test("each portal has one shell that stays mounted; pages only plug into it", () => {
+  const app = read("App.jsx");
+  assert.match(app, /<TenantShell\/><\/>;/);
+  assert.match(app, /<PropertyScopeProvider><LandlordPreload\/><LandlordShell\/><\/PropertyScopeProvider>/);
+  assert.match(read("ui/PortalShell.jsx"), /shownPath: tapped \?\? pathname/, "the menu answers a tap right away");
+  for (const f of ["TenantLayout.jsx", "LandlordLayout.jsx"]) assert.match(read(f), /return inShell \? children : <Shell/, f);
+});
+
+test("opening a screen never waits for a network check of who is signed in", () => {
+  for (const f of ["useTenant.js", "TenantLayout.jsx", "LandlordLayout.jsx", "MessagingScreen.jsx", "LandlordMessages.jsx"]) {
+    assert.match(read(f), /sessionUser\(\)/, f);
+  }
+  assert.match(read("ProtectedLandlordRoute.jsx"), /auth\.getUser\(\)/, "the management guard still verifies the account");
+});
+
+test("a maintenance comment shows the person who wrote it", () => {
+  const src = read("TenantMaintenanceDetail.jsx");
+  assert.match(src, /const isMe = !!user && c\.author_id === user\.id;/);
+  assert.match(src, /const displayName = c\.author_name \|\| "Property Manager";/);
+});
+
+test("people on a shared lease start in the conversation they share", () => {
+  const src = read("MessagingScreen.jsx");
+  assert.match(src, /usePageState\("t\.msg\.tab", "household"\)/);
+  assert.match(src, /const toHousehold = tabs && audience === "household";/);
+  assert.match(src, /readingHousehold \? unread\.length : legacyUnread\.length/);
+});
+
 test("the phone menu sits below dialogs", () => {
   const nav = Number(/\.l-bottom\{display:grid[^}]*z-index:(\d+)/.exec(read("LandlordLayout.jsx"))[1]);
   assert.ok(nav < 100, "dialogs start at 100");

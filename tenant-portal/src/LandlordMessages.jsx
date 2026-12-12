@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import { supabase } from "./supabase";
+import { supabase, sessionUser } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { PrimaryBtn } from "./ui/Button";
@@ -227,7 +227,7 @@ export default function LandlordMessages() {
 
   async function fetchAll() {
     setLoading(true);
-    const { data: { user } } = await supabase.auth.getUser();
+    const { user } = await sessionUser();
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
     const [{ data: tenantsData }, { data: propsData }, household] = await Promise.all([

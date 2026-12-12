@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
-import { supabase } from "./supabase";
+import { useLocation } from "react-router-dom";
+import { PortalShell, usePortalPage, useMenuNavigation } from "./ui/PortalShell";
+import { supabase, sessionUser } from "./supabase";
 import { usePageState } from "./lib/pageState";
 import { runSafetySweep } from "./notifications";
 import { DARK as C } from "./lib/tokens";
@@ -135,15 +136,24 @@ function SidebarContents({ isActive, onNavigate, openMaintenance, unreadMessages
   );
 }
 
+// Every management screen renders <LandlordLayout>. The shell itself is mounted once (LandlordShell) around all of them;
+// this only hands it the page's badge counts and renders the page.
 export default function LandlordLayout({ children, openMaintenance = 0, unreadMessages = 0 }) {
-  const navigate  = useNavigate();
+  const inShell = usePortalPage({ openMaintenance, unreadMessages });
+  return inShell ? children : <Shell openMaintenance={openMaintenance} unreadMessages={unreadMessages}>{children}</Shell>;
+}
+
+export function LandlordShell() { return <PortalShell Shell={Shell}/>; }
+
+function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
+  const { shownPath, navigate } = useMenuNavigation();
   const location  = useLocation();
   const [landlordName, setLandlordName] = usePageState("l.name", "");
   const [showPopover,  setShowPopover]  = useState(false);
   const [moreOpen,     setMoreOpen]     = useState(false);   // phone "More" sheet
 
   useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    sessionUser().then(({ user }) => {
       if (user?.user_metadata?.full_name) setLandlordName(user.user_metadata.full_name);
     });
   }, []);
@@ -181,8 +191,8 @@ export default function LandlordLayout({ children, openMaintenance = 0, unreadMe
   }, [moreOpen]);
 
   function isActive(path) {
-    if (path === "/landlord") return location.pathname === "/landlord";
-    return location.pathname.startsWith(path);
+    if (path === "/landlord") return shownPath === "/landlord";
+    return shownPath.startsWith(path);
   }
   const go = (path) => { setMoreOpen(false); setShowPopover(false); navigate(path); };
   const signOut = async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/landlord/login"); };

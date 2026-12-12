@@ -49,7 +49,7 @@ const read = (p) => fs.readFileSync(path.resolve(import.meta.dirname, "..", p), 
 
 test("PropertyScopeProvider wraps every /landlord route except login", () => {
   const app = read("src/App.jsx");
-  const open = app.indexOf("<Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>");
+  const open = app.indexOf("<Route element={<PropertyScopeProvider><LandlordPreload/><LandlordShell/></PropertyScopeProvider>}>");
   assert.ok(open > 0);
   const block = app.slice(open, app.indexOf("</Route>", open));
   for (const r of ["/landlord\"", "/landlord/maintenance\"", "/landlord/financials\"", "/landlord/tenants\""]) assert.ok(block.includes(`path="${r}`), r);

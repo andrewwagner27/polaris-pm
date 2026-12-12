@@ -43,7 +43,7 @@ const text = async (page) => (await page.locator("body").innerText()).replace(/\
 const overflow = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 async function goto(page, route, settle = 2000) { await page.goto(APP + route); await page.waitForTimeout(settle); }
 async function sendTenant(page, body, to = "management") {
-  await page.getByRole("radio", { name: to === "management" ? /Message management/ : /Ask the assistant/ }).click();
+  await page.getByRole("tab", { name: to === "management" ? /Household/ : /Ask the assistant/ }).click();
   await page.getByLabel("Message to Modus Property Management").fill(body);
   await page.getByRole("button", { name: "Send message" }).click();
   await page.getByText(body).first().waitFor({ timeout: 8000 });
@@ -71,7 +71,7 @@ for (const vp of ["320", "390", "1280"]) {
   await signIn(ava, "ava@test.invalid");
   await goto(ava, "/messages");
   const t = await text(ava);
-  ok(/Messages to management are shared with everyone on your lease/i.test(t) && t.includes("Ben") && t.includes("Cal") && /Questions to the assistant are not shared with your household \(management can still see them\)/.test(t),
+  ok(/can see this chat/.test(t) && t.includes("Ben") && t.includes("Cal") && /Quick replies come from an automated assistant, not a person/.test(t),
     `[${vp}] Ava is told what is shared (management) and what is private (assistant)`);
   ok(t.includes("Welcome to the Modus portal, Unit 4"), `[${vp}] Ava sees management's household message`);
   await sendTenant(ava, `Ava at ${vp}: the hallway light is out`);
@@ -79,7 +79,7 @@ for (const vp of ["320", "390", "1280"]) {
   if (vp === "390") {
     await sendTenant(ava, "Private question: can I sublet my room?", "assistant");
     ok(psql(`select count(*) from messages where body = 'Private question: can I sublet my room?' and lease_id is null`) === "1", "[390] a question to the assistant is stored private");
-    ok((await text(ava)).includes("Not shared with your household"), "[390] Ava's own view labels it not shared with the household");
+    ok((await text(ava)).includes("Private from your household"), "[390] Ava's own view labels it not shared with the household");
   }
   ok((await overflow(ava)) <= 1, `[${vp}] /messages has no horizontal overflow`);
   await goto(ava, "/documents");

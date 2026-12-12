@@ -13,6 +13,13 @@ export function pageEpoch() { return epoch; }
 export function peekPageState(key) { return store.get(key); }
 export function writePageState(key, value, born = epoch) { if (born === epoch) store.set(key, value); }
 
+// Fill a page's saved state ahead of its first visit: { "<key>.<name>": value }, then mark it loaded.
+export function seedPage(key, values, born) {
+  if (born !== epoch || store.has(`${key}:loaded`)) return;
+  for (const [k, v] of Object.entries(values)) store.set(k, v);
+  store.set(`${key}:loaded`, true);
+}
+
 // useState whose value survives leaving and re-opening the page.
 export function usePageState(key, initial) {
   const [born] = useState(pageEpoch);

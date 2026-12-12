@@ -4,7 +4,9 @@ import './index.css'
 import App from './App.jsx'
 import { supabase } from './supabase'
 import { watchSessionOwner } from './lib/sessionCaches'
+import { installFastIntl } from './lib/fastIntl'
 
+installFastIntl()
 watchSessionOwner(supabase)
 
 createRoot(document.getElementById('root')).render(

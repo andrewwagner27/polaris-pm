@@ -2,10 +2,11 @@ import { useState, useEffect } from "react";
 import { maintenanceTenantIds } from "./lib/leaseScope";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, peekPageState, pageEpoch, seedPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
-import { useTenant } from "./useTenant";
+import { useTenant, cachedTenantId } from "./useTenant";
 
 const C = {
   bg:       "#F5F3EE",
@@ -43,6 +44,22 @@ const CATEGORY_ICON = {
   other: "M14.7 6.3a4 4 0 00-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 005.4-5.4l-2.4 2.4-2.6-.6-.6-2.6z",
 };
 
+async function loadTickets(tenantId) {
+  const ids = await maintenanceTenantIds(supabase, tenantId);   // own + current lease-mates (shared lease)
+  return supabase
+    .from("maintenance_requests")
+    .select(TICKET_COLUMNS)
+    .in("tenant_id", ids)
+    .order("created_at", { ascending: false });
+}
+registerPreload("tenant", async () => {
+  const id = cachedTenantId();
+  if (!id || peekPageState("t.tickets:loaded")) return;
+  const born = pageEpoch();
+  const { data, error } = await loadTickets(id);
+  if (!error) seedPage("t.tickets", { "t.tickets": data || [] }, born);
+});
+
 export default function TenantMaintenanceList() {
   const navigate = useNavigate();
   const { tenant, loading: tenantLoading } = useTenant();
@@ -58,12 +75,7 @@ export default function TenantMaintenanceList() {
 
   async function fetchTickets() {
     setLoading(true); setError(false);
-    const ids = await maintenanceTenantIds(supabase, tenant.id);   // own + current lease-mates (shared lease)
-    const { data, error } = await supabase
-      .from("maintenance_requests")
-      .select(TICKET_COLUMNS)
-      .in("tenant_id", ids)
-      .order("created_at", { ascending: false });
+    const { data, error } = await loadTickets(tenant.id);
     if (error) { setError(true); return; }   // keep whatever list is on screen; the alert offers a retry
     setTickets(data || []);
     setLoading(false);

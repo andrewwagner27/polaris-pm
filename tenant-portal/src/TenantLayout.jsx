@@ -1,8 +1,9 @@
-import { useNavigate, useLocation } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { useEffect, useState } from "react";
+import { PortalShell, usePortalPage, useMenuNavigation } from "./ui/PortalShell";
 import { clearTenantCache } from "./useTenant";
 import { runSafetySweep } from "./notifications";
-import { supabase } from "./supabase";
+import { supabase, sessionUser } from "./supabase";
 import { unreadCount } from "./lib/leaseConversation";
 
 // ── Tenant light palette ──────────────────────────────────────
@@ -67,13 +68,21 @@ function ModusMark({ size = 32, dark = false }) {
 
 async function doSignOut(navigate) {
   clearTenantCache();
-  const { supabase } = await import("./supabase");
   await supabase.auth.signOut();
   navigate("/login");
 }
 
-export default function TenantLayout({ children, tenantName = "Tenant", unreadMessages }) {
-  const navigate  = useNavigate();
+// Every screen renders <TenantLayout>. Inside the portal the shell is already on screen (TenantShell, mounted once around
+// all tenant routes), so this only hands it the page's details and renders the page.
+export default function TenantLayout({ children, tenantName, unreadMessages }) {
+  const inShell = usePortalPage({ tenantName, unreadMessages });
+  return inShell ? children : <Shell tenantName={tenantName} unreadMessages={unreadMessages}>{children}</Shell>;
+}
+
+export function TenantShell() { return <PortalShell Shell={Shell}/>; }
+
+function Shell({ children, tenantName = "Tenant", unreadMessages }) {
+  const { shownPath, navigate } = useMenuNavigation();
   const location  = useLocation();
   const width     = useWindowWidth();
   const isMobile  = width < 768;
@@ -88,7 +97,7 @@ export default function TenantLayout({ children, tenantName = "Tenant", unreadMe
     if (unreadMessages !== undefined) return;
     let active = true;
     async function readCount() {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { user } = await sessionUser();
       if (!active || !user) return;
       const { data: tenant } = await supabase.from("tenants").select("id").eq("user_id", user.id).maybeSingle();
       if (!active || !tenant) return;
@@ -113,8 +122,8 @@ export default function TenantLayout({ children, tenantName = "Tenant", unreadMe
   }, [showPopover]);
 
   function isActive(route) {
-    if (route === "/home") return pathname === "/home";
-    return pathname.startsWith(route);
+    if (route === "/home") return shownPath === "/home";
+    return shownPath.startsWith(route);
   }
 
   const initials = tenantName.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();

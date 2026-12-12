@@ -20,7 +20,11 @@ test("src/LandlordDashboard.jsx drops archived tenants before computing occupanc
 for (const [file, varName] of [["src/LandlordProperties.jsx", "tenantsData"], ["src/LandlordReports.jsx", "tenantsData"]]) {
   test(`${file} drops archived tenants before computing occupancy and the rent roll`, () => {
     const src = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-    assert.ok(src.includes(`setTenants((${varName} || []).filter(t => !t.archived));`), "archived filter missing");
+    // Reports filters where it stores the list; Properties filters in its one loader (shared with the background preload).
+    const stored = src.includes(`setTenants((${varName} || []).filter(t => !t.archived));`);
+    const loaded = src.includes(`tenants: (${varName} || []).filter(t => !t.archived),`) && src.includes("setTenants(d.tenants);");
+    assert.ok(stored || loaded, "archived filter missing");
+    assert.equal((src.match(/setTenants\(/g) || []).length, 1, "a second, unfiltered tenant list is set");
     assert.ok(!src.includes(`setTenants(${varName} || []);`), "unfiltered tenant list still set");
   });
 }

@@ -150,7 +150,8 @@ describe("3. AI identity, disclosure and a way to reach a person", () => {
     assert.doesNotMatch(ui, /agent_photo|unsplash|Usually replies within a few hours/);
   });
   test("the tenant has an obvious 'Talk to a person' action that triggers escalation", () => {
-    assert.ok((ui.match(/Talk to a person/g) || []).length >= 2, "header button and quick reply");
+    // One button in the header of every conversation (the second copy among the suggestions was removed as clutter).
+    assert.match(ui, /className="msg-head"[\s\S]{0,700}sendMessage\(TALK_TO_PERSON_MESSAGE\)[\s\S]{0,500}Talk to a person/);
     const msg = ui.match(/TALK_TO_PERSON_MESSAGE = "([^"]+)"/)[1];
     assert.equal(wantsHuman(msg), true);
     assert.match(ui, /sendMessage\(TALK_TO_PERSON_MESSAGE\)/);

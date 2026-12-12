@@ -51,10 +51,13 @@ test("anything short of a successful, saved account is an error, not linked", as
   }
 });
 
-test("onboarding can be finished without a bank, and the payment screen stops waiting after a cancel", () => {
+test("onboarding needs a linked bank, and the payment screen stops waiting after a cancel", () => {
   const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
   const onboarding = read("TenantOnboarding.jsx");
   assert.doesNotMatch(onboarding, /still counts as initiated/);
-  assert.match(onboarding, /!bankLinked && linkStep !== "linked" && \([\s\S]{0,500}Skip for now/);
+  const step = onboarding.slice(onboarding.indexOf("function BankLinkStep"), onboarding.indexOf("export default function TenantOnboarding"));
+  assert.doesNotMatch(step, /Skip/, "tenants cannot skip the bank step");
+  assert.match(step, /onClick=\{onContinue\} disabled=\{loading \|\| \(!bankLinked && linkStep !== "linked"\)\}/);
+  assert.match(read("App.jsx"), /meta\.invited && !meta\.onboarding_complete/, "opening the portal directly returns to setup");
   assert.match(read("RentPaymentScreen.jsx"), /No bank account was linked[^\n]*\n\s*setStep\("idle"\)/);
 });

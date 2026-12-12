@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { maintenanceTenantIds } from "./lib/leaseScope";
-import { supabase } from "./supabase";
+import { supabase, sessionUser } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { buildTenantProfile } from "./tenantProfile";
 import { invalidateTenantFinancials } from "./lib/tenantFinancialCache";
@@ -45,7 +45,7 @@ export function useTenant() {
 
     async function fetchTenantData() {
       try {
-        const { data: { user: authUser }, error: authError } = await supabase.auth.getUser();
+        const { user: authUser, error: authError } = await sessionUser();
         // A failed lookup (network, outage) is an error, not "signed out": screens must not show empty
         // lists or stay on "Loading…" as if the tenant simply had nothing.
         if (authError && !authUser) throw new Error("We couldn't load your account. Check your connection and refresh.");
@@ -121,6 +121,9 @@ export function useTenant() {
 
   return { tenant, user, loading, error };
 }
+
+// The signed-in tenant's id, if a screen has already loaded it (lib/preload.js).
+export const cachedTenantId = () => readCache()?.data?.id ?? null;
 
 export async function getCurrentUser() {
   const { data: { user } } = await supabase.auth.getUser();

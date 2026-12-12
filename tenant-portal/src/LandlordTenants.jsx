@@ -4,7 +4,8 @@ import { supabase } from "./supabase";
 import { portalStatus, lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
-import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
+import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
+import { registerPreload } from "./lib/preload";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
 
@@ -213,6 +214,7 @@ function AddTenantModal({ properties, units, onClose, onSaved }) {
 
 // ─── Main ──────────────────────────────────────────────────────────────────
 // Everything on the tenants page for one scope. The property id is passed explicitly; RLS decides what is readable.
+registerPreload("landlord", ({ propertyId }) => preloadScoped("tenants", loadTenants, propertyId));
 async function loadTenants(propertyId) {
   const scoped = propertyId !== ALL;
   let tq = supabase.from("tenants").select(`*, units${scoped ? "!inner" : ""}(property_id)`);

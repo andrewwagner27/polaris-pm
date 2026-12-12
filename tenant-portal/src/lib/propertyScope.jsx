@@ -9,7 +9,7 @@
 // here widens or narrows what the database lets the user read.
 /* eslint-disable react-refresh/only-export-components -- context module: provider + hook + scope constants belong together */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { supabase } from "../supabase";
+import { supabase, sessionUser } from "../supabase";
 
 const STORAGE_PREFIX = "modus.propertyScope.v1:";
 
@@ -35,7 +35,7 @@ export function PropertyScopeProvider({ children }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const { data: { user } } = await supabase.auth.getUser();
+      const { user } = await sessionUser();
       if (!live || !user) return;
       setUserId(user.id);
       const stored = readStored(user.id);
@@ -88,6 +88,15 @@ export function usePropertyScope() { return useContext(ScopeContext) || FALLBACK
 // earlier scope (rapid switching) are discarded, and results are cached per key+scope for the session so switching
 // back is instant while a fresh copy loads. `reload()` refetches the current scope.
 const cache = new Map();
+let cacheEpoch = 0;   // bumped when the caches are emptied, so a late response is never stored for the next person
+
+// Fill a screen's cache ahead of its first visit (lib/preload.js).
+export async function preloadScoped(baseKey, loader, propertyId) {
+  const key = scopeKey(baseKey, propertyId), born = cacheEpoch;
+  if (cache.has(key)) return;
+  const data = await loader(propertyId);
+  if (born === cacheEpoch && !cache.has(key)) cache.set(key, data);
+}
 export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
   const { selectedPropertyId } = usePropertyScope();
   const key = scopeKey(baseKey, selectedPropertyId);
@@ -119,4 +128,4 @@ export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
            reload: () => run(key, selectedPropertyId), propertyId: selectedPropertyId, key };
 }
 
-export function clearScopedCache() { cache.clear(); }
+export function clearScopedCache() { cache.clear(); cacheEpoch += 1; }

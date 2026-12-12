@@ -4,6 +4,7 @@ import { stripePromise } from "./lib/stripeClient";
 import { Elements, useStripe } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
+import { Link } from "react-router-dom";
 import { useTenant } from "./useTenant";
 import { A3_ENABLED } from "./lib/release";
 import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
@@ -357,7 +358,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   if (step === "reconcile") return (
     <div role="alert" style={{ fontSize:13,color:C.textSub,lineHeight:1.6 }}>
       {error}
-      <div style={{ marginTop:12 }}><a href="/home">Back to home</a></div>
+      <div style={{ marginTop:12 }}><Link to="/home">Back to home</Link></div>
     </div>
   );
 
@@ -698,9 +699,9 @@ export default function RentPaymentScreen() {
 
         {due?.ledger_active && due.online_available !== false && (
           <div style={{ marginTop:12,textAlign:"center" }}>
-            <a href="/wallet" style={{ display:"inline-flex",alignItems:"center",minHeight:44,fontSize:13,color:C.gold,textDecoration:"none" }}>
+            <Link to="/wallet" style={{ display:"inline-flex",alignItems:"center",minHeight:44,fontSize:13,color:C.gold,textDecoration:"none" }}>
               Manage saved bank accounts →
-            </a>
+            </Link>
           </div>
         )}
       </div>

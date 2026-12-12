@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { defaultVendorFor, isPreferredVendor, contractorContacts, responsibilityFor, isEmergencyTicket, specialistFor, ownerTopic } from "./lib/vendorRouting";
@@ -222,7 +223,7 @@ export default function AssignVendorModal({ requestId, requestTitle, requestCate
                       style={{ fontSize: 12, color: "#C9A968", background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", marginBottom: 12, padding: 0 }}>← Back to saved vendors</button>
                   )}
                   {vendors.length === 0 && (
-                    <div style={{ fontSize: 12, color: C.textSub, marginBottom: 12 }}>No saved vendors for this property. <a href="/landlord/settings" style={{ color: C.gold }}>Add vendors in Settings →</a></div>
+                    <div style={{ fontSize: 12, color: C.textSub, marginBottom: 12 }}>No saved vendors for this property. <Link to="/landlord/settings" style={{ color: C.gold }}>Add vendors in Settings →</Link></div>
                   )}
                   <div style={{ marginBottom: 12 }}>
                     <FieldLabel>Vendor / contractor name *</FieldLabel>

@@ -151,7 +151,7 @@ export default function TenantMaintenanceDetail() {
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
       `}</style>
 
-      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)", padding: isDesktop ? "28px 32px" : "20px" }}>
+      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)", padding: isDesktop ? "28px 32px" : "16px" }}>
 
         {/* Back */}
         <button onClick={() => navigate("/maintenance")} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.gold, background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", padding: 0, marginBottom: 20, transition: "color 0.15s" }}
@@ -159,7 +159,7 @@ export default function TenantMaintenanceDetail() {
           onMouseOut={e => e.currentTarget.style.color = C.goldDim}
         >← Back to requests</button>
 
-        <div style={{ display: "flex", gap: 16, flexDirection: isDesktop ? "row" : "column", alignItems: "flex-start" }}>
+        <div style={{ display: "flex", gap: 16, flexDirection: isDesktop ? "row" : "column", alignItems: isDesktop ? "flex-start" : "stretch" }}>
 
           {/* ── LEFT COLUMN ── */}
           <div style={{ flex: isDesktop ? "0 0 55%" : "1", minWidth: 0, display: "flex", flexDirection: "column", gap: 12 }}>
@@ -257,16 +257,16 @@ export default function TenantMaintenanceDetail() {
             <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
               <div style={{ padding: "14px 16px", borderBottom: `1px solid ${C.border}` }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Comments</div>
-                <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>Messages between you and your property manager</div>
+                <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>Everyone on your lease and your property manager can see these</div>
               </div>
 
-              <div style={{ padding: "12px 16px", maxHeight: isDesktop ? 360 : 200, overflowY: "auto" }}>
+              <div style={{ padding: "12px 16px", maxHeight: isDesktop ? 360 : "none", overflowY: isDesktop ? "auto" : "visible" }}>
                 {comments.length === 0 && (
                   <div style={{ textAlign: "center", padding: "20px 0", color: C.textMuted, fontSize: 13 }}>No comments yet. Add one below.</div>
                 )}
                 {comments.map(c => {
-                  const isMe = c.author_name !== "Property Manager";
-                  const displayName = isMe ? (tenant?.name || "You") : "Property Manager";
+                  const isMe = !!user && c.author_id === user.id;   // a co-tenant's comment keeps their own name
+                  const displayName = c.author_name || "Property Manager";
                   const initials = displayName.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase();
                   const date = new Date(c.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
                   return (

@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, peekPageState, pageEpoch, seedPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import LandlordLayout from "./LandlordLayout";
 import { paymentCents } from "./lib/accounting";
 import { fetchLandlordBalances, rentStanding } from "./lib/tenantFinancials";
@@ -193,6 +194,39 @@ function AddUnitModal({ propertyId, onClose, onSaved }) {
 }
 
 // ─── Main ──────────────────────────────────────────────────────────────────
+async function loadProperties() {
+  const [
+    { data: propsData },
+    { data: unitsData },
+    { data: tenantsData },
+    { data: paymentsData, error: paymentsError },
+    { data: maintData },
+    balances,
+  ] = await Promise.all([
+    supabase.from("properties").select("*"),
+    supabase.from("units").select("*"),
+    supabase.from("tenants").select("*"),
+    supabase.from("payments").select("*"),
+    supabase.from("maintenance_requests").select("id,unit_id,status,priority,title").neq("status","resolved"),
+    fetchLandlordBalances(supabase),
+  ]);
+  return {
+    properties: propsData || [],
+    units: unitsData || [],
+    tenants: (tenantsData || []).filter(t => !t.archived),   // archived (past) tenants no longer occupy a unit
+    payments: (paymentsData || []).filter(p => !p.voided_at),
+    paymentsFailed: !!paymentsError,                         // a failed read must never show as $0 collected
+    maintenance: maintData || [],
+    balances,
+  };
+}
+registerPreload("landlord", async () => {
+  if (peekPageState("l.properties:loaded")) return;
+  const born = pageEpoch();
+  const d = await loadProperties();
+  seedPage("l.properties", Object.fromEntries(Object.entries(d).map(([k, v]) => [`l.properties.${k}`, v])), born);
+});
+
 export default function LandlordProperties() {
   const navigate = useNavigate();
   const width    = useWindowWidth();
@@ -215,26 +249,14 @@ export default function LandlordProperties() {
 
   async function fetchAll() {
     setLoading(true);
-    const [
-      { data: propsData },
-      { data: unitsData },
-      { data: tenantsData },
-      { data: paymentsData, error: paymentsError },
-      { data: maintData },
-    ] = await Promise.all([
-      supabase.from("properties").select("*"),
-      supabase.from("units").select("*"),
-      supabase.from("tenants").select("*"),
-      supabase.from("payments").select("*"),
-      supabase.from("maintenance_requests").select("id,unit_id,status,priority,title").neq("status","resolved"),
-    ]);
-    setProperties(propsData || []);
-    setUnits(unitsData || []);
-    setTenants((tenantsData || []).filter(t => !t.archived)); // archived (past) tenants no longer occupy a unit
-    setPayments((paymentsData || []).filter(p => !p.voided_at));
-    setPaymentsFailed(!!paymentsError);   // a failed read must never show as $0 collected
-    setMaintenance(maintData || []);
-    setBalances(await fetchLandlordBalances(supabase));
+    const d = await loadProperties();
+    setProperties(d.properties);
+    setUnits(d.units);
+    setTenants(d.tenants);
+    setPayments(d.payments);
+    setPaymentsFailed(d.paymentsFailed);
+    setMaintenance(d.maintenance);
+    setBalances(d.balances);
     setLoading(false);
   }
 

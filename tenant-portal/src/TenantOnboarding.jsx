@@ -79,6 +79,15 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
   const [linkError, setLinkError] = useState("");
   const [notice,    setNotice]    = useState("");
 
+  // Coming back after the bank was saved (a refresh, or signing in again): don't ask for it twice.
+  useEffect(() => {
+    if (!linkedTenantId || bankLinked) return;
+    let live = true;
+    supabase.from("tenant_payment_methods").select("bank_name, last4").eq("tenant_id", linkedTenantId).eq("status", "active").limit(1)
+      .then(({ data }) => { if (live && data?.[0]) onLinked(data[0].bank_name, data[0].last4); });
+    return () => { live = false; };
+  }, [linkedTenantId, bankLinked]); // eslint-disable-line react-hooks/exhaustive-deps -- onLinked is a new function each render
+
   async function linkBank() {
     if (!stripe || !linkedTenantId) return;
     setLinkStep("linking"); setLinkError(""); setNotice("");
@@ -94,7 +103,7 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
     }
     setLinkStep("idle");
     if (result.status === "error") setLinkError(result.message);
-    else setNotice("No bank account was linked. You can try again, or skip this and add one later from your Wallet.");
+    else setNotice("No bank account was linked. You need to link one to finish setting up.");
   }
 
   const C2 = { green:"#15803D", gold:"#7A5C12", goldDim:"#C9A96E", text:"#18181B", textSub:"#52525B", textMuted:"#6B6B73", border:"#EAE6DE", raised:"#F8F7F4", red:"#B91C1C" };
@@ -102,7 +111,7 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
   return (
     <>
       <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-section)",fontWeight:600,color:C2.text,marginBottom:6 }}>Link your bank account</div>
-      <div style={{ fontSize:14,color:C2.textSub,lineHeight:1.6,marginBottom:24 }}>Connect a bank account so you can pay rent online. This takes about a minute and uses bank-level security.</div>
+      <div style={{ fontSize:14,color:C2.textSub,lineHeight:1.6,marginBottom:24 }}>Connect the bank account you'll pay rent from. You need one to finish setting up. It takes about a minute and uses bank-level security.</div>
 
       {linkError && <div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:"1px solid rgba(224,85,85,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C2.red }}>{linkError}</div>}
 
@@ -130,12 +139,6 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
         style={{ width:"100%",padding:"12px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:(!bankLinked && linkStep !== "linked")?"not-allowed":"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:(loading||(!bankLinked&&linkStep!=="linked"))?0.5:1 }}>
         Continue →
       </button>
-      {!bankLinked && linkStep !== "linked" && (
-        <button onClick={onContinue} disabled={loading || linkStep === "linking"}
-          style={{ width:"100%",minHeight:44,padding:"10px",border:`1px solid ${C2.border}`,borderRadius:8,fontSize:13,fontWeight:500,background:"transparent",color:C2.textSub,cursor:"pointer",fontFamily:"var(--m-font)",marginTop:10 }}>
-          Skip for now
-        </button>
-      )}
     </>
   );
 }

@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { usePageState } from "./lib/pageState";
-import { useTenant } from "./useTenant";
+import { registerPreload } from "./lib/preload";
+import { useTenant, cachedTenantId } from "./useTenant";
 import TenantLayout from "./TenantLayout";
 import TenantPageLoading from "./ui/TenantPageLoading";
 import { ledgerToActivity } from "./lib/accounting";
@@ -25,6 +26,13 @@ function fmtDate(d) {
 }
 
 const cardLabel = { fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 };
+
+registerPreload("tenant", async () => {
+  const id = cachedTenantId();
+  if (!id || getCachedLedger(id)) return;
+  const version = getLedgerVersion();
+  setCachedLedger(id, await fetchTenantLedger(supabase), version);
+});
 
 export default function ActivityLedger() {
   const { tenant, loading } = useTenant();

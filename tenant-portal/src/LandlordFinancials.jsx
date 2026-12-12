@@ -11,7 +11,8 @@ import PaymentRouteWarning from "./PaymentRouteWarning";
 import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
-import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
+import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
+import { registerPreload } from "./lib/preload";
 import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
 
 const C = {
@@ -710,6 +711,7 @@ function ExpensesTab({ expenses, properties, units, onRefresh }) {
 // Everything on Financials for one scope (ALL or a property id), passed explicitly; RLS decides what is readable.
 // Payments and tenants are scoped through their unit's property; expenses carry their own property id; recurring charges
 // follow their tenant.
+registerPreload("landlord", ({ propertyId }) => preloadScoped("financials", loadFinancials, propertyId));
 async function loadFinancials(propertyId) {
   const scoped = propertyId !== ALL;
   let tq   = supabase.from("tenants").select(`*, units${scoped ? "!inner" : ""}(property_id)`);
