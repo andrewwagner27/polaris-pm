@@ -55,10 +55,11 @@ function computeRentCollection(payments, units, tenants, now) {
     const d = new Date(p.paid_at || p.created_at);
     return d.getFullYear() === y && d.getMonth() === mo;
   };
-  // Security Deposit is a liability, not revenue — exclude from collection figures.
+  // Rent only: a late fee, utility or deposit payment is not rent collected (a deposit is a liability, not revenue).
+  // Older records without a category are treated as rent, as before.
   const isRentCategory = (p) => {
     const cat = String(p.category || "").trim().toLowerCase();
-    return cat !== "security deposit";
+    return cat === "" || cat === "rent";
   };
 
   let collectedCents = 0, processingCents = 0;

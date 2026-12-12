@@ -12,7 +12,9 @@ test("src/LandlordDashboard.jsx drops archived tenants before computing occupanc
   assert.ok(src.includes("out.tenants = out.tenants.filter((t) => !t.archived);"), "archived filter missing");
   assert.ok(src.indexOf("out.tenants = out.tenants.filter((t) => !t.archived);") < src.indexOf("return out;"), "filter must run before the data is returned");
   assert.ok(!/setTenants\(/.test(src), "a second, unfiltered tenant list is set");
-  assert.ok(src.includes("occupied = new Set(d.tenants"), "occupancy must use the filtered list");
+  // Portfolio Overview (2026-12) derives occupancy and the rent roll from the same filtered d.tenants.
+  assert.ok(/occupied\w*\s*=\s*new Set\(d\.tenants/.test(src), "occupancy must use the filtered list");
+  assert.ok(/computeRentCollection\(d\.payments, d\.units, d\.tenants/.test(src), "rent roll must use the filtered list");
 });
 
 for (const [file, varName] of [["src/LandlordProperties.jsx", "tenantsData"], ["src/LandlordReports.jsx", "tenantsData"]]) {

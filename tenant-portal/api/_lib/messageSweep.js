@@ -22,7 +22,7 @@ export async function sweepUnansweredMessages({ db, escalate, now = () => Date.n
   const since = new Date(Math.max(Date.parse(MESSAGE_SWEEP_SINCE), now() - MESSAGE_SWEEP_WINDOW_MS)).toISOString();
   const until = new Date(now() - MESSAGE_SWEEP_GRACE_MS).toISOString();
   try {
-    let q = db.from("messages").select("id, tenant_id, sender_id, body, created_at, tenants(user_id)")
+    let q = db.from("messages").select("*, tenants(user_id)")   // * includes lease_id where the lease migration is applied
       .gte("created_at", since).lte("created_at", until).not("sender_id", "is", null);
     if (tenantId) q = q.eq("tenant_id", tenantId);
     const { data: msgs, error } = await q.order("created_at", { ascending: true }).limit(200);
@@ -42,7 +42,7 @@ export async function sweepUnansweredMessages({ db, escalate, now = () => Date.n
       try {
         const { data: after } = await db.from("messages").select("id").eq("tenant_id", m.tenant_id).is("sender_id", null)
           .gte("created_at", m.created_at).limit(1);
-        const r = await escalate({ tenantId: m.tenant_id, messageId: m.id, message: m.body, replyAttempted: Array.isArray(after) && after.length > 0 });
+        const r = await escalate({ tenantId: m.tenant_id, messageId: m.id, message: m.body, replyAttempted: Array.isArray(after) && after.length > 0, leaseId: m.lease_id || null });
         if (r?.logId) out.escalated++; else out.failed++;
       } catch (e) {
         console.error("[message-sweep] escalation failed:", e?.message || e);

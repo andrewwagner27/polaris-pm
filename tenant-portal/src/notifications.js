@@ -37,6 +37,8 @@ export const notifyInspectionCompleted = ({ inspectionId }) => notify("inspectio
 export const notifyTicketStatusUpdate = ({ ticketId }) => notify("ticket_status", { ticket_id: ticketId });
 export const notifyTenantNewComment = ({ ticketId, commentId }) => notify("landlord_comment", { ticket_id: ticketId, comment_id: commentId });
 export const notifyVendorApproved = ({ ticketId, stage }) => notify("vendor_approved", { ticket_id: ticketId, stage });
+// Management sent a message in a conversation: email every member of the household (server picks the recipients).
+export const notifyHouseholdMessage = ({ messageId }) => notify("management_message", { message_id: messageId });
 export const notifyVendorMoreWork = ({ ticketId, commentId }) => notify("vendor_more_work", { ticket_id: ticketId, comment_id: commentId });
 // Management: send any new-request alert that never went out (e.g. the tenant closed the tab). Idempotent.
 export const sweepMissedTicketAlerts = () => notify("maintenance_sweep", {});

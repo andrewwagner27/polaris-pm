@@ -1,9 +1,10 @@
 import { useNavigate } from "react-router-dom";
-import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents } from "./lib/tenantFinancials";
+import { fetchTenantBalance, balancePresentation, monthlyChargesSummary, formatCents, rentCardState } from "./lib/tenantFinancials";
 import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { loadHousehold, threadFilter, unreadCount as fetchUnreadCount } from "./lib/leaseConversation";
 import TenantLayout from "./TenantLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 
@@ -67,18 +68,7 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
   const onlinePay    = !!due?.ledger_active && due.online_available !== false;
 
   // Derive state
-  let rentState;
-  if (balance.state === "loading" || due === undefined) {
-    rentState = "loading";
-  } else if (pendingCents > 0) {
-    rentState = "processing";
-  } else if (bal.available && bal.cents > 0) {
-    rentState = "verified_due";
-  } else if (bal.available && bal.cents <= 0) {
-    rentState = "paid_up";
-  } else {
-    rentState = "unavailable";
-  }
+  const rentState = rentCardState(balance, due);
 
   // ── Loading ──
   if (rentState === "loading") {
@@ -234,9 +224,10 @@ export default function HomeDashboard() {
 
   async function fetchMessages() {
     setMsgsLoading(true);
-    const [{ data }, { count }] = await Promise.all([
-      supabase.from("messages").select("*").eq("tenant_id", tenant.id).order("created_at",{ascending:false}).limit(10),
-      supabase.from("messages").select("id", { count:"exact", head:true }).eq("tenant_id", tenant.id).eq("recipient_id", user.id).eq("read", false),
+    const { leaseId } = await loadHousehold(supabase, tenant.id);
+    const [{ data }, count] = await Promise.all([
+      supabase.from("messages").select("*").or(threadFilter(tenant.id, leaseId)).order("created_at",{ascending:false}).limit(10),
+      fetchUnreadCount(supabase, { tenantId: tenant.id, userId: user.id }),
     ]);
     setMessages(data || []);
     setUnreadTotal(count ?? null);

@@ -38,7 +38,9 @@ function fakeDb() {
           if (q._op === "update") {
             const bad = Object.keys(q._values).find(k => missingColumns.includes(k));
             if (bad) return resolve({ error: { message: `column "${bad}" of relation "payments" does not exist` } });
-            for (const r of matching()) Object.assign(r, q._values);
+            const hit = matching();
+            for (const r of hit) Object.assign(r, q._values);
+            return resolve({ data: hit.map(r => ({ id: r.id })), error: null });
           }
           return resolve({ error: null });
         },
@@ -138,6 +140,19 @@ describe("payment_intent.payment_failed", () => {
     const r = await applyStripePaymentEvent({ type: "payment_intent.payment_failed", created: 1, data: { object: { id: "pi_1" } } }, deps());
     assert.equal(r.action, "failed");
     assert.equal(tables.payments[0].status, "failed");
+  });
+  test("a success written between the read and the write (concurrent deliveries) is not overwritten", async () => {
+    const db = fakeDb();
+    const from = db.from.bind(db);
+    db.from = (name) => {
+      const q = from(name);
+      const read = q.maybeSingle;
+      q.maybeSingle = async () => { const r = await read(); tables.payments[0].status = "paid"; return r; };
+      return q;
+    };
+    const r = await applyStripePaymentEvent({ type: "payment_intent.payment_failed", created: 1, data: { object: { id: "pi_1" } } }, { db, stripeGet, log });
+    assert.equal(r.action, "ignored");
+    assert.equal(tables.payments[0].status, "paid");
   });
 });
 

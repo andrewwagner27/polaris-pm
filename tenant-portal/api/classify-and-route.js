@@ -130,6 +130,9 @@ export default async function handler(req, res) {
 
   const { tenant_id, message_id } = req.body || {};
   let message = req.body?.message;
+  // Audience of the message being answered: a private question to the assistant (no lease) gets a private
+  // answer; a message the tenant sent to management (lease conversation) gets an answer the household sees.
+  let sourceLeaseId = null;
   let claim = null;
 
   if (!message || !tenant_id) {
@@ -152,7 +155,7 @@ export default async function handler(req, res) {
   if (message_id) {
     const { data: storedMsg } = await supabase
       .from("messages")
-      .select("id, tenant_id, sender_id, body")
+      .select("*")   // includes lease_id once STAGED_20261208000000_lease_households is applied; tolerant before
       .eq("id", message_id)
       .maybeSingle();
     if (!storedMsg || storedMsg.tenant_id !== tenant_id ||
@@ -160,6 +163,7 @@ export default async function handler(req, res) {
       return res.status(403).json({ error: "Message does not belong to this tenant" });
     }
     message = storedMsg.body;
+    sourceLeaseId = storedMsg.lease_id || null;
 
     // Idempotent per message once processing has COMPLETED: a repeated request (double submit, manual
     // resend) for a message that already has a routing row writes no second AI reply, alert or row.
@@ -353,6 +357,7 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
       read: false,
       agent_name: AI_ASSISTANT_NAME,
       agent_photo: null,
+      ...(sourceLeaseId ? { lease_id: sourceLeaseId } : {}),   // the database re-derives it; absent = private
     };
     let { error: replyErr } = await supabase.from("messages").insert(replyRow);
     if (replyErr) {
@@ -523,7 +528,7 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
     console.error("Reasoning engine error:", err);
     // The tenant's message is already stored. Never let it disappear: record it as an escalation,
     // notify management, and (if no reply was written yet) tell the tenant a person will read it.
-    const fallback = await failSafeEscalation({ tenantId: tenant_id, messageId: message_id || null, message, replyAttempted });
+    const fallback = await failSafeEscalation({ tenantId: tenant_id, messageId: message_id || null, message, replyAttempted, leaseId: sourceLeaseId });
     if (claim === "claimed") await completeClaim(supabase, message_id);
     return res.status(500).json({ error: "The assistant could not process this message", escalated: true, notification: fallback.status, log_id: fallback.logId });
   }
@@ -548,7 +553,7 @@ async function insertRoutingLog(row, db = supabase) {
 // Records an ESCALATE_LANDLORD routing row, emails management (same notifier, same per-message key,
 // so it cannot duplicate an email the normal path already sent), and gives the tenant a reply that
 // claims nothing beyond "passed to management" — with the fixed 911 guidance for an emergency.
-export async function failSafeEscalation({ tenantId, messageId, message, replyAttempted, db = supabase, send = sendEmail }) {
+export async function failSafeEscalation({ tenantId, messageId, message, replyAttempted, leaseId = null, db = supabase, send = sendEmail }) {
   try {
     const emergency = detectEmergency(message);
     const classification = {
@@ -566,7 +571,7 @@ export async function failSafeEscalation({ tenantId, messageId, message, replyAt
     if (!replyAttempted) {
       const { error } = await db.from("messages").insert({
         sender_id: null, recipient_id: tenant?.user_id || null, tenant_id: tenantId, body: reply,
-        read: false, agent_name: AI_ASSISTANT_NAME, agent_photo: null,
+        read: false, agent_name: AI_ASSISTANT_NAME, agent_photo: null, ...(leaseId ? { lease_id: leaseId } : {}),
       });
       if (error) console.error("Fallback reply insert error:", error.message || error);
     }

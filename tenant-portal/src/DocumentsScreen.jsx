@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -21,6 +22,9 @@ const C = {
   amber:    "#92400E",
 };
 
+// shared_documents.category → filter pill
+const GROUP = { lease: "lease", addendum: "lease", renewal: "lease", move_in: "move_in", notice: "notices", rules: "notices", other: "notices" };
+
 const CATEGORIES = [
   { id: "all",      label: "All" },
   { id: "lease",    label: "Lease" },
@@ -37,17 +41,34 @@ export default function DocumentsScreen() {
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState("");
 
-  const hasLease = Boolean(tenant?.lease_document_url) && ["lease", "all"].includes(filter);
-  const showLease = hasLease && "lease agreement".includes(search.trim().toLowerCase());
+  // Shared documents (STAGED_20261208): the household's lease documents, property-wide documents and any
+  // personal document, each stored once. Before that migration the table doesn't exist: only the personal lease.
+  const [shared, setShared] = useState({ state: "loading", rows: [] });
+  useEffect(() => {
+    if (!tenant?.id) return;
+    let live = true;
+    supabase.from("shared_documents").select("id, audience, title, category, storage_path, created_at").order("created_at", { ascending: false })
+      .then(({ data, error: err }) => { if (live) setShared(err ? { state: "unavailable", rows: [] } : { state: "ready", rows: data || [] }); });
+    return () => { live = false; };
+  }, [tenant?.id]);
 
-  async function openLease() {
-    setOpening(true); setError("");
+  const docs = [
+    ...shared.rows.map(d => ({ id: d.id, title: d.title, group: GROUP[d.category] || "notices", path: d.storage_path,
+      who: d.audience === "lease" ? "Shared with everyone on your lease" : d.audience === "property" ? "For everyone at your property" : "Only you" })),
+    ...(tenant?.lease_document_url ? [{ id: "personal-lease", title: "Lease agreement", group: "lease", path: tenant.lease_document_url, who: "Only you" }] : []),
+  ];
+  const q = search.trim().toLowerCase();
+  const visible = docs.filter(d => (filter === "all" || d.group === filter) && (!q || d.title.toLowerCase().includes(q)));
+  const hasLease = docs.length > 0;
+
+  async function openDoc(doc, download = false) {
+    setOpening(doc.id + (download ? ":dl" : "")); setError("");
     try {
-      const signed = await getSignedStorageUrl("lease-documents", tenant.lease_document_url);
-      if (!signed) throw new Error("Lease unavailable");
+      const signed = await getSignedStorageUrl("lease-documents", doc.path, undefined, download ? { download: true } : {});
+      if (!signed) throw new Error("Document unavailable");
       window.location.assign(signed);
     } catch {
-      setError("We couldn’t open your lease. Try again or contact your property manager for a copy.");
+      setError("We couldn’t open that document. Try again or contact your property manager for a copy.");
     } finally { setOpening(false); }
   }
 
@@ -96,14 +117,26 @@ export default function DocumentsScreen() {
               <h2 style={{ fontSize:16, marginBottom:8 }}>Documents unavailable right now</h2>
               <p style={{ fontSize:13, color:C.textSub }}>Refresh the page to try again, or contact your property manager for a copy.</p>
             </div>
-          ) : showLease ? (
-            <div style={{ background:C.surface, border:"1px solid " + C.border, borderRadius:12, padding:18 }}>
-              <h2 style={{ fontSize:16 }}>Lease agreement</h2>
-              <button type="button" onClick={openLease} disabled={opening} style={{ minHeight:44, padding:"0 12px", marginTop:10 }}>
-                {opening ? "Opening…" : "Open lease"}
-              </button>
-              {error && <p role="alert" style={{ color:C.red, marginTop:8 }}>{error}</p>}
+          ) : visible.length > 0 ? (
+            <div style={{ display:"grid", gap:10 }}>
+              {visible.map(doc => (
+                <div key={doc.id} data-doc={doc.title} style={{ background:C.surface, border:"1px solid " + C.border, borderRadius:12, padding:18 }}>
+                  <h2 style={{ fontSize:16, overflowWrap:"anywhere" }}>{doc.title}</h2>
+                  <p style={{ fontSize:12, color:C.textSub, marginTop:4 }}>{doc.who}</p>
+                  <div style={{ display:"flex", gap:8, marginTop:10, flexWrap:"wrap" }}>
+                    <button type="button" onClick={() => openDoc(doc)} disabled={!!opening} style={{ minHeight:44, padding:"0 12px" }}>
+                      {opening === doc.id ? "Opening…" : "Open"}
+                    </button>
+                    <button type="button" onClick={() => openDoc(doc, true)} disabled={!!opening} style={{ minHeight:44, padding:"0 12px" }}>
+                      {opening === doc.id + ":dl" ? "Preparing…" : "Download"}
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {error && <p role="alert" style={{ color:C.red }}>{error}</p>}
             </div>
+          ) : shared.state === "loading" && !tenant?.lease_document_url ? (
+            <div style={{ textAlign: "center", padding: "60px 0", color: C.textMuted, fontSize: 13 }}>Loading…</div>
           ) : (
             <div style={{ textAlign:"center", padding:"60px 20px" }}>
               <h2 style={{ fontSize:16, marginBottom:8 }}>{hasLease ? "No matching documents" : filter === "lease" ? "No lease available online" : "No documents yet"}</h2>

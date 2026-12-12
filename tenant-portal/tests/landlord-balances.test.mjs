@@ -87,8 +87,10 @@ describe("landlord screens use the ledger standing, not rent", () => {
     test(`${f}: standing from rentStanding/fetchLandlordBalances; no rent-as-balance or "late" inferred from payment records`, () => {
       const src = read(f);
       assert.match(src, /fetchLandlordBalances\(supabase\)/);
-      // effectiveStanding wraps rentStanding; either satisfies the ledger-standing requirement
-      assert.ok(/rentStanding\(/.test(src) || /effectiveStanding\(/.test(src), "must use rentStanding or effectiveStanding");
+      // effectiveStanding wraps rentStanding; either satisfies the ledger-standing requirement. The Portfolio
+      // Overview (LandlordDashboard) gets standing through buildAttention (src/lib/attention.js), which calls rentStanding.
+      const viaAttention = /buildAttention\(\{[^}]*balances/.test(src) && /rentStanding\(/.test(read("lib/attention.js"));
+      assert.ok(/rentStanding\(/.test(src) || /effectiveStanding\(/.test(src) || viaAttention, "must use rentStanding or effectiveStanding");
       assert.ok(!/balance\s*=\s*[^;\n]*rent_amount/.test(src), "no balance computed from rent_amount");
       assert.ok(!/status\s*=\s*"late"/.test(src) && !/\?\s*"late"\s*:/.test(src), "no late status inferred from payment records");
       assert.ok(!/Amount overdue/.test(src));
@@ -228,4 +230,9 @@ describe("LandlordTenantDetail standing matches the Tenants list", () => {
   test("loading / load failure never shows 'Balance not tracked'", () => {
     assert.match(src, /balances\.mode==="loading" \? "balance_loading" : standing\.reason==="error" \? "balance_unavailable"/);
   });
+});
+
+test("Portfolio Overview rent collection counts rent payments only (not late fees, utilities or deposits)", () => {
+  const src = readFileSync(new URL("../src/LandlordDashboard.jsx", import.meta.url), "utf8");
+  assert.match(src, /return cat === "" \|\| cat === "rent";/);
 });

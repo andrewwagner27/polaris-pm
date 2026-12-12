@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -6,6 +6,8 @@ import { PrimaryBtn } from "./ui/Button";
 import { useMessageScroll } from "./lib/messageScroll";
 import { usePropertyScope, ALL } from "./lib/propertyScope";
 import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
+import { buildHouseholdThreads, threadIdForMessage } from "./lib/leaseConversation";
+import { notifyHouseholdMessage } from "./notifications";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
 const C = {
@@ -64,25 +66,29 @@ function GhostBtn({ children, onClick, small }) {
 }
 
 // ─── Broadcast Modal ───────────────────────────────────────────────────────
-function BroadcastModal({ tenants, properties, landlordId, onClose, onSent }) {
+function BroadcastModal({ tenants, threads, properties, landlordId, onClose, onSent }) {
   const [propFilter, setPropFilter] = useState("all");
   const [body, setBody]             = useState("");
   const [sending, setSending]       = useState(false);
   const [error, setError]           = useState("");
 
   const recipients = propFilter === "all" ? tenants : tenants.filter(t => t.property_id === propFilter);
+  // One message per conversation: a household on one lease gets ONE copy (the database shares it with every
+  // member, and each member gets one email), not one per tenant.
+  const conversations = (threads || []).filter(th => propFilter === "all" || th.property_id === propFilter);
 
   async function send() {
     if (!body.trim()) { setError("Message cannot be empty."); return; }
     if (recipients.length === 0) { setError("No recipients."); return; }
     setSending(true);
-    const inserts = recipients.filter(t => t.user_id).map(t => ({
-      sender_id: landlordId, recipient_id: t.user_id, tenant_id: t.id, body: body.trim(),
+    const inserts = conversations.filter(th => th.user_id).map(th => ({
+      sender_id: landlordId, recipient_id: th.user_id, tenant_id: th.primaryTenantId, body: body.trim(),
     }));
     if (inserts.length === 0) { setError("None of the selected tenants have accepted their invite yet."); setSending(false); return; }
-    const { error } = await supabase.from("messages").insert(inserts);
+    const { data, error } = await supabase.from("messages").insert(inserts).select("id");
     setSending(false);
     if (error) { setError(error.message); return; }
+    for (const m of data || []) notifyHouseholdMessage({ messageId: m.id });   // emails; never throws
     onSent(inserts.length);
   }
 
@@ -108,7 +114,7 @@ function BroadcastModal({ tenants, properties, landlordId, onClose, onSent }) {
               style={{ width: "100%", minHeight: 100, padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", resize: "vertical" }} />
           </div>
           <div style={{ fontSize: 12, color: C.textSub }}>
-            Will be sent to {recipients.filter(t => t.user_id).length} tenant{recipients.filter(t => t.user_id).length !== 1 ? "s" : ""} who have accepted their invite.
+            Will be sent to {conversations.filter(th => th.user_id).length} conversation{conversations.filter(th => th.user_id).length !== 1 ? "s" : ""} ({recipients.filter(t => t.user_id).length} tenant{recipients.filter(t => t.user_id).length !== 1 ? "s" : ""} who have accepted their invite); each is emailed.
             {recipients.filter(t => !t.user_id).length > 0 && ` (${recipients.filter(t => !t.user_id).length} pending invite will be skipped)`}
           </div>
         </div>
@@ -131,6 +137,9 @@ export default function LandlordMessages() {
   const [landlordId, setLandlordId]     = useState(null);
   const landlordIdRef                   = useRef(null);
   const [tenants, setTenants]           = useState([]);
+  // Household mode (STAGED_20261208 applied): one conversation per lease. Otherwise one per tenant, as before.
+  const [leaseRows, setLeaseRows]       = useState([]);
+  const threads = useMemo(() => buildHouseholdThreads(tenants, leaseRows), [tenants, leaseRows]);
   const [properties, setProperties]     = useState([]);
   const [messages, setMessages]         = useState([]);
   const [activeId, setActiveId]         = useState(null);
@@ -208,8 +217,11 @@ export default function LandlordMessages() {
   useEffect(() => { fetchAll(); }, []);
 
   useEffect(() => {
-    if (location.state?.tenantId && tenants.length > 0) { setActiveId(location.state.tenantId); setMobileThreadOpen(true); }
-  }, [location.state, tenants]);
+    if (location.state?.tenantId && threads.length > 0) {
+      const th = threads.find(t => t.memberIds.includes(location.state.tenantId));
+      if (th) { setActiveId(th.id); setMobileThreadOpen(true); }
+    } else if (!activeId && threads.length > 0) setActiveId(threads[0].id);
+  }, [location.state, threads]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   async function fetchAll() {
@@ -217,10 +229,15 @@ export default function LandlordMessages() {
     const { data: { user } } = await supabase.auth.getUser();
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
-    const [{ data: tenantsData }, { data: propsData }] = await Promise.all([
+    const [{ data: tenantsData }, { data: propsData }, household] = await Promise.all([
       supabase.from("tenants").select("*, phone_e164, sms_consent, units(unit_number, property_id, properties(id, name))"),
       supabase.from("properties").select("*"),
+      supabase.rpc("my_unread_message_count"),
     ]);
+    if (!household.error) {
+      const { data: rows } = await supabase.from("lease_tenants").select("tenant_id, lease_id, leases(start_date, created_at)");
+      setLeaseRows(rows || []);
+    }
     const enriched = (tenantsData || []).map((t, i) => ({
       ...t,
       unit_number:   t.units?.unit_number || "—",
@@ -231,25 +248,25 @@ export default function LandlordMessages() {
     }));
     setTenants(enriched);
     setProperties(propsData || []);
-    if (enriched.length > 0 && !location.state?.tenantId) setActiveId(enriched[0].id);
     setLoading(false);
   }
 
   useEffect(() => {
-    if (!landlordId || tenants.length === 0) return;
+    if (!landlordId || threads.length === 0) return;
     async function loadThreadMeta() {
       const { data } = await supabase.from("messages").select("*").order("created_at", { ascending: false });
       if (!data) return;
       const counts = {}, lasts = {};
       data.forEach(msg => {
-        if (!lasts[msg.tenant_id]) lasts[msg.tenant_id] = msg;
-        if (msg.recipient_id === landlordId && !msg.read) counts[msg.tenant_id] = (counts[msg.tenant_id] || 0) + 1;
+        const key = threadIdForMessage(msg, threads);
+        if (!lasts[key]) lasts[key] = msg;
+        if (msg.recipient_id === landlordId && !msg.read) counts[key] = (counts[key] || 0) + 1;
       });
       setUnreadCounts(counts);
       setLastMessages(lasts);
     }
     loadThreadMeta();
-  }, [landlordId, tenants, messages]);
+  }, [landlordId, threads, messages]);
 
   useEffect(() => {
     if (!activeId || !landlordId) return;
@@ -258,7 +275,7 @@ export default function LandlordMessages() {
     const channel = supabase.channel(`messages-${activeId}`)
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, payload => {
         const msg = payload.new;
-        if (msg.tenant_id !== activeId) return;
+        if (threadIdForMessage(msg, threadsRef.current) !== activeId) return;
         setMessages(prev => {
           // Ignore if already in list (real record replacing optimistic)
           const alreadyExists = prev.some(m => m.id === msg.id);
@@ -272,20 +289,31 @@ export default function LandlordMessages() {
     return () => supabase.removeChannel(channel);
   }, [activeId, landlordId]);
 
+  const threadsRef = useRef(threads);
+  useEffect(() => { threadsRef.current = threads; }, [threads]);
+  // A household thread: the lease conversation plus each member's earlier private messages (shown labelled).
+  const threadQuery = (th) => th.leaseId
+    ? `tenant_id.in.(${th.memberIds.join(",")}),lease_id.eq.${th.leaseId}`
+    : `tenant_id.eq.${th.id}`;
+
   async function fetchMessages() {
-    if (!activeId || !landlordId) return;
-    const { data } = await supabase.from("messages").select("*").eq("tenant_id", activeId).order("created_at", { ascending: true });
+    const th = threadsRef.current.find(t => t.id === activeId);
+    if (!th || !landlordId) return;
+    const { data } = await supabase.from("messages").select("*").or(threadQuery(th)).order("created_at", { ascending: true });
     setMessages(data || []);
-    await supabase.from("messages").update({ read: true }).eq("tenant_id", activeId).eq("recipient_id", landlordId).eq("read", false);
+    await supabase.from("messages").update({ read: true }).or(threadQuery(th)).eq("recipient_id", landlordId).eq("read", false);
   }
 
   async function sendMessage(text) {
     if (!text.trim() || !landlordIdRef.current || sending) return;
-    const at = tenants.find(t => t.id === activeId);
+    const at = threads.find(t => t.id === activeId);
     if (!at?.user_id) { alert("This tenant hasn't accepted their invite yet."); return; }
     setSending(true);
     const lId = landlordIdRef.current;
-    const optimistic = { id: `temp-${Date.now()}`, sender_id: lId, recipient_id: at.user_id, tenant_id: activeId, body: text.trim(), created_at: new Date().toISOString(), read: false };
+    // One message to the household: filed under a member who has signed in; the database stamps the lease,
+    // so every member of it sees the message.
+    const fileUnder = at.primaryTenantId;
+    const optimistic = { id: `temp-${Date.now()}`, sender_id: lId, recipient_id: at.user_id, tenant_id: fileUnder, lease_id: at.leaseId, body: text.trim(), created_at: new Date().toISOString(), read: false };
     setMessages(prev => [...prev, optimistic]);
     setInput("");
     markOwnSend();
@@ -313,18 +341,22 @@ export default function LandlordMessages() {
       }
     }
 
-    const { data, error } = await supabase.from("messages").insert({ sender_id: lId, recipient_id: at.user_id, tenant_id: activeId, body: text.trim() }).select().single();
+    const { data, error } = await supabase.from("messages").insert({ sender_id: lId, recipient_id: at.user_id, tenant_id: fileUnder, body: text.trim() }).select().single();
     setSending(false);
     if (error) {
       setMessages(prev => prev.filter(m => m.id !== optimistic.id));
     } else if (data) {
       setMessages(prev => prev.map(m => m.id === optimistic.id ? data : m));
+      notifyHouseholdMessage({ messageId: data.id });   // email every member of the household; never throws
     }
   }
 
-  const activeTenant = tenants.find(t => t.id === activeId);
+  const activeTenant = threads.find(t => t.id === activeId);
   const totalUnread  = Object.values(unreadCounts).reduce((s, n) => s + n, 0);
-  const activeMessages = messages.filter(m => m.tenant_id === activeId);
+  const activeMessages = activeTenant ? messages.filter(m => m.id?.toString().startsWith("temp-") || threadIdForMessage(m, threads) === activeId) : [];
+  const tenantByUser = new Map(tenants.filter(t => t.user_id).map(t => [t.user_id, t]));
+  const tenantById = new Map(tenants.map(t => [t.id, t]));
+  const household = (activeTenant?.members?.length || 0) > 1;
   // Only this conversation's history scrolls; polls and other threads' messages never move it.
   const { containerRef: historyRef, onScroll: onHistoryScroll, hasNew: hasNewMessage, markOwnSend, jumpToLatest } = useMessageScroll(activeId, activeMessages.length);
 
@@ -333,8 +365,8 @@ export default function LandlordMessages() {
   const lastMsgFromTenant = lastActiveMsg && lastActiveMsg.sender_id !== null && lastActiveMsg.sender_id !== landlordId && lastActiveMsg.sender_id !== null && !lastActiveMsg.agent_name;
   const lastMsgFromAI = lastActiveMsg && (lastActiveMsg.sender_id === null || !!lastActiveMsg.agent_name);
 
-  const filteredThreads = tenants.filter(t => {
-    const matchSearch = t.name.toLowerCase().includes(search.toLowerCase()) ||
+  const filteredThreads = threads.filter(t => {
+    const matchSearch = (t.members || [t]).some(m => m.name.toLowerCase().includes(search.toLowerCase())) ||
                         t.unit_number.toLowerCase().includes(search.toLowerCase()) ||
                         t.property_name.toLowerCase().includes(search.toLowerCase());
     const matchFilter = filter === "all" || (filter === "unread" && unreadCounts[t.id] > 0);
@@ -459,7 +491,7 @@ export default function LandlordMessages() {
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{activeTenant.name} <span style={{ fontSize: 12, fontWeight: 400, color: C.textSub }}>· Unit {activeTenant.unit_number}</span></div>
                   <div style={{ fontSize: 12, color: C.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
-                    {activeTenant.property_name}{!activeTenant.user_id && " · ⏳ Invite pending"}
+                    {activeTenant.property_name}{household && ` · Household of ${activeTenant.members.length}`}{!activeTenant.user_id && " · ⏳ Invite pending"}{activeTenant.user_id && activeTenant.pendingInvites > 0 && ` · ${activeTenant.pendingInvites} invite pending`}
                     {lastMsgFromTenant && <span style={{ fontSize: 10, fontWeight: 600, color: C.amber, background: "rgba(240,164,48,0.12)", border: `1px solid rgba(240,164,48,0.25)`, borderRadius: 4, padding: "1px 6px" }}>Awaiting reply</span>}
                     {lastMsgFromAI && <span style={{ fontSize: 10, fontWeight: 600, color: C.blue, background: "rgba(74,154,232,0.08)", border: `1px solid rgba(74,154,232,0.2)`, borderRadius: 4, padding: "1px 6px" }}>AI replied</span>}
                   </div>
@@ -469,7 +501,7 @@ export default function LandlordMessages() {
                 <GhostBtn small onClick={handleExportPDF} disabled={exporting}>
                   {exporting ? "Exporting…" : "Export PDF"}
                 </GhostBtn>
-                <GhostBtn small onClick={() => navigate(`/landlord/tenants/${activeTenant.id}`)}>View profile</GhostBtn>
+                <GhostBtn small onClick={() => navigate(`/landlord/tenants/${activeTenant.primaryTenantId}`)}>View profile</GhostBtn>
               </div>
             </div>
 
@@ -492,8 +524,13 @@ export default function LandlordMessages() {
                 const isAI    = !!item.agent_name || item.sender_id === null;
                 const fromMe  = !isAI && item.sender_id === (landlordIdRef.current || landlordId);
                 const fromTenant = !fromMe && !isAI;
+                const author = fromTenant ? (tenantByUser.get(item.sender_id) || activeTenant) : null;
+                const privateEarlier = household && !item.lease_id && !item.id?.toString().startsWith("temp-");
                 return (
                   <div key={item.id}>
+                    {(fromTenant && household) && (
+                      <div style={{ fontSize: 10, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>{author.name}</div>
+                    )}
                     {/* Agent name label above AI messages */}
                     {isAI && item.agent_name && (
                       <div style={{ fontSize: 10, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>
@@ -506,7 +543,7 @@ export default function LandlordMessages() {
                           ? <img src={item.agent_photo} alt={item.agent_name || "AI"} style={{ width: 26, height: 26, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: `1px solid ${C.border}` }} />
                           : isAI
                             ? <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${C.blue}22`, border: `1px solid ${C.blue}44`, color: C.blue, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight:600, flexShrink: 0 }}>AI</div>
-                            : <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${activeTenant.accentColor}22`, border: `1px solid ${activeTenant.accentColor}44`, color: activeTenant.accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight:600, flexShrink: 0 }}>{activeTenant.initials}</div>
+                            : <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${(author || activeTenant).accentColor}22`, border: `1px solid ${(author || activeTenant).accentColor}44`, color: (author || activeTenant).accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight:600, flexShrink: 0 }}>{(author || activeTenant).initials}</div>
                       )}
                       <div style={{ maxWidth: "65%", padding: "10px 14px", borderRadius: fromMe ? "14px 4px 14px 14px" : "4px 14px 14px 14px", background: fromMe ? "rgba(201,169,110,0.18)" : isAI ? `${C.blue}14` : C.surface, border: fromMe ? `1px solid ${C.gold}44` : isAI ? `1px solid ${C.blue}33` : `1px solid ${C.border}`, fontSize: 13, color: C.text, lineHeight: 1.5 }}>
                         {item.body}
@@ -522,6 +559,7 @@ export default function LandlordMessages() {
                       {item.source === "sms" && <span title="Sent via SMS" style={{ fontSize: 9, color: C.textMuted }}>SMS</span>}
                       {item.sms_delivery_status === "failed" && <span title="SMS delivery failed" style={{ fontSize: 9, color: C.red }}>⚠ failed</span>}
                       {item.sms_delivery_status === "delivered" && fromTenant && <span title="Delivered via SMS" style={{ fontSize: 9, color: C.green }}>✓ SMS</span>}
+                      {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
                         <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
@@ -558,7 +596,7 @@ export default function LandlordMessages() {
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendMessage(input); } }}
-                placeholder={activeTenant.user_id ? `Message ${activeTenant.name}…` : "Tenant hasn't accepted invite yet…"}
+                placeholder={activeTenant.user_id ? (household ? `Message the household (${activeTenant.name})…` : `Message ${activeTenant.name}…`) : "Tenant hasn't accepted invite yet…"}
                 rows={1}
                 disabled={!activeTenant.user_id}
                 style={{ flex: 1, padding: "10px 14px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 18, background: C.raised, color: C.text, outline: "none", resize: "none", fontFamily: "var(--m-font)", lineHeight: 1.4, maxHeight: 100, opacity: activeTenant.user_id ? 1 : 0.5 }}
@@ -581,7 +619,7 @@ export default function LandlordMessages() {
       </div>
 
       {showBroadcast && (
-        <BroadcastModal tenants={tenants} properties={properties} landlordId={landlordId}
+        <BroadcastModal tenants={tenants} threads={threads} properties={properties} landlordId={landlordId}
           onClose={() => setShowBroadcast(false)}
           onSent={count => { setShowBroadcast(false); setBroadcastSent(count); setTimeout(() => setBroadcastSent(null), 4000); }}
         />

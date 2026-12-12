@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { maintenanceTenantIds } from "./lib/leaseScope";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
@@ -56,10 +57,11 @@ export default function TenantMaintenanceList() {
 
   async function fetchTickets() {
     setLoading(true); setError(false);
+    const ids = await maintenanceTenantIds(supabase, tenant.id);   // own + current lease-mates (shared lease)
     const { data, error } = await supabase
       .from("maintenance_requests")
       .select(TICKET_COLUMNS)
-      .eq("tenant_id", tenant.id)
+      .in("tenant_id", ids)
       .order("created_at", { ascending: false });
     setTickets(data || []);
     setError(Boolean(error));
@@ -142,7 +144,7 @@ export default function TenantMaintenanceList() {
                 </span>
                 {ticket.description && <span style={{ display: "block", fontSize: 13, color: C.textSub, marginTop: 4, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ticket.description}</span>}
                 <span style={{ display: "block", fontSize: 14, color: C.textSub, marginTop: 6 }}>{sc.next}</span>
-                <span style={{ display: "block", fontSize: 13, color: C.textMuted, marginTop: 4 }}>Submitted {date}</span>
+                <span style={{ display: "block", fontSize: 13, color: C.textMuted, marginTop: 4 }}>Submitted {date}{ticket.tenant_id && ticket.tenant_id !== tenant?.id ? " by a co-tenant on your lease" : ""}</span>
               </span>
             </button>
           );
