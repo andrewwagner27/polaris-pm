@@ -1,5 +1,5 @@
--- ============================================================
--- Manager Workspace (ENT-002 partial) — property manager role, invitations,
+﻿-- ============================================================
+-- Manager Workspace (ENT-002 partial) â€” property manager role, invitations,
 -- property assignments, approval requests, audit log, and RLS extensions.
 --
 -- Parts:
@@ -35,7 +35,7 @@ CREATE TABLE public.manager_invitations (
   id            uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
   invited_by    uuid        NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   email         text        NOT NULL CHECK (email = lower(trim(email)) AND length(email) >= 3),
-  token         text        NOT NULL UNIQUE DEFAULT encode(gen_random_bytes(32), 'hex'),
+  token         text        NOT NULL UNIQUE DEFAULT encode(extensions.gen_random_bytes(32), 'hex'),
   status        text        NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','expired','revoked')),
   expires_at    timestamptz NOT NULL DEFAULT now() + interval '7 days',
   accepted_at   timestamptz,
@@ -180,7 +180,7 @@ $$;
 -- PART 3: RLS policies
 -- ============================================================
 
--- ── manager_invitations ──────────────────────────────────────────
+-- â”€â”€ manager_invitations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ALTER TABLE public.manager_invitations ENABLE ROW LEVEL SECURITY;
 -- Owners see invitations they sent
 CREATE POLICY "owner can read own invitations"
@@ -199,7 +199,7 @@ CREATE POLICY "anyone can read pending invitation by token"
   ON public.manager_invitations FOR SELECT
   USING (status = 'pending' AND expires_at > now());
 
--- ── manager_property_assignments ─────────────────────────────────
+-- â”€â”€ manager_property_assignments â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ALTER TABLE public.manager_property_assignments ENABLE ROW LEVEL SECURITY;
 -- Owners see assignments for properties they own
 CREATE POLICY "owner can read assignments"
@@ -218,7 +218,7 @@ CREATE POLICY "manager can read own assignments"
   ON public.manager_property_assignments FOR SELECT
   USING (manager_user_id = auth.uid());
 
--- ── manager_approval_requests ────────────────────────────────────
+-- â”€â”€ manager_approval_requests â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ALTER TABLE public.manager_approval_requests ENABLE ROW LEVEL SECURITY;
 -- Manager can submit requests for their assigned properties
 CREATE POLICY "manager can insert approval requests"
@@ -237,7 +237,7 @@ CREATE POLICY "owner can update approval requests"
   ON public.manager_approval_requests FOR UPDATE
   USING (is_landlord());
 
--- ── manager_audit_log ────────────────────────────────────────────
+-- â”€â”€ manager_audit_log â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ALTER TABLE public.manager_audit_log ENABLE ROW LEVEL SECURITY;
 -- Staff can insert their own audit entries
 CREATE POLICY "staff can insert audit log"
@@ -252,7 +252,7 @@ CREATE POLICY "manager can read own audit entries"
   ON public.manager_audit_log FOR SELECT
   USING (actor_id = auth.uid());
 
--- ── manager_notes ────────────────────────────────────────────────
+-- â”€â”€ manager_notes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 ALTER TABLE public.manager_notes ENABLE ROW LEVEL SECURITY;
 -- Manager can insert notes for assigned properties
 CREATE POLICY "manager can insert notes"
@@ -277,7 +277,7 @@ CREATE POLICY "author can delete own notes"
   ON public.manager_notes FOR DELETE
   USING (author_id = auth.uid() AND is_staff());
 
--- ── Extend existing table policies for managers ──────────────────
+-- â”€â”€ Extend existing table policies for managers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 -- properties: manager can read assigned properties
 CREATE POLICY "manager can read assigned properties"
@@ -450,3 +450,4 @@ BEGIN
 END $$;
 
 COMMIT;
+
