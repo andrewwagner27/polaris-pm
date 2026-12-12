@@ -8,7 +8,7 @@
  * REQUEST (POST JSON):
  *   {
  *     "tenant_id": "uuid",          -- tenant to send to
- *     "body": "text",               -- message body (â‰¤1600 chars)
+ *     "body": "text",               -- message body (<=1600 chars)
  *     "idempotency_key": "string"   -- client-supplied key to prevent duplicate sends
  *   }
  *
@@ -18,7 +18,7 @@
  *   409 { "error": "duplicate", "existing_message_id": "uuid" }
  *
  * SAFETY RULES
- *   1. TWILIO_ENABLED must be "true" (env) â€” defaults to false. This prevents
+ *   1. TWILIO_ENABLED must be "true" (env) -- defaults to false. This prevents
  *      accidental outbound SMS during development.
  *   2. Opt-out check before every send. A message to an opted-out number is
  *      persisted in Modus (audit trail) but NOT sent via Twilio.
@@ -41,7 +41,8 @@ export type Deps = {
   } | null>;
   /** Check if a phone has opted out */
   isOptedOut: (phone: string) => Promise<boolean>;
-  /** Persist the message to the messages table (always, even if not sent) */
+  /** Persist the message to the messages table (always, even if not sent).
+   *  Called BEFORE sendViaTwilio to atomically claim the idempotency slot. */
   persistMessage: (params: {
     senderId: string;
     recipientId: string;
@@ -52,7 +53,13 @@ export type Deps = {
     source: string;
     idempotencyKey: string;
   }) => Promise<{ message_id: string } | { duplicate: true; existing_id: string }>;
-  /** Send via Twilio REST API â€” only called when enabled && not opted out */
+  /** Update delivery status + SID after Twilio attempt (send case only) */
+  updateMessageStatus: (params: {
+    messageId: string;
+    messageSid: string | null;
+    deliveryStatus: string;
+  }) => Promise<void>;
+  /** Send via Twilio REST API -- only called when enabled && not opted out */
   sendViaTwilio: (params: {
     to: string;
     body: string;
@@ -110,39 +117,47 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ error: "Opt-out check unavailable; message not sent" }, 503);
   }
 
-  // --- Determine what Twilio will do ---
-  let messageSid: string | null = null;
-  let deliveryStatus = "not_sent";
+  // --- Determine pre-send status (non-send cases have final status now) ---
+  const willSend = deps.enabled && !optedOut;
+  const preStatus = willSend ? "pending"
+    : optedOut               ? "opted_out"
+                             : "disabled";
 
-  if (deps.enabled && !optedOut) {
-    try {
-      const result = await deps.sendViaTwilio({ to: tenant.phone_e164, body: trimmedBody });
-      messageSid = result.sid;
-      deliveryStatus = "queued";
-    } catch (err) {
-      console.error("send-sms: Twilio API error", err);
-      deliveryStatus = "failed";
-    }
-  } else if (optedOut) {
-    deliveryStatus = "opted_out";
-  } else {
-    deliveryStatus = "disabled";
-  }
-
-  // --- Persist message (always, even if not sent) ---
+  // --- Persist FIRST to atomically claim idempotency slot before any network call ---
   const persisted = await deps.persistMessage({
     senderId:        deps.callerId,
     recipientId:     tenant_id,
     tenantId:        tenant_id,
     body:            trimmedBody,
-    messageSid,
-    deliveryStatus,
+    messageSid:      null,
+    deliveryStatus:  preStatus,
     source:          "sms",
     idempotencyKey:  idempotency_key,
   });
 
   if ("duplicate" in persisted) {
     return json({ error: "duplicate", existing_message_id: persisted.existing_id }, 409);
+  }
+
+  // --- Attempt Twilio delivery (only if enabled and not opted out) ---
+  let messageSid: string | null = null;
+  let finalStatus = preStatus;
+
+  if (willSend) {
+    try {
+      const result = await deps.sendViaTwilio({ to: tenant.phone_e164, body: trimmedBody });
+      messageSid = result.sid;
+      finalStatus = "queued";
+    } catch (err) {
+      console.error("send-sms: Twilio API error", err);
+      finalStatus = "failed";
+    }
+    // Update the already-persisted record with real SID and final delivery status.
+    await deps.updateMessageStatus({
+      messageId:      persisted.message_id,
+      messageSid,
+      deliveryStatus: finalStatus,
+    });
   }
 
   return json({ message_sid: messageSid, message_id: persisted.message_id });
@@ -154,5 +169,3 @@ function json(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
-
-
