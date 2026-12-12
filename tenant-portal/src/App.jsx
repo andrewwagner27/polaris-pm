@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import { PropertyScopeProvider, usePropertyScope } from "./lib/propertyScope";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
