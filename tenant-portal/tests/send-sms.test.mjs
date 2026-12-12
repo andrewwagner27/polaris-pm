@@ -44,8 +44,9 @@ function makeReq(body) {
 }
 
 const TENANT = {
-  tenant_id:  "tenant-uuid-001",
-  phone_e164: "+16145550001",
+  tenant_id:   "tenant-uuid-001",
+  phone_e164:  "+16145550001",
+  sms_consent: true,
   landlord_id: "landlord-uuid-001",
 };
 
@@ -168,4 +169,26 @@ test("GET returns 405", async () => {
   const req = new Request("https://x.com/send-sms", { method: "GET" });
   const res = await handle(req, mockDeps());
   assert.equal(res.status, 405);
+});
+
+// ── Fail-closed opt-out (ISSUE-5 regression) ─────────────────────────────────
+
+test("isOptedOut throwing returns 503 and does NOT call Twilio", async () => {
+  const deps = mockDeps({
+    isOptedOut: async () => { throw new Error("DB unavailable"); },
+  });
+  const res = await handle(makeReq({ tenant_id: TENANT.tenant_id, body: "hi", idempotency_key: "k-failopen" }), deps);
+  assert.equal(res.status, 503, "Should return 503 when opt-out check fails");
+  assert.equal(deps._calls.twilio.length, 0, "Twilio must NOT be called when opt-out check fails");
+  assert.equal(deps._calls.persist.length, 0, "Message must NOT be persisted when opt-out check fails");
+});
+
+test("isOptedOut returning null is treated as opted-out (fail-closed)", async () => {
+  const deps = mockDeps({
+    isOptedOut: async () => /** @type {any} */ (null),
+  });
+  const res = await handle(makeReq({ tenant_id: TENANT.tenant_id, body: "hi", idempotency_key: "k-null-optout" }), deps);
+  // With fail-closed: null → optedOut=true → no Twilio call
+  // The 503 path only triggers on throw; null triggers the non-boolean branch which also blocks
+  assert.equal(deps._calls.twilio.length, 0, "Twilio must NOT be called when isOptedOut returns null");
 });

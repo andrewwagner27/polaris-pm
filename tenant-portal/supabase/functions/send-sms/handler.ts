@@ -97,8 +97,18 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ error: "Could not resolve landlord for tenant" }, 422);
   }
 
-  // --- Opt-out check ---
-  const optedOut = await deps.isOptedOut(tenant.phone_e164);
+  // --- Opt-out check (fail-closed: any lookup failure blocks the send) ---
+  let optedOut = true; // safe default: block until we can confirm opt-in
+  try {
+    optedOut = await deps.isOptedOut(tenant.phone_e164);
+    if (typeof optedOut !== "boolean") {
+      console.error("send-sms: isOptedOut returned non-boolean; blocking send", optedOut);
+      optedOut = true;
+    }
+  } catch (err) {
+    console.error("send-sms: opt-out lookup failed; blocking send", err);
+    return json({ error: "Opt-out check unavailable; message not sent" }, 503);
+  }
 
   // --- Determine what Twilio will do ---
   let messageSid: string | null = null;

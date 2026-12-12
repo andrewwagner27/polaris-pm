@@ -32,6 +32,30 @@ serve(async (req) => {
     });
   }
 
+  // For managers: verify they are assigned to the target tenant's property.
+  // Parse tenant_id from the body before passing to handle() so we can gate here.
+  if (profile.role === "manager") {
+    let bodyClone: { tenant_id?: string };
+    try {
+      bodyClone = await req.clone().json();
+    } catch {
+      return new Response(JSON.stringify({ error: "Invalid JSON" }), {
+        status: 400, headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (bodyClone.tenant_id) {
+      const { data: assigned } = await svc.rpc("is_manager_for_tenant", {
+        p_manager_id: user.id,
+        p_tenant_id:  bodyClone.tenant_id,
+      });
+      if (!assigned) {
+        return new Response(JSON.stringify({ error: "Forbidden: tenant not in assigned property" }), {
+          status: 403, headers: { "Content-Type": "application/json" },
+        });
+      }
+    }
+  }
+
   return handle(req, {
     enabled:    TWILIO_ENABLED,
     callerId:   user.id,
@@ -51,18 +75,20 @@ serve(async (req) => {
 
       if (!data) return null;
 
-      // Resolve landlord user ID from owner email
+      // Resolve landlord user ID from owner email via targeted RPC
+      // (replaces the previous auth.admin.listUsers() O(n) scan)
       const ownerEmail = (data as any).units?.properties?.owner_email;
       if (!ownerEmail) return null;
 
-      const { data: ownerUser } = await svc.auth.admin.listUsers();
-      const owner = ownerUser?.users?.find(u => u.email === ownerEmail);
+      const { data: ownerId } = await svc
+        .rpc("resolve_owner_id_by_email", { p_email: ownerEmail })
+        .single();
 
       return {
         tenant_id:   data.id,
         phone_e164:  data.phone_e164 ?? null,
         sms_consent: (data as any).sms_consent === true,
-        landlord_id: owner?.id ?? null,
+        landlord_id: (ownerId as string | null) ?? null,
       };
     },
 
