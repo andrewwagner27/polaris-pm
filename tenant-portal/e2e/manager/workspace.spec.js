@@ -50,7 +50,7 @@ async function getQAUnit() {
 // Requires manager@modus.test to be seeded with the password in E2E_MANAGER_PASSWORD
 // (default "modus-test-2026" matches the seed in e2e/seed-qa.js).
 async function signInAsManager() {
-  const password = process.env.E2E_MANAGER_PASSWORD || "modus-test-2026";
+  const password = process.env.E2E_MANAGER_PASSWORD || "MōdusTest123!";
   const anonClient = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
@@ -225,25 +225,19 @@ test.describe("Scenario E -- Messaging with INSERT policy", () => {
 
 test.describe("Scenario E-RLS -- Authenticated manager INSERT policy (real RLS)", () => {
   test("manager can INSERT message to assigned-property tenant using real JWT", async () => {
-    let mgr;
-    try {
-      mgr = await signInAsManager();
-    } catch (e) {
-      console.warn("SKIP E-RLS (sign-in failed):", e.message);
-      return;
-    }
-
+    const mgr = await signInAsManager();
     const { data: { user } } = await mgr.auth.getUser();
-    if (!user) { console.warn("SKIP E-RLS: no user after sign-in"); return; }
+    if (!user) throw new Error("E-RLS: no user after sign-in");
 
-    const { data: jaida } = await admin.from("tenants").select("id").eq("email", "jaida@modus.test").maybeSingle();
-    if (!jaida) { console.warn("SKIP E-RLS: jaida@modus.test not in DB"); return; }
+    const { data: jaida } = await admin.from("tenants").select("id,user_id").eq("email", "jaida@modus.test").maybeSingle();
+    if (!jaida) throw new Error("E-RLS: jaida@modus.test not seeded");
 
     // This INSERT uses the manager's own JWT -- RLS must allow it because
     // jaida is on QA Test Property, which the manager is assigned to.
     const { data, error } = await mgr.from("messages").insert({
       sender_id: user.id,
       tenant_id: jaida.id,
+      recipient_id: jaida.user_id,
       body: "E2E RLS: authenticated manager message to assigned tenant",
     }).select("id").single();
 
@@ -253,34 +247,38 @@ test.describe("Scenario E-RLS -- Authenticated manager INSERT policy (real RLS)"
   });
 
   test("manager CANNOT INSERT message to unassigned-property tenant (RLS must reject)", async () => {
-    let mgr;
-    try {
-      mgr = await signInAsManager();
-    } catch (e) {
-      console.warn("SKIP E-RLS (sign-in failed):", e.message);
-      return;
-    }
-
+    const mgr = await signInAsManager();
     const { data: { user } } = await mgr.auth.getUser();
-    if (!user) { console.warn("SKIP E-RLS: no user after sign-in"); return; }
+    if (!user) throw new Error("E-RLS: no user after sign-in");
 
-    // Create a temporary property and tenant that the manager is NOT assigned to.
+    // Create a temporary property+unit+tenant that the manager is NOT assigned to.
     const TMP_PROP_ID = "f1000000-0000-0000-0000-000000000099";
+    const TMP_UNIT_ID = "f1000000-0000-0000-0000-000000000098";
     await admin.from("properties").upsert({
       id: TMP_PROP_ID,
       name: "RLS Test Property (unassigned)",
+      address: "99 RLS Test St",
+      city: "Testville",
+      state: "TX",
+      zip: "00099",
       owner_email: "landlord@modus.test",
     });
-    const { data: tmpTenant } = await admin.from("tenants").insert({
+    await admin.from("units").upsert({
+      id: TMP_UNIT_ID,
+      property_id: TMP_PROP_ID,
+      unit_number: "99",
+      rent_amount: 1000,
+    });
+    const { data: tmpTenant, error: tmpErr } = await admin.from("tenants").insert({
       name: "RLS Test Tenant",
       email: "rls-tmp-unassigned@modus.test",
-      property_id: TMP_PROP_ID,
+      unit_id: TMP_UNIT_ID,
     }).select("id").single();
 
     if (!tmpTenant) {
-      console.warn("SKIP E-RLS: could not create temp unassigned tenant");
+      await admin.from("units").delete().eq("id", TMP_UNIT_ID);
       await admin.from("properties").delete().eq("id", TMP_PROP_ID);
-      return;
+      throw new Error("E-RLS: could not create temp unassigned tenant: " + (tmpErr?.message || "unknown"));
     }
 
     // Attempt INSERT with manager JWT -- RLS must REJECT this
@@ -293,6 +291,7 @@ test.describe("Scenario E-RLS -- Authenticated manager INSERT policy (real RLS)"
     expect(error).not.toBeNull();
     // Cleanup
     await admin.from("tenants").delete().eq("id", tmpTenant.id);
+    await admin.from("units").delete().eq("id", TMP_UNIT_ID);
     await admin.from("properties").delete().eq("id", TMP_PROP_ID);
   });
 
@@ -301,7 +300,7 @@ test.describe("Scenario E-RLS -- Authenticated manager INSERT policy (real RLS)"
     // then verify ProtectedManagerRoute redirects them away from /manager.
     // We restore the role immediately so other tests are unaffected.
     const managerId = await getManagerId();
-    if (!managerId) { console.warn("SKIP E-RLS: no manager user"); return; }
+    if (!managerId) throw new Error("E-RLS: manager@modus.test not seeded");
 
     // Demote role
     await admin.from("profiles").update({ role: "tenant" }).eq("id", managerId);
