@@ -4,8 +4,13 @@ import { supabase } from "./supabase";
 
 const LANDLORD_EMAILS = [
   "moduspropmgmt@gmail.com",
-  // Dev/QA: allow test landlord when VITE_ALLOW_QA_LANDLORD is set
-  ...(import.meta.env.VITE_ALLOW_QA_LANDLORD ? ["landlord@modus.test"] : []),
+  // Dev/QA: allow extra landlord emails when VITE_ALLOW_QA_LANDLORD is set.
+  // Set VITE_QA_LANDLORD_EMAILS to a comma-separated list to override the default.
+  ...(import.meta.env.VITE_ALLOW_QA_LANDLORD
+    ? (import.meta.env.VITE_QA_LANDLORD_EMAILS
+        ? import.meta.env.VITE_QA_LANDLORD_EMAILS.split(",").map(e => e.trim())
+        : ["landlord@modus.test"])
+    : []),
 ];
 
 const C = {
@@ -47,7 +52,7 @@ function Input({ value, onChange, placeholder, type = "text", onKeyDown, id, aut
   );
 }
 
-export default function LandlordLogin() {
+export default function LandlordLogin({ managerMode } = {}) {
   const navigate = useNavigate();
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
@@ -59,8 +64,21 @@ export default function LandlordLogin() {
     if (!email || !password) { setError("Please enter your email and password."); return; }
     setLoading(true); setError("");
     const { data, error: authError } = await supabase.auth.signInWithPassword({ email, password });
+    if (authError) { setLoading(false); setError(authError.message); return; }
+
+    if (managerMode) {
+      const { data: profile } = await supabase.from("profiles").select("role").eq("id", data.user.id).single();
+      setLoading(false);
+      if (!profile || profile.role !== "manager") {
+        await supabase.auth.signOut();
+        setError("This account does not have manager access.");
+        return;
+      }
+      navigate("/manager");
+      return;
+    }
+
     setLoading(false);
-    if (authError) { setError(authError.message); return; }
     if (!LANDLORD_EMAILS.includes(data.user.email)) {
       await supabase.auth.signOut();
       setError("This account does not have landlord access. Please use the tenant portal.");

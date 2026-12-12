@@ -28,4 +28,5 @@ dist-ssr
 e2e/fixtures/*.json
 e2e/results/
 playwright-report/
+docs/overnight-sprint/
 test-results/

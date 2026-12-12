@@ -1,0 +1,208 @@
+/**
+ * twilio-webhook/handler.ts
+ *
+ * Handles two types of Twilio webhook callbacks:
+ *   1. Inbound SMS  — a tenant texts the Modus number
+ *   2. Status callback — Twilio reports delivery status for an outbound message
+ *
+ * All I/O is injected so the handler can be unit-tested without Twilio or Supabase.
+ *
+ * SECURITY
+ *   Every request is validated against the Twilio HMAC-SHA1 signature BEFORE any
+ *   database or business logic runs.  An invalid signature returns 403 immediately.
+ *   Signature validation follows https://www.twilio.com/docs/usage/webhooks/webhooks-security
+ *
+ * COMPLIANCE
+ *   STOP, STOPALL, UNSUBSCRIBE, CANCEL, END, QUIT → opt-out recorded; no reply sent
+ *     (Twilio's carrier-level STOP handling fires first; this is belt-and-suspenders)
+ *   START, YES, UNSTOP                              → opt-in recorded; no reply sent
+ *   HELP, INFO                                      → reply with help text; message persisted
+ *
+ * IDEMPOTENCY
+ *   MessageSid is stored in messages.sms_message_sid with a UNIQUE index.
+ *   A repeated webhook (Twilio retries on 5xx) is silently deduplicated.
+ */
+
+export type Deps = {
+  /** TWILIO_AUTH_TOKEN from env — used for HMAC-SHA1 signature verification */
+  authToken: string;
+  /** Validate Twilio request signature; return true if valid */
+  validateSignature: (params: {
+    authToken: string;
+    url: string;
+    params: Record<string, string>;
+    signature: string;
+  }) => boolean;
+  /** Route inbound SMS to the right message thread */
+  routeInbound: (params: {
+    from: string;    // E.164
+    body: string;
+    messageSid: string;
+  }) => Promise<{ persisted: boolean; reply?: string }>;
+  /** Record a delivery status update */
+  recordStatus: (params: {
+    messageSid: string;
+    status: string;
+    errorCode?: string;
+    errorMessage?: string;
+  }) => Promise<void>;
+  /** Check opt-out status */
+  isOptedOut: (phone: string) => Promise<boolean>;
+  /** Record STOP command opt-out */
+  recordOptOut: (phone: string) => Promise<void>;
+  /** Record START command opt-in */
+  recordOptIn: (phone: string) => Promise<void>;
+};
+
+/** Keyword sets (all matched case-insensitively after trimming) */
+const STOP_WORDS  = new Set(["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT"]);
+const START_WORDS = new Set(["START","YES","UNSTOP"]);
+const HELP_WORDS  = new Set(["HELP","INFO"]);
+
+const HELP_TEXT = "Modus PM: Reply STOP to unsubscribe. Standard msg rates apply. Contact your property manager at getmodusam.com.";
+
+function twimlOk(body?: string): Response {
+  const xml = body
+    ? `<?xml version="1.0" encoding="UTF-8"?><Response><Message>${escXml(body)}</Message></Response>`
+    : `<?xml version="1.0" encoding="UTF-8"?><Response></Response>`;
+  return new Response(xml, { status: 200, headers: { "Content-Type": "text/xml" } });
+}
+
+function escXml(s: string): string {
+  return s.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;");
+}
+
+/**
+ * Validate the Twilio HMAC-SHA1 signature.
+ *
+ * Algorithm (https://www.twilio.com/docs/usage/webhooks/webhooks-security):
+ *   1. Concatenate URL + sorted key=value pairs (all POST body fields, alphabetical)
+ *   2. HMAC-SHA1 using the AuthToken as the key
+ *   3. Base64-encode result
+ *   4. Compare to X-Twilio-Signature header (constant-time)
+ */
+export async function validateTwilioSignature({
+  authToken,
+  url,
+  params,
+  signature,
+}: {
+  authToken: string;
+  url: string;
+  params: Record<string, string>;
+  signature: string;
+}): Promise<boolean> {
+  if (!authToken || !signature) return false;
+
+  const sortedKeys = Object.keys(params).sort();
+  const dataToSign = url + sortedKeys.map(k => k + params[k]).join("");
+
+  const keyBytes  = new TextEncoder().encode(authToken);
+  const dataBytes = new TextEncoder().encode(dataToSign);
+
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", cryptoKey, dataBytes);
+  const computed = btoa(String.fromCharCode(...new Uint8Array(sig)));
+
+  // Constant-time comparison
+  if (computed.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < computed.length; i++) {
+    diff |= computed.charCodeAt(i) ^ signature.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Main handler — called by index.ts with real deps or by tests with mocked deps.
+ */
+export async function handle(req: Request, deps: Deps): Promise<Response> {
+  if (req.method !== "POST") {
+    return new Response("Method not allowed", { status: 405 });
+  }
+
+  // --- Parse form body ---
+  let form: Record<string, string>;
+  try {
+    const text = await req.text();
+    const sp = new URLSearchParams(text);
+    form = Object.fromEntries(sp.entries());
+  } catch {
+    return new Response("Bad request", { status: 400 });
+  }
+
+  // --- Validate Twilio signature ---
+  const signature = req.headers.get("x-twilio-signature") ?? "";
+  const url = req.url;
+
+  const valid = await validateTwilioSignature({
+    authToken: deps.authToken,
+    url,
+    params: form,
+    signature,
+  });
+  if (!valid) {
+    console.error("twilio-webhook: invalid signature", { url, signature: signature.slice(0, 8) });
+    return new Response("Forbidden", { status: 403 });
+  }
+
+  const eventType = form["EventType"] ?? "";
+  const messageSid = form["MessageSid"] ?? form["SmsSid"] ?? "";
+
+  // ── Status callback ──────────────────────────────────────────────────────
+  // Twilio sends these when delivery status changes (queued→sent→delivered etc)
+  if (form["MessageStatus"] || eventType.includes("Status")) {
+    await deps.recordStatus({
+      messageSid,
+      status:       form["MessageStatus"] ?? form["SmsStatus"] ?? "unknown",
+      errorCode:    form["ErrorCode"],
+      errorMessage: form["ErrorMessage"],
+    });
+    return twimlOk();
+  }
+
+  // ── Inbound SMS ──────────────────────────────────────────────────────────
+  const from = form["From"] ?? "";
+  const body = (form["Body"] ?? "").trim();
+  const keyword = body.toUpperCase().split(/\s/)[0] ?? "";
+
+  if (!from || !messageSid) {
+    return new Response("Missing From or MessageSid", { status: 400 });
+  }
+
+  // Compliance: STOP / START / HELP keywords
+  if (STOP_WORDS.has(keyword)) {
+    await deps.recordOptOut(from);
+    // No TwiML reply — Twilio's carrier-level STOP handling already replied
+    return twimlOk();
+  }
+
+  if (START_WORDS.has(keyword)) {
+    await deps.recordOptIn(from);
+    return twimlOk();
+  }
+
+  if (HELP_WORDS.has(keyword)) {
+    // Still persist the HELP message in the conversation
+    await deps.routeInbound({ from, body, messageSid });
+    return twimlOk(HELP_TEXT);
+  }
+
+  // Check opt-out before persisting
+  if (await deps.isOptedOut(from)) {
+    // Opted-out tenant sent a message; Twilio should have blocked it at carrier level.
+    // Silently drop (no reply, no DB write).
+    return twimlOk();
+  }
+
+  // Route the inbound message into the conversation thread
+  const result = await deps.routeInbound({ from, body, messageSid });
+  if (!result.persisted) {
+    // Unknown phone — tenant not found in Modus
+    return twimlOk("Your message could not be delivered. Contact your property manager directly.");
+  }
+
+  return twimlOk(result.reply);
+}

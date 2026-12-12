@@ -16,6 +16,8 @@ const TENANT_EMAIL    = process.env.E2E_TENANT_EMAIL    || "jaida@modus.test";
 const TENANT_PASS     = process.env.E2E_TENANT_PASSWORD || "MōdusTest123!";
 const TENANT2_EMAIL   = process.env.E2E_TENANT2_EMAIL   || "alisia@modus.test";
 const TENANT2_PASS    = process.env.E2E_TENANT2_PASSWORD || "MōdusTest123!";
+const MANAGER_EMAIL   = process.env.E2E_MANAGER_EMAIL   || "manager@modus.test";
+const MANAGER_PASS    = process.env.E2E_MANAGER_PASSWORD || "MōdusTest123!";
 
 const FIXTURES = path.resolve("e2e/fixtures");
 
@@ -42,4 +44,8 @@ setup("authenticate as Jaida (primary tenant)", async ({ page }) => {
 
 setup("authenticate as Alisia (co-tenant)", async ({ page }) => {
   await signIn(page, TENANT2_EMAIL, TENANT2_PASS, "/login", `${FIXTURES}/tenant-alisia.json`);
+});
+
+setup("authenticate as manager", async ({ page }) => {
+  await signIn(page, MANAGER_EMAIL, MANAGER_PASS, "/manager/login", `${FIXTURES}/manager.json`);
 });

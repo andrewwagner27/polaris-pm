@@ -64,6 +64,15 @@ export default defineConfig({
         storageState: "e2e/fixtures/tenant-alisia.json",
       },
     },
+    {
+      name: "manager-flows",
+      testMatch: /manager\/.*.spec.js/,
+      dependencies: ["auth-setup"],
+      use: {
+        ...devices["Desktop Chrome"],
+        storageState: "e2e/fixtures/manager.json",
+      },
+    },
   ],
 
   // Start local dev server if not already running
