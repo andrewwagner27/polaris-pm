@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { notifyStatusLabel, notifyError, isEscalationRow, smsStatusText } from "./lib/notifyStatus";
 import { classifyEscalation } from "./lib/escalationReason";
@@ -343,18 +344,18 @@ const LOG_COLUMNS = `
 const missingTable = (error) => Boolean(error) && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message || ""));
 
 export default function LandlordAgentCenter() {
-  const [logs, setLogs]       = useState([]);
-  const [rules, setRules]     = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [logs, setLogs]       = usePageState("l.agent.logs", []);
+  const [rules, setRules]     = usePageState("l.agent.rules", []);
+  const [loading, setLoading] = usePageLoading("l.agent");
   const [tab, setTab]         = useState("activity"); // "activity" | "knowledge" | "matrix"
   const [filter, setFilter]   = useState("ESCALATIONS");
   const [overrideLog, setOverrideLog] = useState(null);
   const [teach, setTeach]     = useState(null);
   const [resolve, setResolve] = useState(null);
-  const [conversations, setConversations] = useState(new Map());
-  const [events, setEvents]   = useState([]);
-  const [knowledge, setKnowledge] = useState([]);
-  const [agentTables, setAgentTables] = useState(true);
+  const [conversations, setConversations] = usePageState("l.agent.conversations", new Map());
+  const [events, setEvents]   = usePageState("l.agent.events", []);
+  const [knowledge, setKnowledge] = usePageState("l.agent.knowledge", []);
+  const [agentTables, setAgentTables] = usePageState("l.agent.agentTables", true);
   const [loadError, setLoadError] = useState("");
 
   const loadData = useCallback(async () => {

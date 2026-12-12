@@ -12,7 +12,7 @@ serve(async (req) => {
   try {
     const supabaseAdmin = adminClient();
     const caller = await getCaller(req, supabaseAdmin);
-    if (!caller?.id) {
+    if (!caller?.user?.id) {
       return new Response(JSON.stringify({ error: "Authentication required" }), {
         status: 401, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
@@ -36,7 +36,7 @@ serve(async (req) => {
         status: 404, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
-    if (tenantRow.user_id !== caller.id) {
+    if (tenantRow.user_id !== caller.user.id) {
       return new Response(JSON.stringify({ error: "Not authorized for this tenant" }), {
         status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

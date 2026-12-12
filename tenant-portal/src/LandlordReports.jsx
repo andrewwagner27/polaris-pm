@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import IncomeStatement from "./IncomeStatement";
 import DelinquencyReport from "./DelinquencyReport";
@@ -165,13 +166,13 @@ export default function LandlordReports() {
   const [activeReport, setActiveReport] = useState("rentroll");
   const [propFilter, setPropFilter]     = useState("all");
   const [generating, setGenerating]     = useState(false);
-  const [loading, setLoading]           = useState(true);
-  const [properties, setProperties]     = useState([]);
-  const [units, setUnits]               = useState([]);
-  const [tenants, setTenants]           = useState([]);
-  const [payments, setPayments]         = useState([]);
-  const [receivablesActive, setReceivablesActive] = useState(false);
-  const [balances, setBalances] = useState({ mode: "loading", byTenant: new Map() });
+  const [loading, setLoading]           = usePageLoading("l.reports");
+  const [properties, setProperties]     = usePageState("l.reports.properties", []);
+  const [units, setUnits]               = usePageState("l.reports.units", []);
+  const [tenants, setTenants]           = usePageState("l.reports.tenants", []);
+  const [payments, setPayments]         = usePageState("l.reports.payments", []);
+  const [receivablesActive, setReceivablesActive] = usePageState("l.reports.receivablesActive", false);
+  const [balances, setBalances] = usePageState("l.reports.balances", { mode: "loading", byTenant: new Map() });
 
   const month = new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
 

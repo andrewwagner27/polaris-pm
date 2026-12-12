@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { supabase, authHeaders } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 import { escapeHtml, textToHtml } from "./lib/emailSafety";
@@ -273,10 +274,10 @@ function inspectionEmailBase(bodyContent) {
 // ─── main component ──────────────────────────────────────
 export default function LandlordInspection() {
   const [view, setView]               = useState("list");    // list | create | detail | moveout
-  const [inspections, setInspections] = useState([]);
-  const [tenants, setTenants]         = useState([]);
+  const [inspections, setInspections] = usePageState("l.inspections.inspections", []);
+  const [tenants, setTenants]         = usePageState("l.inspections.tenants", []);
   const [selected, setSelected]       = useState(null);
-  const [loading, setLoading]         = useState(true);
+  const [loading, setLoading]         = usePageLoading("l.inspections");
   const [saving, setSaving]           = useState(false);
   const [msg, setMsg]                 = useState("");
 

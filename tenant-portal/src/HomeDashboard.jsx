@@ -4,6 +4,7 @@ import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue
 import { useTenant } from "./useTenant";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import { loadHousehold, threadFilter, unreadCount as fetchUnreadCount } from "./lib/leaseConversation";
 import TenantLayout from "./TenantLayout";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -179,13 +180,16 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
 export default function HomeDashboard() {
   const navigate = useNavigate();
   const { tenant, user, loading } = useTenant();
-  const [messages, setMessages]       = useState([]);
-  const [unreadTotal, setUnreadTotal]   = useState(null);
-  const [msgsLoading, setMsgsLoading]   = useState(true);
+  const [messages, setMessages]       = usePageState("t.home.messages", []);
+  const [unreadTotal, setUnreadTotal]   = usePageState("t.home.unread", null);
+  const [msgsLoading, setMsgsLoading]   = usePageLoading("t.home.messages");
   // Seed from cache so navigation never shows a loading flash for already-fetched data.
-  const [balance, setBalance]           = useState(() => getCachedBalance(null) || { state: "loading" });
+  const [balance, setBalance]           = useState(() => (tenant?.id && getCachedBalance(tenant.id)) || { state: "loading" });
   // undefined while in-flight; null on error; object when resolved
-  const [rentPaymentRead, setRentPaymentRead] = useState(undefined);
+  const [rentPaymentRead, setRentPaymentRead] = useState(() => {
+    const data = tenant?.id ? getCachedRentDue(tenant.id) : null;
+    return data ? { tenantId: tenant.id, data } : undefined;
+  });
 
   useEffect(() => {
     if (!(user && tenant?.id)) return;

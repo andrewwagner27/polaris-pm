@@ -272,8 +272,12 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         });
         setSelectedMethodId(pmId);
         setStep("linked");
+        return;
       }
     }
+    // Stripe's window was closed, or it gave no account back: nothing is linked. Without this the screen spun forever.
+    setError("No bank account was linked. You can try again whenever you're ready.");
+    setStep("idle");
   }
 
   async function payNow() {
@@ -557,7 +561,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
 export default function RentPaymentScreen() {
   const { tenant, user } = useTenant();
-  const [due, setDue] = useState(null);
+  const [due, setDue] = useState(() => (tenant?.id ? getCachedRentDue(tenant.id) : null));
 
   async function loadDue(background = false) {
     if (!background) {

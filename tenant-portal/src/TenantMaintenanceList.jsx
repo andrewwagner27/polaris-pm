@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { maintenanceTenantIds } from "./lib/leaseScope";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
@@ -45,8 +46,8 @@ const CATEGORY_ICON = {
 export default function TenantMaintenanceList() {
   const navigate = useNavigate();
   const { tenant, loading: tenantLoading } = useTenant();
-  const [tickets, setTickets] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [tickets, setTickets] = usePageState("t.tickets", []);
+  const [loading, setLoading] = usePageLoading("t.tickets");
   const [params, setParams] = useSearchParams();
   const filter = ["all", "resolved"].includes(params.get("filter")) ? params.get("filter") : "active";
   const [error, setError] = useState(false);
@@ -63,8 +64,8 @@ export default function TenantMaintenanceList() {
       .select(TICKET_COLUMNS)
       .in("tenant_id", ids)
       .order("created_at", { ascending: false });
+    if (error) { setError(true); return; }   // keep whatever list is on screen; the alert offers a retry
     setTickets(data || []);
-    setError(Boolean(error));
     setLoading(false);
   }
 
@@ -112,7 +113,7 @@ export default function TenantMaintenanceList() {
           </p>
         )}
 
-        {loading && !noAccount && (
+        {loading && !noAccount && !error && (
           <>
             <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
             {[1,2,3].map(i=>(

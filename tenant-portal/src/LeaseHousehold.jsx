@@ -4,6 +4,8 @@
 // before that migration is applied this section renders nothing and the existing Lease tab is unchanged.
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
+import { portalStatus, lastUnfinished } from "./lib/portalStatus";
+import { usePageState } from "./lib/pageState";
 import { PrimaryBtn, GhostBtn } from "./ui/Button";
 import { DARK as C } from "./lib/tokens";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -27,7 +29,7 @@ const input = { width: "100%", minHeight: 40, padding: "8px 12px", fontSize: 13,
 function Field({ name, children }) { return <label style={{ display: "block" }}><span style={label}>{name}</span>{children}</label>; }
 
 export default function LeaseHousehold({ tenant, unit, property, onChanged, onMode }) {
-  const [state, setState] = useState({ mode: "loading" });
+  const [state, setState] = usePageState(`l.household.${tenant.id}`, { mode: "loading" });
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState({ ok: "", err: "" });
   const [form, setForm] = useState(null);     // which inline form is open: "dates" | "end" | "renew" | "create" | "invite" | "doc"
@@ -184,7 +186,7 @@ export default function LeaseHousehold({ tenant, unit, property, onChanged, onMo
                 <div key={m.id} data-lease-member={m.name} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, padding: "8px 12px", background: C.raised, borderRadius: 8, flexWrap: "wrap" }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13, color: C.text }}>{m.name}{m.id === tenant.id && <span style={{ color: C.textMuted }}> · this profile</span>}</div>
-                    <div style={{ fontSize: 11, color: C.textMuted }}>{m.user_id ? "Signed in" : m.invite_sent_at ? "Invite sent" : "Not invited yet"}{m.archived ? " · archived" : ""}</div>
+                    <div style={{ fontSize: 11, color: C.textMuted }}>{{ registered: "Signed up", unfinished: "Setup not finished", invited: "Invite sent", none: "Not invited yet" }[portalStatus(m, lastUnfinished())]}{m.archived ? " · archived" : ""}</div>
                   </div>
                   {members.length > 1 && (
                     <GhostBtn small danger disabled={!!busy} onClick={() => window.confirm(`Remove ${m.name} from this lease? Their payments and messages stay on record; they stop seeing the household's conversation and documents.`)

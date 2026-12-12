@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
 import { PrimaryBtn } from "./ui/Button";
@@ -187,9 +188,9 @@ function VendorModal({ vendor, properties, onClose, onSaved }) {
 
 // ── Vendors Section ───────────────────────────────────────────────────────
 function VendorsSection() {
-  const [vendors, setVendors]       = useState([]);
-  const [properties, setProperties] = useState([]);
-  const [loading, setLoading]       = useState(true);
+  const [vendors, setVendors]       = usePageState("l.vendors.vendors", []);
+  const [properties, setProperties] = usePageState("l.vendors.properties", []);
+  const [loading, setLoading]       = usePageLoading("l.vendors");
   const [showModal, setShowModal]   = useState(false);
   const [editVendor, setEditVendor] = useState(null);
   const [filter, setFilter]         = useState("all");

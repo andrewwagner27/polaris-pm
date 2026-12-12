@@ -47,7 +47,8 @@ import VendorTicket           from "./VendorTicket";
 import TermsOfUse             from "./TermsOfUse";
 import PrivacyPolicy          from "./PrivacyPolicy";
 
-function ProtectedTenantRoute({ children }) {
+// One guard around every tenant screen (a layout route), so moving between screens never re-checks and blanks the page.
+function ProtectedTenantRoute() {
   const [status, setStatus] = useState("loading");
 
   useEffect(() => {
@@ -63,7 +64,7 @@ function ProtectedTenantRoute({ children }) {
   if (status === "loading") return <div style={{ minHeight:"100vh", background:"#F5F3EE" }}/>;
   if (status === "unauth")  return <Navigate to="/login" replace/>;
   if (status === "landlord") return <Navigate to="/landlord" replace/>;
-  return children;
+  return <Outlet/>;
 }
 
 export default function App() {
@@ -88,18 +89,20 @@ export default function App() {
         <Route path="/privacy"         element={<PrivacyPolicy/>}/>
 
         {/* Tenant */}
-        <Route path="/home"              element={<ProtectedTenantRoute><HomeDashboard/></ProtectedTenantRoute>}/>
-        <Route path="/pay"               element={<ProtectedTenantRoute><RentPaymentScreen/></ProtectedTenantRoute>}/>
-        <Route path="/maintenance"       element={<ProtectedTenantRoute><TenantMaintenanceList/></ProtectedTenantRoute>}/>
-        <Route path="/maintenance/new"    element={<ProtectedTenantRoute><MaintenanceRequestForm/></ProtectedTenantRoute>}/>
-        <Route path="/maintenance/:id"   element={<ProtectedTenantRoute><TenantMaintenanceDetail/></ProtectedTenantRoute>}/>
-        <Route path="/messages"          element={<ProtectedTenantRoute><MessagingScreen/></ProtectedTenantRoute>}/>
-        <Route path="/bulletin"          element={<ProtectedTenantRoute><BulletinBoard/></ProtectedTenantRoute>}/>
-        <Route path="/account"           element={<ProtectedTenantRoute><AccountScreen/></ProtectedTenantRoute>}/>
-        <Route path="/activity"          element={<ProtectedTenantRoute><ActivityLedger/></ProtectedTenantRoute>}/>
-        <Route path="/wallet"            element={<ProtectedTenantRoute><Wallet/></ProtectedTenantRoute>}/>
-        <Route path="/documents"         element={<ProtectedTenantRoute><DocumentsScreen/></ProtectedTenantRoute>}/>
-        <Route path="/inspection"        element={<ProtectedTenantRoute><MoveInInspection/></ProtectedTenantRoute>}/>
+        <Route element={<ProtectedTenantRoute/>}>
+        <Route path="/home"              element={<HomeDashboard/>}/>
+        <Route path="/pay"               element={<RentPaymentScreen/>}/>
+        <Route path="/maintenance"       element={<TenantMaintenanceList/>}/>
+        <Route path="/maintenance/new"    element={<MaintenanceRequestForm/>}/>
+        <Route path="/maintenance/:id"   element={<TenantMaintenanceDetail/>}/>
+        <Route path="/messages"          element={<MessagingScreen/>}/>
+        <Route path="/bulletin"          element={<BulletinBoard/>}/>
+        <Route path="/account"           element={<AccountScreen/>}/>
+        <Route path="/activity"          element={<ActivityLedger/>}/>
+        <Route path="/wallet"            element={<Wallet/>}/>
+        <Route path="/documents"         element={<DocumentsScreen/>}/>
+        <Route path="/inspection"        element={<MoveInInspection/>}/>
+        </Route>
 
         {/* Landlord */}
         <Route path="/landlord/login"           element={<LandlordLogin/>}/>

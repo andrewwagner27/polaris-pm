@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
+import { portalStatus, lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL } from "./lib/propertyScope";
@@ -281,7 +282,7 @@ function TenantDrawer({ t, balancesMode, onClose }) {
           {row("Lease start", fmt(t.lease_start))}
           {row("Lease end", t.lease_end ? `${fmt(t.lease_end)}${t.daysLeft != null ? (t.daysLeft >= 0 ? ` · ${t.daysLeft} d left` : " · ended") : ""}` : "No end date")}
           {row("Rent due day", t.rent_due_day ? `Day ${t.rent_due_day}` : "—")}
-          {row("Portal", t.isRegistered ? "Registered" : t.isInvited ? "Invitation sent" : "Not invited")}
+          {row("Portal", t.isRegistered ? "Registered" : t.isUnfinished ? "Setup not finished" : t.isInvited ? "Invitation sent" : "Not invited")}
           {row("Autopay", "Autopay not available yet")}
 
           <H>Contact</H>
@@ -322,6 +323,8 @@ export default function LandlordTenants() {
   const { selectedPropertyId, selectedName, isAll } = usePropertyScope();
   const { data, loading: loadingAny, error, reload: fetchAll } = useScopedLoad("tenants", loadTenants);
   const loading = loadingAny && !data;
+  const [unfinished, setUnfinished] = useState(lastUnfinished);
+  useEffect(() => { let live = true; fetchUnfinished(supabase).then(ids => { if (live) setUnfinished(ids); }); return () => { live = false; }; }, []);
   const tenants = data?.tenants || [], units = data?.units || [], properties = data?.properties || [], payments = data?.payments || [];
   const balances = data?.balances || { mode: "loading", byTenant: new Map() };
 
@@ -364,8 +367,10 @@ export default function LandlordTenants() {
     const latestPay   = payments.find(p=>p.tenant_id===t.id);
     const accentColor = AVATAR_COLORS[i%AVATAR_COLORS.length];
     const initials    = (t.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
-    const isRegistered = !!t.user_id;
-    const isInvited    = !t.user_id && !!t.invite_sent_at;
+    const portal       = portalStatus(t, unfinished);
+    const isRegistered = portal === "registered";
+    const isUnfinished = portal === "unfinished";
+    const isInvited    = portal === "invited";
     const leaseEnd   = t.lease_end   ? new Date(t.lease_end)   : null;
     const leaseStart = t.lease_start ? new Date(t.lease_start) : null;
     const daysLeft   = leaseEnd ? Math.ceil((leaseEnd.getTime() - now) / 86400000) : null;
@@ -381,7 +386,7 @@ export default function LandlordTenants() {
       property:    property?.name||"—",
       property_id: property?.id,
       rent:        unit?.rent_amount || 0,
-      isRegistered, isInvited,
+      isRegistered, isUnfinished, isInvited,
       daysLeft, isEndingSoon, isNewMoveIn,
       payStatus: standing.status, isLate, hasPaidThisMonth,
       lastPaid:  latestPay?.paid_at ? new Date(latestPay.paid_at).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—",
@@ -406,12 +411,13 @@ export default function LandlordTenants() {
         ? names.join(", ")
         : `${names[0]}, ${names[1]} + ${names.length - 2} other${names.length - 2 > 1 ? "s" : ""}`;
       const allRegistered = members.every(m => m.isRegistered);
-      const anyInvitedOrReg = members.some(m => m.isInvited || m.isRegistered);
+      const anyInvitedOrReg = members.some(m => m.isInvited || m.isUnfinished || m.isRegistered);
       return {
         ...rep,
         _members: members,
         name:         displayName,
         isRegistered: allRegistered,
+        isUnfinished: members.some(m => m.isUnfinished),
         isInvited:    !allRegistered && anyInvitedOrReg,
         isEndingSoon: members.some(m => m.isEndingSoon),
         isNewMoveIn:  members.some(m => m.isNewMoveIn),
@@ -471,6 +477,7 @@ export default function LandlordTenants() {
   const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance, pendingCents:t.pendingCents }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
   const portalBadge = (t) => t.isRegistered
     ? <span className="t-badge" style={{ color:C.green, borderColor:"rgba(93,187,99,0.35)" }}>Registered</span>
+    : t.isUnfinished ? <span className="t-badge" style={{ color:C.amber, borderColor:"rgba(240,164,48,0.35)" }}>Setup not finished</span>
     : t.isInvited ? <span className="t-badge" style={{ color:C.blue, borderColor:"rgba(106,174,240,0.35)" }}>Invite sent</span>
     : <span className="t-badge">Not invited</span>;
   const openTenantRow = enriched.find(t => t.id === openId) ?? null;

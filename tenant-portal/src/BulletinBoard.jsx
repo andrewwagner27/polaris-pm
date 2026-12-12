@@ -1,7 +1,9 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
+import TenantPageLoading from "./ui/TenantPageLoading";
 
 const C = {
   bg:"#F5F3EE",surface:"#FFFFFF",raised:"#F8F7F4",border:"#E4E1DA",
@@ -137,11 +139,11 @@ function CommentThread({ post, tenant }) {
 // ── Main bulletin board ───────────────────────────────────────────────────────
 export default function BulletinBoard() {
   const { tenant, loading } = useTenant();
-  const [posts,      setPosts]      = useState([]);
-  const [fetching,   setFetching]   = useState(true);
+  const [posts,      setPosts]      = usePageState("t.bulletin.posts", []);
+  const [fetching,   setFetching]   = usePageLoading("t.bulletin");
   const [filter,     setFilter]     = useState("all");
-  const [likes,      setLikes]      = useState({});   // postId → bool
-  const [likeCounts, setLikeCounts] = useState({});   // postId → number
+  const [likes,      setLikes]      = usePageState("t.bulletin.likes", {});   // postId → bool
+  const [likeCounts, setLikeCounts] = usePageState("t.bulletin.counts", {});   // postId → number
   const [expanded,   setExpanded]   = useState({});   // postId → bool (comments open)
   const [editPost,   setEditPost]   = useState(null); // post being edited
   const [editForm,   setEditForm]   = useState(BLANK);
@@ -242,7 +244,7 @@ export default function BulletinBoard() {
   const categories = ["all", ...Array.from(new Set(posts.map(p=>p.category).filter(Boolean)))];
   const filtered   = filter === "all" ? posts : posts.filter(p => p.category === filter);
 
-  if (loading) return <div style={{ display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:C.bg,color:C.textMuted,fontFamily:"var(--m-font)",fontSize:14 }}>Loading…</div>;
+  if (loading) return <TenantPageLoading/>;
 
   return (
     <TenantLayout tenantName={tenant?.name||"Tenant"}>

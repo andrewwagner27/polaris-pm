@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase, authHeaders } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 import { escapeHtml, textToHtml } from "./lib/emailSafety";
@@ -81,10 +82,10 @@ function DangerBtn({ children, onClick }) {
 export default function LandlordApplications() {
   const fileInputRef = useRef(null);
 
-  const [applications,      setApplications]      = useState([]);
-  const [properties,        setProperties]        = useState([]);
-  const [units,             setUnits]             = useState([]);
-  const [loading,           setLoading]           = useState(true);
+  const [applications,      setApplications]      = usePageState("l.applications.applications", []);
+  const [properties,        setProperties]        = usePageState("l.applications.properties", []);
+  const [units,             setUnits]             = usePageState("l.applications.units", []);
+  const [loading,           setLoading]           = usePageLoading("l.applications");
   const [selected,          setSelected]          = useState(null);
   const [showAdd,           setShowAdd]           = useState(false);
   const [saving,            setSaving]            = useState(false);

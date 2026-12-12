@@ -1,0 +1,61 @@
+// Screens paint their last-known data immediately, and that data never crosses from one signed-in person to another.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { clearPageState, pageEpoch, peekPageState, writePageState } from "../src/lib/pageState.js";
+import { portalStatus, fetchUnfinished, lastUnfinished } from "../src/lib/portalStatus.js";
+
+const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
+
+test("a request that started before sign-out cannot write into the next person's cache", () => {
+  clearPageState();
+  const before = pageEpoch();
+  writePageState("k", "A's data", before);
+  assert.equal(peekPageState("k"), "A's data");
+  clearPageState();
+  assert.equal(peekPageState("k"), undefined);
+  writePageState("k", "A's late response", before);
+  assert.equal(peekPageState("k"), undefined);
+});
+
+test("every cache is emptied when the signed-in user changes, not on a token refresh", () => {
+  const src = read("lib/sessionCaches.js");
+  assert.match(src, /owner !== undefined && next !== owner\)/);
+  for (const f of ["clearPageState()", "clearScopedCache()", "invalidateTenantFinancials(null)"]) assert.ok(src.includes(f), f);
+  assert.match(read("main.jsx"), /watchSessionOwner\(supabase\)/);
+});
+
+test("useTenant keeps its cache for the same person and drops it for another", () => {
+  const src = read("useTenant.js");
+  assert.doesNotMatch(src, /if \(session\) \{ clearTenantCache\(\)/);
+  assert.match(src, /shownFor && shownFor !== authUser\.id\) \{ clearTenantCache\(\); setTenant\(null\)/);
+  assert.match(src, /return userId \? \{ userId, data \} : null/);
+});
+
+test("tenant screens share one guard and keep the menu while loading", () => {
+  const app = read("App.jsx");
+  assert.equal(app.match(/<ProtectedTenantRoute/g).length, 1);
+  for (const p of ["/home", "/pay", "/maintenance", "/messages", "/documents", "/wallet", "/account"]) {
+    assert.ok(app.indexOf(`path="${p}"`) > app.indexOf("<Route element={<ProtectedTenantRoute/>}>"), `${p} is guarded`);
+    assert.ok(app.indexOf(`path="${p}"`) < app.indexOf("{/* Landlord */}"), `${p} is in the tenant group`);
+  }
+  for (const f of ["AccountScreen.jsx", "ActivityLedger.jsx", "BulletinBoard.jsx"]) assert.match(read(f), /if \(loading\) return <TenantPageLoading\/>;/);
+});
+
+test("the phone menu sits below dialogs", () => {
+  const nav = Number(/\.l-bottom\{display:grid[^}]*z-index:(\d+)/.exec(read("LandlordLayout.jsx"))[1]);
+  assert.ok(nav < 100, "dialogs start at 100");
+});
+
+test("opening an invitation isn't 'registered' until setup is finished", async () => {
+  clearPageState();
+  const t = { id: "t1", user_id: "u1", invite_sent_at: "2026-12-12" };
+  assert.equal(portalStatus(t, new Set(["t1"])), "unfinished");
+  assert.equal(portalStatus(t, new Set()), "registered");
+  assert.equal(portalStatus({ id: "t2", invite_sent_at: "x" }, new Set()), "invited");
+  assert.equal(portalStatus({ id: "t3" }), "none");
+  await fetchUnfinished({ functions: { invoke: async () => ({ data: { unfinished: ["t1"] } }) } });
+  assert.deepEqual([...lastUnfinished()], ["t1"]);
+  await fetchUnfinished({ functions: { invoke: async () => ({ error: { message: "down" } }) } });
+  assert.deepEqual([...lastUnfinished()], ["t1"], "a failed read keeps the last known answer");
+});

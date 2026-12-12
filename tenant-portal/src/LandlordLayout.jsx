@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState } from "./lib/pageState";
 import { runSafetySweep } from "./notifications";
 import { DARK as C } from "./lib/tokens";
 import { usePropertyScope, ALL, clearScopedCache } from "./lib/propertyScope";
@@ -137,7 +138,7 @@ function SidebarContents({ isActive, onNavigate, openMaintenance, unreadMessages
 export default function LandlordLayout({ children, openMaintenance = 0, unreadMessages = 0 }) {
   const navigate  = useNavigate();
   const location  = useLocation();
-  const [landlordName, setLandlordName] = useState("");
+  const [landlordName, setLandlordName] = usePageState("l.name", "");
   const [showPopover,  setShowPopover]  = useState(false);
   const [moreOpen,     setMoreOpen]     = useState(false);   // phone "More" sheet
 
@@ -210,7 +211,7 @@ export default function LandlordLayout({ children, openMaintenance = 0, unreadMe
         .l-scope select:focus-visible{outline:none;}
         .l-scope::after{content:"";position:absolute;right:12px;top:50%;width:6px;height:6px;border-right:1.5px solid ${C.textSub};border-bottom:1.5px solid ${C.textSub};transform:translateY(-70%) rotate(45deg);pointer-events:none;}
         .l-scope-static{font-size:13px;color:${C.textSub};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px;}
-        .l-header{position:sticky;top:0;z-index:150;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 32px;background:rgba(11,13,16,0.94);backdrop-filter:blur(8px);border-bottom:1px solid ${C.border};}
+        .l-header{position:sticky;top:0;z-index:95;display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 32px;background:rgba(11,13,16,0.94);backdrop-filter:blur(8px);border-bottom:1px solid ${C.border};}
         .l-bottom{display:none;}
         .l-content{flex:1;min-width:0;display:flex;flex-direction:column;}
         @media (max-width:1024px){ .l-header{padding:8px 24px;} .l-nav{min-height:44px!important;} .l-scope{min-height:44px;} .l-scope select{min-height:42px;} }
@@ -222,7 +223,7 @@ export default function LandlordLayout({ children, openMaintenance = 0, unreadMe
           .l-main{padding-bottom:calc(76px + env(safe-area-inset-bottom));}
           .m-fit .l-main{padding-bottom:0;}
           .m-fit .l-bottom{position:relative;flex-shrink:0;}
-          .l-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:300;background:${C.bg};border-top:1px solid ${C.border};padding:4px 4px calc(4px + env(safe-area-inset-bottom));}
+          .l-bottom{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:90;background:${C.bg};border-top:1px solid ${C.border};padding:4px 4px calc(4px + env(safe-area-inset-bottom));}
           .l-tab{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;border:none;background:transparent;color:${C.textSub};font:inherit;font-size:11px;font-weight:500;text-decoration:none;border-radius:10px;cursor:pointer;}
           .l-tab[aria-current="page"],.l-tab.l-tab-on{color:${C.action};font-weight:600;}
           .l-tab[aria-current="page"]::before,.l-tab.l-tab-on::before{content:"";position:absolute;top:0;left:28%;right:28%;height:3px;border-radius:0 0 3px 3px;background:${C.action};}

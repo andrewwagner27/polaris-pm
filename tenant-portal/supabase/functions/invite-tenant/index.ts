@@ -5,8 +5,9 @@
 //
 // Re-sending: an invitation link works once and expires. If the tenant was invited before but never finished
 // signing up, Supabase refuses a second "invite" for the same address ("already been registered"), so a sign-in
-// link (magic link) to the same address and onboarding page is sent instead. A tenant whose record is already
-// linked to a portal account gets 409: they should sign in or reset their password, not be re-invited.
+// link (magic link) to the same address and onboarding page is sent instead. That includes someone who opened the link
+// (which links their login) but never finished setting up. A tenant who finished gets 409: they should sign in or
+// reset their password, not be re-invited.
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, corsHeaders as buildCors, getCaller, isLandlord } from "../_shared/security.ts";
 
@@ -20,7 +21,7 @@ serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
 
   try {
-    const { tenant_id, tenant_name, tenant_email, unit_number, property_name, landlord_name } = await req.json();
+    const { action, tenant_id, tenant_name, tenant_email, unit_number, property_name, landlord_name } = await req.json();
 
     const supabaseAdmin = adminClient();
 
@@ -33,10 +34,29 @@ serve(async (req) => {
       });
     }
 
+    // Opening an invitation creates the login and links it, so a linked account may still be unfinished.
+    const unfinished = (u: any) => u?.user_metadata?.invited === true && u.user_metadata.onboarding_complete !== true;
+
+    // For the landlord's tenant screens: which linked tenants never finished setting up (ids only).
+    if (action === "setup_status") {
+      const { data: rows, error: rowsError } = await supabaseAdmin.from("tenants").select("id, user_id").not("user_id", "is", null);
+      if (rowsError) throw new Error(rowsError.message);
+      const accounts = await Promise.all((rows || []).map(async (t: any) => {
+        const { data } = await supabaseAdmin.auth.admin.getUserById(t.user_id);
+        return unfinished(data?.user) ? t.id : null;
+      }));
+      return new Response(JSON.stringify({ unfinished: accounts.filter(Boolean) }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const { data: tenantRow } = await supabaseAdmin.from("tenants").select("id, user_id").eq("id", tenant_id).maybeSingle();
     if (!tenantRow) throw new Error("Tenant not found");
     if (typeof tenant_email !== "string" || !EMAIL_RE.test(tenant_email.trim())) throw new Error("A valid tenant email is required");
-    if (tenantRow.user_id) {
+    const { data: linked } = tenantRow.user_id ? await supabaseAdmin.auth.admin.getUserById(tenantRow.user_id) : { data: null };
+    // An unfinished account may be sent a new link, but only to its own address: the link signs in to that account.
+    const mayResend = unfinished(linked?.user) && (linked?.user?.email || "").toLowerCase() === tenant_email.trim().toLowerCase();
+    if (tenantRow.user_id && !mayResend) {
       return new Response(JSON.stringify({
         error: "This tenant already has a portal account. Ask them to sign in, or to use “Forgot password” on the sign-in page.",
         code: "ALREADY_REGISTERED",

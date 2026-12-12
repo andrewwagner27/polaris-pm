@@ -1,6 +1,7 @@
 import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { usePageState } from "./lib/pageState";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -43,7 +44,7 @@ export default function DocumentsScreen() {
 
   // Shared documents (STAGED_20261208): the household's lease documents, property-wide documents and any
   // personal document, each stored once. Before that migration the table doesn't exist: only the personal lease.
-  const [shared, setShared] = useState({ state: "loading", rows: [] });
+  const [shared, setShared] = usePageState("t.documents", { state: "loading", rows: [] });
   useEffect(() => {
     if (!tenant?.id) return;
     let live = true;

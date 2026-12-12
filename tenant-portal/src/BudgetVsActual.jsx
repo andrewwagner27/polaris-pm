@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { Btn } from "./FinancialInputs";
 import { C, font } from "./lib/financialTheme";
@@ -327,9 +328,11 @@ export default function BudgetVsActual() {
   const [view, setView] = useState("ytd");
   const [month, setMonth] = useState(thisMonth);
   const [scope, setScope] = useState("all");
-  const [base, setBase] = useState(null);       // { properties, books, owners, units }
-  const [yr, setYr] = useState({ year: null, budgets: [], lines: [], actuals: [] });
-  const [state, setState] = useState({ loading: true, error: "", missing: false });
+  // Remembered between visits for reading only: the budget editor always opens on freshly loaded lines.
+  const [base, setBase] = usePageState("l.budget.base", null);       // { properties, books, owners, units }
+  const [fresh, setFresh] = useState(false);
+  const [yr, setYr] = usePageState("l.budget.year", { year: null, budgets: [], lines: [], actuals: [] });
+  const [state, setState] = useState({ loading: !base || yr.year !== thisYear, error: "", missing: false });
   const [rev, setRev] = useState(0);
 
   useEffect(() => {
@@ -363,6 +366,7 @@ export default function BudgetVsActual() {
       if (!live) return;
       if (l.error) return setState({ loading: false, error: l.error.message, missing: false });
       setYr({ year, budgets: b.data || [], lines: l.data || [], actuals: (a.data || []).map((x) => ({ ...x, month: String(x.month).slice(0, 10) })) });
+      setFresh(true);
       setState({ loading: false, error: "", missing: false });
     })();
     return () => { live = false; };
@@ -410,7 +414,8 @@ export default function BudgetVsActual() {
           {state.missing && <div style={{ color: C.textSub, fontSize: 13 }}>Budgets aren't available on this database yet.</div>}
           {state.error && <div role="alert" style={{ color: BAD, fontSize: 13 }}>{state.error}</div>}
 
-          {model && editing && sel && (sel.property.accounting_entity_id ? (
+          {model && editing && sel && !fresh && <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
+          {model && editing && sel && fresh && (sel.property.accounting_entity_id ? (
             <BudgetEditor key={`${sel.property.id}-${year}`} property={sel.property} books={sel.books} year={year} budget={sel.budget} lines={sel.lines}
               units={base.units.filter((u) => u.property_id === sel.property.id)} onCancel={() => go(selected ? { property: selected } : {})} onSaved={() => { setRev((n) => n + 1); go({ property: sel.property.id }); }} />
           ) : <div style={{ fontSize: 14, color: C.textSub }}>{sel.property.name} isn't assigned to a set of books, so it can't have a budget yet. <button className="ba-link" onClick={() => go({})}>Back</button></div>)}

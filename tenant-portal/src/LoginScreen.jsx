@@ -60,8 +60,8 @@ export default function LoginScreen({ onSuccess }) {
     setLoading(false);
     if (authError) { setError(authError.message); return; }
     if (onSuccess) onSuccess(data.user);
-    else if (data.user?.user_metadata?.tenant_setup && !data.user.user_metadata.onboarding_complete) {
-      const id = data.user.user_metadata.tenant_setup.tenantId;
+    else if ((data.user?.user_metadata?.tenant_setup || data.user?.user_metadata?.invited) && !data.user.user_metadata.onboarding_complete) {
+      const id = data.user.user_metadata.tenant_setup?.tenantId || data.user.user_metadata.tenant_id;
       navigate(id ? "/onboarding?tenant_id=" + encodeURIComponent(id) : "/onboarding");
     } else navigate("/home");
   }

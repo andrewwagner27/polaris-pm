@@ -2,6 +2,8 @@ import { useState, useEffect } from "react";
 import { stripePromise } from "./lib/stripeClient";
 import { Elements, useStripe } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
+import { linkBankAccount } from "./lib/bankLink";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
 
@@ -36,55 +38,17 @@ function LinkBankForm({ tenant, user, onLinked }) {
     if (!stripe) return;
     setStep("linking"); setError("");
 
-    const { data, error: fnError } = await supabase.functions.invoke("create-setup-intent", {
-      body: { tenant_id: tenant.id, customer_email: user.email, customer_name: tenant.name }
-    });
+    const result = await linkBankAccount({ stripe, supabase, tenantId: tenant.id, name: tenant.name, email: user.email });
+    setStep("idle");
+    if (result.status === "error") { setError(result.message); return; }
+    if (result.status === "cancelled") { setError("No bank account was linked. You can try again whenever you're ready."); return; }
 
-    if (fnError || data?.error) {
-      setError(fnError?.message || data?.error || "Failed to start bank link. Please try again.");
-      setStep("idle"); return;
-    }
-
-    const { setupIntent, error: stripeError } = await stripe.collectBankAccountForSetup({
-      clientSecret: data.client_secret,
-      params: {
-        payment_method_type: "us_bank_account",
-        payment_method_data: { billing_details: { name: tenant.name, email: user.email } },
-      },
-    });
-
-    if (stripeError) { setError(stripeError.message); setStep("idle"); return; }
-
-    if (setupIntent?.status === "requires_confirmation") {
-      const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
-      if (confirmError) { setError(confirmError.message); setStep("idle"); return; }
-
-      const pm = confirmed?.payment_method;
-      if (pm) {
-        const pmId   = typeof pm === "string" ? pm : pm.id;
-        const pmData = typeof pm === "object" ? pm : null;
-        const bankName = pmData?.us_bank_account?.bank_name || "Bank account";
-        const last4    = pmData?.us_bank_account?.last4     || "****";
-
-        // Deactivate old methods first
-        await supabase.from("tenant_payment_methods")
-          .update({ status: "inactive" })
-          .eq("tenant_id", tenant.id);
-
-        // Save new method
-        await supabase.from("tenant_payment_methods").upsert({
-          tenant_id:                tenant.id,
-          stripe_customer_id:       data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name,
-          last4,
-          status: "active",
-        });
-
-        setStep("idle");
-        onLinked({ bank_name: bankName, last4, stripe_customer_id: data.customer_id, stripe_payment_method_id: pmId, status: "active", tenant_id: tenant.id });
-      }
-    }
+    // The new account is saved: make it the default by turning off the others.
+    await supabase.from("tenant_payment_methods")
+      .update({ status: "inactive" })
+      .eq("tenant_id", tenant.id).eq("status", "active")
+      .neq("stripe_payment_method_id", result.method.stripe_payment_method_id);
+    onLinked(result.method);
   }
 
   return (
@@ -111,8 +75,8 @@ function LinkBankForm({ tenant, user, onLinked }) {
 }
 
 function WalletContent({ tenant, user }) {
-  const [methods,        setMethods]        = useState([]);
-  const [loading,        setLoading]        = useState(true);
+  const [methods,        setMethods]        = usePageState("t.wallet.methods", []);
+  const [loading,        setLoading]        = usePageLoading("t.wallet");
   const [removing,       setRemoving]       = useState(null);
   const [showLink,       setShowLink]       = useState(false);
   const [successMsg,     setSuccessMsg]     = useState("");

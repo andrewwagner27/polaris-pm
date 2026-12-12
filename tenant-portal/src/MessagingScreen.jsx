@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useState, useRef, useEffect } from "react";
 import { supabase, authHeaders } from "./supabase";
 import TenantLayout from "./TenantLayout";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import { useTenant } from "./useTenant";
 import { useMessageScroll } from "./lib/messageScroll";
 import { loadHousehold, threadFilter, messageAuthor, othersSentence, unreadCount, markConversationRead, managementUserId } from "./lib/leaseConversation";
@@ -43,18 +44,18 @@ export default function MessagingScreen() {
   const { tenant } = useTenant();
 
   // ── State (triggers re-renders) ────────────────────────────
-  const [messages, setMessages]     = useState([]);
-  const [loading, setLoading]       = useState(true);
+  const [messages, setMessages]     = usePageState("t.msg.list", []);
+  const [loading, setLoading]       = usePageLoading("t.msg");
   const [sending, setSending]       = useState(false);
-  const [myUserId, setMyUserId]     = useState(null);   // STATE — drives fromProperty render
-  const [tenantId, setTenantId]     = useState(null);
+  const [myUserId, setMyUserId]     = usePageState("t.msg.user", null);   // STATE — drives fromProperty render
+  const [tenantId, setTenantId]     = usePageState("t.msg.tenant", null);
   const [input, setInput] = useSessionDraft(myUserId && tenantId ? myUserId + ":" + tenantId + ":message" : null, "");
   const [messageError, setMessageError] = useState("");
   const [markingRead, setMarkingRead] = useState(false);
   // One conversation per lease: everyone on the lease sees it; each person has their own unread count.
-  const [household, setHousehold] = useState({ leaseId: null, members: new Map() });
+  const [household, setHousehold] = usePageState("t.msg.household", { leaseId: null, members: new Map() });
   const householdRef = useRef(household);
-  const [unreadTotal, setUnreadTotal] = useState(0);
+  const [unreadTotal, setUnreadTotal] = usePageState("t.msg.unread", 0);
   const legacyUnread = messages.filter(message => !message.read && message.recipient_id === myUserId && !message.lease_id);
   const unread = { length: household.leaseId ? unreadTotal : legacyUnread.length };
   const sharedWith = othersSentence(household.members);
@@ -67,9 +68,10 @@ export default function MessagingScreen() {
   const [assistantIssue, setAssistantIssue] = useState(false); // last AI request failed (message still saved)
 
   // ── Refs (for async callbacks/closures, no re-render needed) ──
-  const myUserIdRef   = useRef(null);   // mirrors myUserId for use inside closures
-  const tenantIdRef   = useRef(null);   // mirrors tenantId for use inside closures
-  const landlordIdRef = useRef(null);
+  const myUserIdRef   = useRef(myUserId);   // mirrors myUserId for use inside closures
+  const tenantIdRef   = useRef(tenantId);   // mirrors tenantId for use inside closures
+  const [managementId, setManagementId] = usePageState("t.msg.management", null);
+  const landlordIdRef = useRef(managementId);
   const pollRef       = useRef(null);
 
   useEffect(() => {
@@ -125,6 +127,7 @@ export default function MessagingScreen() {
     if (!isActive()) return;
     landlordIdRef.current = managementUserId(recent, { myUserId: user.id, members: hh.members })
       || "858462c7-d86a-498f-8cc1-3fc1eecb1888";
+    setManagementId(landlordIdRef.current);
 
     await fetchMessages();
     if (!isActive()) return;

@@ -5,6 +5,7 @@ import { supabase } from "./supabase";
 import { inviteLinkState, LINK_MESSAGES } from "./lib/onboardingLink";
 import { claimTenantRecord, CLAIM_MESSAGES } from "./lib/tenantClaim";
 import { stripePromise } from "./lib/stripeClient";
+import { linkBankAccount } from "./lib/bankLink";
 import { Elements, useStripe } from "@stripe/react-stripe-js";
 
 const C = {
@@ -76,60 +77,24 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
   const stripe = useStripe();
   const [linkStep,  setLinkStep]  = useState("idle"); // idle | linking | linked
   const [linkError, setLinkError] = useState("");
+  const [notice,    setNotice]    = useState("");
 
   async function linkBank() {
     if (!stripe || !linkedTenantId) return;
-    setLinkStep("linking"); setLinkError("");
+    setLinkStep("linking"); setLinkError(""); setNotice("");
 
     const { data: sessionData } = await supabase.auth.getSession();
     const user = sessionData?.session?.user;
 
-    const { data, error: fnError } = await supabase.functions.invoke("create-setup-intent", {
-      body: { tenant_id: linkedTenantId, customer_email: user?.email, customer_name: user?.user_metadata?.full_name || "" }
-    });
-
-    if (fnError || data?.error) {
-      setLinkError(fnError?.message || data?.error || "Could not start bank linking. Please try again.");
-      setLinkStep("idle");
+    const result = await linkBankAccount({ stripe, supabase, tenantId: linkedTenantId, name: user?.user_metadata?.full_name || "", email: user?.email || "" });
+    if (result.status === "linked") {
+      onLinked(result.method.bank_name, result.method.last4);
+      setLinkStep("linked");
       return;
     }
-
-    const { setupIntent, error: stripeError } = await stripe.collectBankAccountForSetup({
-      clientSecret: data.client_secret,
-      params: {
-        payment_method_type: "us_bank_account",
-        payment_method_data: { billing_details: { name: user?.user_metadata?.full_name || "", email: user?.email || "" } },
-      },
-    });
-
-    if (stripeError) { setLinkError(stripeError.message); setLinkStep("idle"); return; }
-
-    if (setupIntent?.status === "requires_confirmation") {
-      const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
-      if (confirmError) { setLinkError(confirmError.message); setLinkStep("idle"); return; }
-
-      const pm     = confirmed?.payment_method;
-      const pmId   = typeof pm === "string" ? pm : pm?.id;
-      const pmData = typeof pm === "object" ? pm : null;
-      const name   = pmData?.us_bank_account?.bank_name || "Bank account";
-      const last4  = pmData?.us_bank_account?.last4     || "****";
-
-      await supabase.from("tenant_payment_methods").upsert({
-        tenant_id:                linkedTenantId,
-        stripe_customer_id:       data.customer_id,
-        stripe_payment_method_id: pmId,
-        bank_name: name,
-        last4,
-        status: "active",
-      });
-
-      onLinked(name, last4);
-      setLinkStep("linked");
-    } else {
-      // Bank requires micro-deposit verification — still counts as initiated
-      setLinkStep("linked");
-      onLinked("Bank account", "****");
-    }
+    setLinkStep("idle");
+    if (result.status === "error") setLinkError(result.message);
+    else setNotice("No bank account was linked. You can try again, or skip this and add one later from your Wallet.");
   }
 
   const C2 = { green:"#15803D", gold:"#7A5C12", goldDim:"#C9A96E", text:"#18181B", textSub:"#52525B", textMuted:"#6B6B73", border:"#EAE6DE", raised:"#F8F7F4", red:"#B91C1C" };
@@ -140,6 +105,8 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
       <div style={{ fontSize:14,color:C2.textSub,lineHeight:1.6,marginBottom:24 }}>Connect a bank account so you can pay rent online. This takes about a minute and uses bank-level security.</div>
 
       {linkError && <div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:"1px solid rgba(224,85,85,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C2.red }}>{linkError}</div>}
+
+      {notice && <div role="status" style={{ background:C2.raised,border:`1px solid ${C2.border}`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C2.textSub }}>{notice}</div>}
 
       {(bankLinked || linkStep === "linked") ? (
         <div style={{ background:`${C2.green}0F`,border:`1px solid ${C2.green}33`,borderRadius:10,padding:"16px 20px",marginBottom:24,display:"flex",alignItems:"center",gap:12 }}>
@@ -163,6 +130,12 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
         style={{ width:"100%",padding:"12px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:(!bankLinked && linkStep !== "linked")?"not-allowed":"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:(loading||(!bankLinked&&linkStep!=="linked"))?0.5:1 }}>
         Continue →
       </button>
+      {!bankLinked && linkStep !== "linked" && (
+        <button onClick={onContinue} disabled={loading || linkStep === "linking"}
+          style={{ width:"100%",minHeight:44,padding:"10px",border:`1px solid ${C2.border}`,borderRadius:8,fontSize:13,fontWeight:500,background:"transparent",color:C2.textSub,cursor:"pointer",fontFamily:"var(--m-font)",marginTop:10 }}>
+          Skip for now
+        </button>
+      )}
     </>
   );
 }
@@ -230,7 +203,9 @@ export default function TenantOnboarding() {
       const metadata = session?.user.user_metadata;
       const resumed = savedSetupStep(metadata, invitedTenantId, STEPS.length);
       const sameInvite = invitedTenantId && (metadata?.tenant_id === invitedTenantId || metadata?.tenant_setup?.tenantId === invitedTenantId);
-      const canResume = session && !isManagement && sameInvite && (resumed > 0 || metadata?.onboarding_complete === true);
+      // Signed in as the invited person: continue, even if this is the emailed link opened a second time (its one use
+      // is spent, so it comes back as "expired") and no step was saved yet.
+      const canResume = session && !isManagement && sameInvite;
       const state = canResume ? { state: "ready" } : inviteLinkState({ hash, search, hasSession: Boolean(session), isManagement });
       if (state.state === "ready") {
         if (metadata?.onboarding_complete === true) { navigate("/home", { replace: true }); return; }

@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { paymentCents } from "./lib/accounting";
 import { fetchLandlordBalances, rentStanding } from "./lib/tenantFinancials";
@@ -197,14 +198,14 @@ export default function LandlordProperties() {
   const width    = useWindowWidth();
   const isMobile = width < 768;
 
-  const [properties,  setProperties]  = useState([]);
-  const [units,       setUnits]       = useState([]);
-  const [tenants,     setTenants]     = useState([]);
-  const [payments,    setPayments]    = useState([]);
-  const [paymentsFailed, setPaymentsFailed] = useState(false);
-  const [balances,   setBalances]    = useState({ mode: "loading", byTenant: new Map() });
-  const [maintenance, setMaintenance] = useState([]);
-  const [loading,     setLoading]     = useState(true);
+  const [properties,  setProperties]  = usePageState("l.properties.properties", []);
+  const [units,       setUnits]       = usePageState("l.properties.units", []);
+  const [tenants,     setTenants]     = usePageState("l.properties.tenants", []);
+  const [payments,    setPayments]    = usePageState("l.properties.payments", []);
+  const [paymentsFailed, setPaymentsFailed] = usePageState("l.properties.paymentsFailed", false);
+  const [balances,   setBalances]    = usePageState("l.properties.balances", { mode: "loading", byTenant: new Map() });
+  const [maintenance, setMaintenance] = usePageState("l.properties.maintenance", []);
+  const [loading,     setLoading]     = usePageLoading("l.properties");
   const [selected,    setSelected]    = useState(null);
   const [detailTab,   setDetailTab]   = useState("Overview");
   const [showAddProp, setShowAddProp] = useState(false);

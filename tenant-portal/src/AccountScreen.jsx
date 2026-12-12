@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { useTenant, clearTenantCache } from "./useTenant";
 import TenantLayout from "./TenantLayout";
+import TenantPageLoading from "./ui/TenantPageLoading";
 
 const C = {
   bg:"#F5F3EE",surface:"#FFFFFF",raised:"#F8F7F4",border:"#E4E1DA",
@@ -76,7 +77,7 @@ export default function AccountScreen() {
 
   const initials = (tenant?.name||"T").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
 
-  if (loading) return <div style={{ display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:C.bg,color:C.textMuted,fontFamily:"var(--m-font)",fontSize:14 }}>Loading…</div>;
+  if (loading) return <TenantPageLoading/>;
 
   return (
     <TenantLayout tenantName={tenant?.name||"Tenant"}>

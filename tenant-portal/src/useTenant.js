@@ -8,35 +8,40 @@ import { invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 const CACHE_KEY = "modus_tenant_cache";
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+// The signed-in user, remembered between screens so they don't each wait for it again before showing anything.
+let lastUser = null;
+
 function readCache() {
   try {
     const raw = sessionStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    const { ts, data } = JSON.parse(raw);
+    const { ts, userId, data } = JSON.parse(raw);
     if (Date.now() - ts > CACHE_TTL) { sessionStorage.removeItem(CACHE_KEY); return null; }
-    return data;
+    return userId ? { userId, data } : null;
   } catch { return null; }
 }
 
-function writeCache(data) {
-  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); } catch {}
+function writeCache(userId, data) {
+  try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), userId, data })); } catch {}
 }
 
 export function clearTenantCache() {
+  lastUser = null;
   try { sessionStorage.removeItem(CACHE_KEY); } catch {}
   // Also clear the module-level financial data cache so a new session starts fresh.
   invalidateTenantFinancials(null);
 }
 
 export function useTenant() {
-  const cached = readCache();
-  const [tenant, setTenant]   = useState(cached);
+  const [cached] = useState(readCache);
+  const [tenant, setTenant]   = useState(cached?.data ?? null);
   const [loading, setLoading] = useState(!cached);
   const [error, setError]     = useState(null);
-  const [user, setUser]       = useState(null);
+  const [user, setUser]       = useState(() => (cached && lastUser?.id === cached.userId ? lastUser : null));
 
   useEffect(() => {
     let mounted = true;
+    let shownFor = cached?.userId ?? null;   // whose data this screen is showing
 
     async function fetchTenantData() {
       try {
@@ -44,7 +49,11 @@ export function useTenant() {
         // A failed lookup (network, outage) is an error, not "signed out": screens must not show empty
         // lists or stay on "Loading…" as if the tenant simply had nothing.
         if (authError && !authUser) throw new Error("We couldn't load your account. Check your connection and refresh.");
-        if (!authUser || !mounted) { setLoading(false); return; }
+        if (!mounted) return;
+        if (!authUser) { setLoading(false); return; }
+        if (shownFor && shownFor !== authUser.id) { clearTenantCache(); setTenant(null); setLoading(true); }
+        lastUser = authUser;
+        shownFor = authUser.id;
         setUser(authUser);
 
         // Fetch tenant + profile in parallel
@@ -80,7 +89,7 @@ export function useTenant() {
           recurringCharges: chargesResult.data,
         });
 
-        writeCache(result);
+        writeCache(authUser.id, result);
         setTenant(result);
       } catch (err) {
         console.error("useTenant error:", err);
@@ -94,10 +103,14 @@ export function useTenant() {
     fetchTenantData();
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (session) { clearTenantCache(); fetchTenantData(); }
+      // Only a different person (or a changed account) invalidates what is on screen. A token refresh, tab focus or the
+      // event fired when each screen subscribes is the same person: clearing then made every screen start blank.
+      if (session) {
+        if ((shownFor && session.user.id !== shownFor) || event === "USER_UPDATED") setTimeout(fetchTenantData, 0);
+      }
       // Session ended without signOut() (expired/revoked token): drop the cached profile so the next
       // person to sign in on this tab never sees it.
-      else if (event === "SIGNED_OUT") { clearTenantCache(); if (mounted) setTenant(null); }
+      else if (event === "SIGNED_OUT") { clearTenantCache(); shownFor = null; if (mounted) setTenant(null); }
     });
 
     return () => {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, peekPageState, writePageState, pageEpoch } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { todayNY } from "./lib/accounting";
 import {
@@ -420,9 +421,10 @@ export default function FinancialSnapshot() {
   const selected = params.get("property");
   const [preset, setPreset] = useState("ttm");
   const [scope, setScope] = useState("all");
-  const [data, setData] = useState(null);       // { properties, units, tenants, books, owners, profiles, loans, history }
-  const [ledger, setLedger] = useState({ rows: [], lines: [] });
-  const [state, setState] = useState({ loading: true, error: "", missing: false });
+  const [data, setData] = usePageState("l.snapshot", null);       // { properties, units, tenants, books, owners, profiles, loans, history }
+  const [born] = useState(pageEpoch);
+  const [ledger, setLedger] = useState(() => peekPageState("l.snapshot.ttm") || { rows: [], lines: [] });
+  const [state, setState] = useState({ loading: !data, error: "", missing: false });
   const [modal, setModal] = useState(null);     // { type: "profile" } | { type: "loan", loan }
   const [rev, setRev] = useState(0);
   const range = useMemo(() => snapshotRange(preset, today), [preset, today]);
@@ -461,10 +463,12 @@ export default function FinancialSnapshot() {
       if (!live) return;
       const err = a.error || b.error;
       if (err) setState((s) => ({ ...s, error: s.missing ? s.error : err.message }));
-      setLedger({ rows: a.data || [], lines: b.data || [] });
+      const next = { rows: a.data || [], lines: b.data || [] };
+      setLedger(next);
+      if (preset === "ttm" && !err) writePageState("l.snapshot.ttm", next, born);
     });
     return () => { live = false; };
-  }, [range.from, range.to, rev]);
+  }, [range.from, range.to, rev, preset, born]);
 
   const model = useMemo(() => {
     if (!data) return null;

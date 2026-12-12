@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
@@ -74,9 +75,9 @@ export default function TenantMaintenanceDetail() {
   const width            = useWindowWidth();
   const isDesktop        = width >= 768;
 
-  const [ticket, setTicket]         = useState(null);
-  const [loading, setLoading]       = useState(true);
-  const [comments, setComments]     = useState([]);
+  const [ticket, setTicket]         = usePageState(`t.ticket.${id}`, null);
+  const [loading, setLoading]       = usePageLoading(`t.ticket.${id}`);
+  const [comments, setComments]     = usePageState(`t.ticket.${id}.comments`, []);
   const [newComment, setNewComment] = useState("");
   const [posting, setPosting]       = useState(false);
   const [lightbox, setLightbox]     = useState(null);

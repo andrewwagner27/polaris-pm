@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
+import { portalStatus, lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
@@ -683,8 +685,13 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
 }
 
 // ─── Main ──────────────────────────────────────────────────────────────────
+// Keyed by tenant, so switching to a co-tenant never shows the previous person's details while loading.
 export default function LandlordTenantDetail() {
-  const { id }   = useParams();
+  const { id } = useParams();
+  return <TenantDetail key={id} id={id}/>;
+}
+
+function TenantDetail({ id }) {
   const navigate = useNavigate();
   const location = useLocation();
   const width    = useWindowWidth();
@@ -692,14 +699,14 @@ export default function LandlordTenantDetail() {
 
   // Seed from list-row data passed via navigate state so the page renders instantly
   const prefetch = location.state?.prefetch ?? null;
-  const [tenant,       setTenant]       = useState(prefetch);
-  const [unit,         setUnit]         = useState(null);
-  const [property,     setProperty]     = useState(null);
-  const [payments,     setPayments]     = useState([]);
+  const [tenant,       setTenant]       = usePageState(`l.tenant.${id}`, prefetch);
+  const [unit,         setUnit]         = usePageState(`l.tenant.${id}.unit`, null);
+  const [property,     setProperty]     = usePageState(`l.tenant.${id}.property`, null);
+  const [payments,     setPayments]     = usePageState(`l.tenant.${id}.payments`, []);
   const [paymentsError,setPaymentsError]= useState("");
-  const [refunded,    setRefunded]     = useState({});
-  const [maintenance,  setMaintenance]  = useState([]);
-  const [checklist,    setChecklist]    = useState([]);
+  const [refunded,    setRefunded]     = usePageState(`l.tenant.${id}.refunded`, {});
+  const [maintenance,  setMaintenance]  = usePageState(`l.tenant.${id}.maintenance`, []);
+  const [checklist,    setChecklist]    = usePageState(`l.tenant.${id}.checklist`, []);
   const [loading,      setLoading]      = useState(true);
   const [searchParams] = useSearchParams();
   const [activeTab,    setActiveTab]    = useState(TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "Overview");
@@ -712,8 +719,11 @@ export default function LandlordTenantDetail() {
   const [showArchive,  setShowArchive]  = useState(false);
   const [archiving,    setArchiving]    = useState(false);
   const [showRecordPmt,setShowRecordPmt]= useState(false);
-  const [balances,     setBalances]     = useState({ mode:"loading", byTenant:new Map() });
-  const [coTenants,    setCoTenants]    = useState([]);
+  const [balances,     setBalances]     = usePageState(`l.tenant.${id}.balances`, { mode:"loading", byTenant:new Map() });
+  const [coTenants,    setCoTenants]    = usePageState(`l.tenant.${id}.coTenants`, []);
+
+  const [unfinished,   setUnfinished]   = useState(lastUnfinished);
+  useEffect(() => { let live = true; fetchUnfinished(supabase).then(ids => { if (live) setUnfinished(ids); }); return () => { live = false; }; }, []);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -822,8 +832,7 @@ export default function LandlordTenantDetail() {
   const completedChecklist = checklist.filter(r=>r.completed).length;
   const insDays    = insuranceDaysLeft(tenant.insurance_expires);
 
-  const isRegistered = !!tenant.user_id;
-  const isInvited    = !tenant.user_id && !!tenant.invite_sent_at;
+  const portal = portalStatus(tenant, unfinished);
 
   return (
     <LandlordLayout openMaintenance={0} unreadMessages={0}>
@@ -867,10 +876,10 @@ export default function LandlordTenantDetail() {
             <div style={{ display:"flex",gap:7,flexWrap:"wrap",alignItems:"center" }}>
               <PrimaryBtn onClick={()=>navigate("/landlord/messages")}>Message</PrimaryBtn>
               <PrimaryBtn onClick={()=>setShowRecordPmt(true)}>Record Payment</PrimaryBtn>
-              {!tenant.user_id&&(
+              {portal!=="registered"&&!tenant.archived&&(
                 inviteSent
                   ? <span style={{ fontSize:12,color:C.green,fontWeight:500 }}>✓ Invite sent</span>
-                  : <GhostBtn onClick={sendInvite} disabled={inviting}>{inviting?"Sending…":"Send Invite"}</GhostBtn>
+                  : <GhostBtn onClick={sendInvite} disabled={inviting}>{inviting?"Sending…":portal==="none"?"Send Invite":"Resend Invite"}</GhostBtn>
               )}
               {tenant.eviction_watch&&<DangerBtn>Send Notice</DangerBtn>}
               {!tenant.archived&&<DangerBtn onClick={()=>setShowArchive(true)}>Archive</DangerBtn>}
@@ -892,9 +901,11 @@ export default function LandlordTenantDetail() {
               {/* Payment */}
               <Badge status={status}/>
               {/* Registration */}
-              {isRegistered
+              {portal==="registered"
                 ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
-                : isInvited
+                : portal==="unfinished"
+                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>Setup not finished</span>
+                : portal==="invited"
                   ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite Sent</span>
                   : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
               }
@@ -942,8 +953,7 @@ export default function LandlordTenantDetail() {
               <div style={{ display:"flex",gap:10,flexWrap:"wrap" }}>
                 {coTenants.map(ct => {
                   const isCurrent = ct.id === id;
-                  const isReg = !!ct.user_id;
-                  const isInv = !isReg && !!ct.invite_sent_at;
+                  const ctPortal = portalStatus(ct, unfinished);
                   return (
                     <button
                       key={ct.id}
@@ -967,9 +977,11 @@ export default function LandlordTenantDetail() {
                       {ct.email && <div style={{ fontSize:11,color:C.textSub,marginBottom:2 }}>✉ {ct.email}</div>}
                       {ct.phone && <div style={{ fontSize:11,color:C.textSub,marginBottom:6 }}>☎ {ct.phone}</div>}
                       <div style={{ display:"flex",gap:5,flexWrap:"wrap" }}>
-                        {isReg
+                        {ctPortal==="registered"
                           ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
-                          : isInv
+                          : ctPortal==="unfinished"
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>Setup not finished</span>
+                          : ctPortal==="invited"
                             ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite sent</span>
                             : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>Not invited</span>
                         }

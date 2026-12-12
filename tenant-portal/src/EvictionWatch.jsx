@@ -4,6 +4,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { supabase } from "./supabase";
+import { usePageState } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 
 const STATUSES = [
@@ -25,8 +26,8 @@ const STATUS_COLOR = {
 };
 
 export default function EvictionWatch() {
-  const [evictions, setEvictions] = useState([]);
-  const [lateRent, setLateRent] = useState([]);
+  const [evictions, setEvictions] = usePageState("l.evictions", []);
+  const [lateRent, setLateRent] = usePageState("l.evictions.late", []);
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState({});
   const [newNote, setNewNote] = useState("");

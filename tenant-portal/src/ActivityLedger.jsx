@@ -1,7 +1,9 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
+import { usePageState } from "./lib/pageState";
 import { useTenant } from "./useTenant";
 import TenantLayout from "./TenantLayout";
+import TenantPageLoading from "./ui/TenantPageLoading";
 import { ledgerToActivity } from "./lib/accounting";
 import { fetchTenantLedger, balancePresentation, monthlyChargesSummary, paymentRecordsView, formatCents, processingNote } from "./lib/tenantFinancials";
 import { getCachedLedger, setCachedLedger, getLedgerVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
@@ -27,10 +29,10 @@ const cardLabel = { fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 
 export default function ActivityLedger() {
   const { tenant, loading } = useTenant();
   // ledger:  { mode: "ledger" | "legacy" | "error", balance, rows } from fetchTenantLedger — the same read Home uses.
-  const [ledger, setLedger]   = useState(null);
+  const [ledger, setLedger]   = useState(() => (tenant?.id ? getCachedLedger(tenant.id) : null));
   // Legacy payment records (receivables inactive or unreadable): { rows } or { error: true }. Records only, never a balance.
-  const [records, setRecords] = useState(null);
-  const [fetching, setFetching] = useState(true);
+  const [records, setRecords] = usePageState("t.activity.records", null);
+  const [fetching, setFetching] = useState(!ledger);
   // Pay Rent figures (same source and cache as Home), only to recognise a payment that is still processing.
   const [due, setDue] = useState(null);
 
@@ -75,7 +77,7 @@ export default function ActivityLedger() {
     if (!background) setFetching(false);
   }
 
-  if (loading) return <div style={{ display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh",background:C.bg,color:C.textMuted,fontFamily:"var(--m-font)",fontSize:14 }}>Loading…</div>;
+  if (loading) return <TenantPageLoading/>;
 
   const isLedger = ledger?.mode === "ledger";
   const entries  = isLedger ? ledgerToActivity(ledger.rows) : [];

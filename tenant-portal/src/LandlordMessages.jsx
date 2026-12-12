@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
+import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { PrimaryBtn } from "./ui/Button";
 import { useMessageScroll } from "./lib/messageScroll";
@@ -134,15 +135,15 @@ export default function LandlordMessages() {
   const width     = useWindowWidth();
   const isMobile  = width < 768;
 
-  const [landlordId, setLandlordId]     = useState(null);
-  const landlordIdRef                   = useRef(null);
-  const [tenants, setTenants]           = useState([]);
+  const [landlordId, setLandlordId]     = usePageState("l.messages.landlordId", null);
+  const landlordIdRef                   = useRef(landlordId);
+  const [tenants, setTenants]           = usePageState("l.messages.tenants", []);
   // Household mode (STAGED_20261208 applied): one conversation per lease. Otherwise one per tenant, as before.
-  const [leaseRows, setLeaseRows]       = useState([]);
+  const [leaseRows, setLeaseRows]       = usePageState("l.messages.leaseRows", []);
   const threads = useMemo(() => buildHouseholdThreads(tenants, leaseRows), [tenants, leaseRows]);
-  const [properties, setProperties]     = useState([]);
-  const [messages, setMessages]         = useState([]);
-  const [activeId, setActiveId]         = useState(null);
+  const [properties, setProperties]     = usePageState("l.messages.properties", []);
+  const [messages, setMessages]         = usePageState("l.messages.messages", []);
+  const [activeId, setActiveId]         = usePageState("l.messages.activeId", null);
   const [input, setInput]               = useState("");
   const [search, setSearch]             = useState("");
   const [filter, setFilter]             = useState("all");
@@ -151,10 +152,10 @@ export default function LandlordMessages() {
   const propFilter = selectedPropertyId === ALL ? "all" : selectedPropertyId;
   const [showBroadcast, setShowBroadcast] = useState(false);
   const [broadcastSent, setBroadcastSent] = useState(null);
-  const [loading, setLoading]           = useState(true);
+  const [loading, setLoading]           = usePageLoading("l.messages");
   const [sending, setSending]           = useState(false);
-  const [unreadCounts, setUnreadCounts] = useState({});
-  const [lastMessages, setLastMessages] = useState({});
+  const [unreadCounts, setUnreadCounts] = usePageState("l.messages.unreadCounts", {});
+  const [lastMessages, setLastMessages] = usePageState("l.messages.lastMessages", {});
   // Phones show one pane at a time: the conversation list, or the open conversation with a back button.
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const openThread = (id) => { setActiveId(id); setMobileThreadOpen(true); };

@@ -19,10 +19,10 @@ const IMPORT_SHARED = 'import { adminClient, corsHeaders as buildCors, getCaller
 assert.ok(src.includes(IMPORT_SERVE) && src.includes(IMPORT_SHARED), "invite-tenant imports only serve and _shared/security.ts");
 src = src.replace(IMPORT_SERVE, "const serve = (h) => { globalThis.__inviteHandler = h; };")
   .replace(IMPORT_SHARED, "const { adminClient, corsHeaders: buildCors, getCaller, isLandlord } = globalThis.__inviteStub;")
-  .replace(/\(v: unknown/g, "(v").replace(/ as string\)/g, ")");
+  .replace(/\((v|u|t): (unknown|any)/g, "($1").replace(/ as string\)/g, ")");
 
 const TENANT = "6a12a0b4-f12d-42a6-bf04-08f0379f2b71";
-let caller, tenantRow, existingAuthUser, links, sent, updates;
+let caller, tenantRow, existingAuthUser, accounts, linkedRows, links, sent, updates;
 globalThis.Deno = { env: { get: (k) => ({ RESEND_API_KEY: "re_test" })[k] } };
 globalThis.__inviteStub = {
   corsHeaders: () => ({}),
@@ -31,13 +31,13 @@ globalThis.__inviteStub = {
   adminClient: () => ({
     from: () => {
       const q = {
-        select: () => q, eq: () => q,
+        select: () => q, eq: () => q, not: async () => ({ data: linkedRows, error: null }),
         maybeSingle: async () => ({ data: tenantRow, error: null }),
         update: (v) => { updates.push(v); return { eq: async () => ({ error: null }) }; },
       };
       return q;
     },
-    auth: { admin: { generateLink: async (args) => {
+    auth: { admin: { getUserById: async (id) => ({ data: { user: accounts[id] ?? null } }), generateLink: async (args) => {
       links.push(args);
       if (args.type === "invite" && existingAuthUser) return { data: null, error: { message: "A user with this email address has already been registered" } };
       return { data: { properties: { action_link: `https://ynbx.supabase.co/auth/v1/verify?token=t&type=${args.type}&redirect_to=${encodeURIComponent(args.options.redirectTo)}` } }, error: null };
@@ -54,7 +54,8 @@ const handler = globalThis.__inviteHandler;
 const post = (body) => handler(new Request("https://x.supabase.co/functions/v1/invite-tenant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 const BODY = { tenant_id: TENANT, tenant_name: "New <b>Tenant</b>", tenant_email: "new.tenant@example.com", unit_number: "2", property_name: "Clifton Manor", landlord_name: "Modus Property Management" };
 
-beforeEach(() => { caller = { role: "landlord", user: { id: "L" } }; tenantRow = { id: TENANT, user_id: null }; existingAuthUser = false; links = []; sent = []; updates = []; });
+beforeEach(() => { caller = { role: "landlord", user: { id: "L" } }; tenantRow = { id: TENANT, user_id: null }; existingAuthUser = false; linkedRows = []; links = [];
+  accounts = { "existing-user": { email: "new.tenant@example.com", user_metadata: { invited: true, onboarding_complete: true } } }; sent = []; updates = []; });
 
 describe("invite-tenant Edge Function", () => {
   test("anonymous → 401, tenant → 403; nothing generated or sent", async () => {
@@ -97,6 +98,28 @@ describe("invite-tenant Edge Function", () => {
     assert.match(body.error, /already has a portal account/);
     assert.equal(links.length + sent.length, 0);
   });
+  test("someone who opened the link but never finished can be sent a new one, only at their own address", async () => {
+    tenantRow = { id: TENANT, user_id: "stuck" };
+    accounts.stuck = { email: "New.Tenant@example.com", user_metadata: { invited: true } };
+    existingAuthUser = true;
+    const r = await post(BODY);
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { success: true, resent: true });
+    assert.equal(links.at(-1).type, "magiclink");
+    assert.equal(sent.length, 1);
+    assert.equal((await post({ ...BODY, tenant_email: "someone.else@example.com" })).status, 409);
+    assert.equal(sent.length, 1, "a sign-in link never goes to another address");
+  });
+  test("setup status lists only unfinished accounts, for management only", async () => {
+    linkedRows = [{ id: "t-done", user_id: "existing-user" }, { id: "t-stuck", user_id: "stuck" }];
+    accounts.stuck = { email: "s@example.com", user_metadata: { invited: true } };
+    const r = await post({ action: "setup_status" });
+    assert.equal(r.status, 200);
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"] });
+    caller = { role: "tenant", user: { id: "u" } };
+    assert.equal((await post({ action: "setup_status" })).status, 403);
+    assert.equal(links.length + sent.length, 0);
+  });
   test("unknown tenant or invalid address → 400, nothing sent", async () => {
     tenantRow = null;
     assert.equal((await post(BODY)).status, 400);
@@ -128,6 +151,11 @@ describe("onboarding link states", () => {
     assert.match(claim, /\.is\("user_id", null\)\s*\.select\("id"\)/);
     assert.match(claim, /doesn't match the email you signed in with/);
   });
+});
+
+test("reopening a used link continues setup when already signed in as the invited person", () => {
+  const page = readFileSync(new URL("../src/TenantOnboarding.jsx", import.meta.url), "utf8");
+  assert.match(page, /const canResume = session && !isManagement && sameInvite;/);
 });
 
 describe("function error messages reach the landlord", () => {
