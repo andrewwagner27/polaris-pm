@@ -181,24 +181,46 @@ Deno.serve(async (req: Request) => {
     }
   }
 
-  // Issue 4: resolve unit_id from showmojo_listing_id; unmatched → needs_review
+  // Issue 4 + landlord_id gap fix:
+  // Resolve unit_id and landlord_id from showmojo_listing_id.
+  // Chain: showmojo_listing_id → units → properties.owner_id → landlords.id
   let unitId: string | null = null;
+  let landlordId: string | null = null;
   let needsReview = false;
+
   if (showmojoListingId) {
-    const { data: unit } = await supabase
+    const { data: unitRow } = await supabase
       .from("units")
-      .select("id")
+      .select("id, property_id, properties(owner_id)")
       .eq("showmojo_listing_id", showmojoListingId)
       .maybeSingle();
-    if (unit) {
-      unitId = unit.id;
+
+    if (unitRow) {
+      unitId = unitRow.id;
+      // Resolve landlord from the property owner
+      const ownerId = (unitRow.properties as Record<string, unknown> | null)?.owner_id as string | null;
+      if (ownerId) {
+        const { data: landlordRow } = await supabase
+          .from("landlords")
+          .select("id")
+          .eq("owner_id", ownerId)
+          .maybeSingle();
+        landlordId = landlordRow?.id ?? null;
+      }
     } else {
-      // Listing not mapped — route to exception queue
+      // Listing not mapped to any unit — flag for review.
+      // Try to find a landlord from any property that has listings in this account.
+      // Without a matched unit we cannot reliably determine the landlord, so leave
+      // landlord_id NULL and let the owner claim it from the review queue.
       needsReview = true;
       console.warn(
         `showmojo-webhook: no unit matched for listing ${showmojoListingId}, flagging needs_review`
       );
     }
+  } else {
+    // No listing id at all — can't determine unit or landlord from listing.
+    // If a lead already exists (re-upsert), the landlord_id on the existing row is preserved.
+    needsReview = true;
   }
 
   // Build the upsert row
@@ -208,6 +230,9 @@ Deno.serve(async (req: Request) => {
     ...(email && { email }),
     ...(phone && { phone }),
     ...(unitId && { unit_id: unitId }),
+    // Only set landlord_id when we resolved one; on re-upserts the existing value is kept
+    // by ignoreDuplicates:false + explicit column update below.
+    ...(landlordId && { landlord_id: landlordId }),
     ...(needsReview && { needs_review: true }),
     ...(stage && { stage }),
     ...(showingAt && { showing_at: showingAt }),
