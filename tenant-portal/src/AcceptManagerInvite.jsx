@@ -49,7 +49,7 @@ export default function AcceptManagerInvite() {
   // Auth form state
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [authMode, setAuthMode] = useState("signin"); // signin | signup
+  const [authMode, setAuthMode] = useState("signup"); // signup | signin
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError]     = useState("");
 
