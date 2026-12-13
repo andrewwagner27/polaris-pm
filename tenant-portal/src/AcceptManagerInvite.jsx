@@ -116,7 +116,12 @@ export default function AcceptManagerInvite() {
 
     let result;
     if (authMode === "signup") {
-      result = await supabase.auth.signUp({ email: email.trim().toLowerCase(), password });
+      const redirectTo = `${window.location.origin}/accept-invite?token=${encodeURIComponent(token)}`;
+      result = await supabase.auth.signUp({
+        email: email.trim().toLowerCase(),
+        password,
+        options: { emailRedirectTo: redirectTo },
+      });
     } else {
       result = await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password });
     }
@@ -129,8 +134,8 @@ export default function AcceptManagerInvite() {
 
     const session = result.data?.session;
     if (!session) {
-      // Email confirmation required for new signups
-      setAuthError("Check your email for a confirmation link, then return here.");
+      // Email confirmation required — the confirmation link will redirect back to this page with the token intact.
+      setAuthError("Check your email for a confirmation link. Clicking it will bring you right back here to complete the invitation.");
       setAuthLoading(false);
       return;
     }
