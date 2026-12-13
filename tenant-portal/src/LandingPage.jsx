@@ -338,7 +338,17 @@ export default function LandingPage({ page = "home" }) {
         {page === "home" ? <div className="lp-wrap mx-nav">
           <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
           <nav aria-label="Main navigation"><a href="#platform">Platform</a><a href="#maintenance-tour">How It Works</a><a href="#request-access">Pricing</a></nav>
-          <div className="mx-nav-actions"><a href="/landlord/login" onClick={go("/landlord/login")}>Log in</a><a href="#request-access" className="lp-btn lp-btn-gold">Request Access</a></div>
+          <div className="mx-nav-actions">
+            <div className="lp-login-menu">
+              <button type="button" className="lp-login-btn" aria-haspopup="true">Log in ▾</button>
+              <div className="lp-login-dropdown" role="menu">
+                <a href="/landlord/login" onClick={go("/landlord/login")} role="menuitem">Owner</a>
+                <a href="/manager/login" onClick={go("/manager/login")} role="menuitem">Property Manager</a>
+                <a href="/login" onClick={go("/login")} role="menuitem">Resident</a>
+              </div>
+            </div>
+            <a href="#request-access" className="lp-btn lp-btn-gold">Request Access</a>
+          </div>
           <button ref={menuBtn} type="button" className="lp-burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="lp-menu" onClick={() => setMenuOpen(v => !v)}><span/><span/><span/></button>
         </div> : <>
         <div className="lp-wrap lp-header-row">
@@ -356,8 +366,9 @@ export default function LandingPage({ page = "home" }) {
         </>}
         {menuOpen && (
           <div id="lp-menu" ref={menuRef} className="lp-menu">
-            <a href="/landlord/login" onClick={go("/landlord/login")}>Landlord login</a>
-            <a href="/login" onClick={go("/login")}>Tenant login</a>
+            <a href="/landlord/login" onClick={go("/landlord/login")}>Owner login</a>
+            <a href="/manager/login" onClick={go("/manager/login")}>Property Manager login</a>
+            <a href="/login" onClick={go("/login")}>Resident login</a>
             {page === "home" && <><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#maintenance-tour" onClick={() => setMenuOpen(false)}>How It Works</a><a href="#request-access" onClick={() => setMenuOpen(false)}>Pricing</a></>}
             <PublicLinks page={page}/>
           </div>
@@ -623,6 +634,13 @@ const CSS = `
 .mx-nav a{text-decoration:none;font-size:14px;white-space:nowrap}
 .mx-nav-actions{justify-self:end}
 .mx-nav-actions .lp-btn{min-height:42px;padding:0 16px;color:#0E1116}
+.lp-login-menu{position:relative}
+.lp-login-btn{background:transparent;border:0;cursor:pointer;font-size:14px;font-weight:500;color:#9B9FA8;padding:0 8px;min-height:44px;border-radius:10px;white-space:nowrap;transition:color .15s}
+.lp-login-btn:hover{color:#E8EAF0;background:rgba(255,255,255,0.04)}
+.lp-login-dropdown{display:none;position:absolute;top:calc(100% + 6px);right:0;background:#15181E;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:6px;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:200}
+.lp-login-menu:hover .lp-login-dropdown,.lp-login-menu:focus-within .lp-login-dropdown{display:flex;flex-direction:column}
+.lp-login-dropdown a{display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:500;color:#9B9FA8;text-decoration:none;white-space:nowrap;transition:background .12s,color .12s}
+.lp-login-dropdown a:hover{background:rgba(255,255,255,0.06);color:#E8EAF0}
 .mx-hero{position:relative;isolation:isolate;overflow:hidden;background:#0E1116}
 .mx-hero::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.1;background-image:linear-gradient(#929075 1px,transparent 1px),linear-gradient(90deg,#929075 1px,transparent 1px);background-size:52px 52px;mask-image:linear-gradient(90deg,transparent,#000 70%)}
 .mx-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 76% 47%,rgba(199,168,108,0.12),transparent 58%)}
@@ -675,7 +693,7 @@ const CSS = `
 .mx-intake{color:#18181B}
 .mx-intake form{border-radius:12px;background:#F5F3EE}
 @media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:52px}.mx-hero h1{max-width:16ch}.mx-nav nav,.mx-nav-actions{gap:12px}}
-@media(max-width:720px){.mx-nav{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.mx-nav nav,.mx-nav-actions>a:first-child{display:none}.mx-pilot-grid,.mx-bento{grid-template-columns:1fr}}
+@media(max-width:720px){.mx-nav{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.mx-nav nav,.lp-login-menu{display:none}.mx-pilot-grid,.mx-bento{grid-template-columns:1fr}}
 @media(max-width:470px){.mx-stage.mx-sync,.mx-feed-pair{grid-template-columns:1fr}.mx-hero-inner{padding-block:38px}.mx-platform,.mx-pilot{padding-block:45px}}
 
 /* Stable showcase dimensions across all three demo states. */
