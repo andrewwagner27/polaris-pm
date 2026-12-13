@@ -88,6 +88,12 @@ export default function AcceptManagerInvite() {
       if (json.success) {
         setPhase("success");
         setTimeout(() => navigate("/manager", { replace: true }), 1500);
+      } else if (json.error?.includes("different email")) {
+        // Signed in as the wrong account — sign out silently and show the auth form for the right one.
+        await supabase.auth.signOut();
+        setUser(null);
+        setPhase("needs_auth");
+        setAuthError("You're signed in as a different account. Please sign in with the email address this invitation was sent to.");
       } else {
         setPhase("error");
         setErrorMsg(friendlyError(json.error));
