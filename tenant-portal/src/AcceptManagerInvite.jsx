@@ -49,21 +49,17 @@ export default function AcceptManagerInvite() {
   // Auth form state
   const [email, setEmail]       = useState("");
   const [password, setPassword] = useState("");
-  const [authMode, setAuthMode] = useState("signin"); // signin | signup
+  const [authMode, setAuthMode] = useState("signup"); // signup | signin
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError]     = useState("");
 
   useEffect(() => {
     if (!token) { setPhase("error"); setErrorMsg("No invitation token found in this link."); return; }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setUser(session.user);
-        setPhase("accepting");
-        acceptInvitation(session.user);
-      } else {
-        setPhase("needs_auth");
-      }
+    // Always sign out any existing session on this page — the invitee must authenticate
+    // with the specific account the invitation was sent to.
+    supabase.auth.signOut().then(() => {
+      setPhase("needs_auth");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
@@ -88,6 +84,12 @@ export default function AcceptManagerInvite() {
       if (json.success) {
         setPhase("success");
         setTimeout(() => navigate("/manager", { replace: true }), 1500);
+      } else if (json.error?.includes("different email")) {
+        // Signed in as the wrong account — sign out silently and show the auth form for the right one.
+        await supabase.auth.signOut();
+        setUser(null);
+        setPhase("needs_auth");
+        setAuthError("You're signed in as a different account. Please sign in with the email address this invitation was sent to.");
       } else {
         setPhase("error");
         setErrorMsg(friendlyError(json.error));
