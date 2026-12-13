@@ -56,14 +56,10 @@ export default function AcceptManagerInvite() {
   useEffect(() => {
     if (!token) { setPhase("error"); setErrorMsg("No invitation token found in this link."); return; }
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session?.user) {
-        setUser(session.user);
-        setPhase("accepting");
-        acceptInvitation(session.user);
-      } else {
-        setPhase("needs_auth");
-      }
+    // Always sign out any existing session on this page — the invitee must authenticate
+    // with the specific account the invitation was sent to.
+    supabase.auth.signOut().then(() => {
+      setPhase("needs_auth");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
