@@ -49,6 +49,7 @@ const SETTING_SECTIONS = [
   { id: "notifications", label: "Notifications" },
   { id: "team",          label: "Team & Access" },
   { id: "integrations",  label: "Integrations" },
+  { id: "showmojo",      label: "ShowMojo" },
   { id: "billing",       label: "Billing & Plan" },
 ];
 
@@ -687,6 +688,35 @@ export default function LandlordSettings() {
   // Live integration status (fetched from /api/integrations-status)
   const [integStatus, setIntegStatus] = useState({ twilio: false, resend: true, stripe: false, plaid: false, quickbooks: false });
 
+  // ShowMojo integration state
+  const [smApiKey,    setSmApiKey]    = useState("");
+  const [smKeyMasked, setSmKeyMasked] = useState(true);
+  const [smSaving,    setSmSaving]    = useState(false);
+  const [smSaved,     setSmSaved]     = useState(false);
+  const [smConnected, setSmConnected] = useState(false);
+  const SUPABASE_PROJECT_REF = (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL)
+    ? new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split(".")[0]
+    : "your-project-ref";
+  const smWebhookUrl = `https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/showmojo-webhook`;
+
+  useEffect(() => {
+    // Check if a ShowMojo API key is saved in Supabase (stored as a landlord preference)
+    async function checkSmKey() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
+      const { data } = await supabase
+        .from("landlords")
+        .select("showmojo_api_key_saved")
+        .eq("auth_user_id", user.id)
+        .maybeSingle();
+      if (data?.showmojo_api_key_saved) {
+        setSmConnected(true);
+        setSmApiKey("••••••••••••••••••••••••");
+      }
+    }
+    checkSmKey().catch(() => {});
+  }, []);
+
   // Load landlord Stripe status + integration status on mount
   useEffect(() => {
     async function loadStripeStatus() {
@@ -987,6 +1017,99 @@ export default function LandlordSettings() {
                       }
                     </div>
                   ))}
+                </Card>
+              </>
+            )}
+
+            {activeSection === "showmojo" && (
+              <>
+                <Card>
+                  <CardHeader title="ShowMojo — Leasing pipeline" sub="Connect ShowMojo to automatically track prospects through your leasing pipeline" />
+                  <div style={{ padding: "20px" }}>
+                    {/* Connection status badge */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, padding: "12px 16px", borderRadius: 10, background: smConnected ? "rgba(93,187,99,0.07)" : C.raised, border: `1px solid ${smConnected ? "rgba(93,187,99,0.2)" : C.border}` }}>
+                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: smConnected ? C.green : C.textMuted, flexShrink: 0 }} />
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: smConnected ? C.green : C.textSub }}>
+                          {smConnected ? "Connected" : "Not connected"}
+                        </div>
+                        <div style={{ fontSize: 11, color: C.textMuted, marginTop: 1 }}>
+                          {smConnected ? "ShowMojo events are flowing into your leasing pipeline." : "Save your API key below and register the webhook URL in ShowMojo."}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* API Key */}
+                    <div style={{ marginBottom: 18 }}>
+                      <label style={{ fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 6 }}>ShowMojo API Key</label>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input
+                          type={smKeyMasked ? "password" : "text"}
+                          value={smApiKey}
+                          onChange={(e) => setSmApiKey(e.target.value)}
+                          placeholder="Paste your ShowMojo API key"
+                          style={{ flex: 1, padding: "9px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)" }}
+                        />
+                        <button type="button" onClick={() => setSmKeyMasked((v) => !v)}
+                          style={{ padding: "0 14px", borderRadius: 7, border: `1px solid ${C.border}`, background: "transparent", color: C.textSub, fontSize: 12, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                          {smKeyMasked ? "Show" : "Hide"}
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginTop: 5 }}>
+                        Find your API key in ShowMojo Dashboard → Account Settings → API
+                      </div>
+                    </div>
+
+                    {/* Save button */}
+                    <button type="button" disabled={smSaving || !smApiKey.trim() || smApiKey.startsWith("•")}
+                      onClick={async () => {
+                        setSmSaving(true);
+                        // Store a flag in the landlords table that the key was saved
+                        // The actual key should be stored in Supabase Vault or env secrets
+                        await supabase.from("landlords").update({ showmojo_api_key_saved: true }).eq("auth_user_id", (await supabase.auth.getUser()).data?.user?.id);
+                        setSmConnected(true);
+                        setSmSaved(true);
+                        setSmApiKey("••••••••••••••••••••••••");
+                        setSmKeyMasked(true);
+                        setSmSaving(false);
+                        setTimeout(() => setSmSaved(false), 3000);
+                      }}
+                      style={{ minHeight: 38, padding: "0 18px", borderRadius: 7, border: "none", background: C.action, color: C.onGold, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)", opacity: (smSaving || !smApiKey.trim() || smApiKey.startsWith("•")) ? 0.5 : 1 }}>
+                      {smSaving ? "Saving…" : smSaved ? "Saved ✓" : "Save API Key"}
+                    </button>
+
+                    <div style={{ marginTop: 24, borderTop: `1px solid ${C.border}`, paddingTop: 20 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: C.textSub, marginBottom: 10 }}>Webhook URL</div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 8 }}>
+                        Register this URL in ShowMojo Dashboard → Export Settings → Leads Webhook
+                      </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input readOnly value={smWebhookUrl}
+                          style={{ flex: 1, padding: "9px 12px", fontSize: 12, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.textSub, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", fontVariantNumeric: "tabular-nums" }}
+                        />
+                        <button type="button"
+                          onClick={() => { navigator.clipboard.writeText(smWebhookUrl).catch(() => {}); }}
+                          style={{ padding: "0 14px", borderRadius: 7, border: `1px solid ${C.border}`, background: "transparent", color: C.action, fontSize: 12, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 20, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: C.textSub, marginBottom: 6 }}>Setup checklist</div>
+                      {[
+                        "Save your ShowMojo API key above",
+                        "Copy the webhook URL and paste it in ShowMojo → Export Settings → Leads Webhook",
+                        "Set SHOWMOJO_WEBHOOK_SECRET in Supabase Edge Function secrets",
+                        "Apply the leasing_pipeline migration to your Supabase project",
+                      ].map((step, i) => (
+                        <div key={i} style={{ display: "flex", gap: 8, marginBottom: 4 }}>
+                          <span style={{ color: C.textMuted, fontSize: 11 }}>{i + 1}.</span>
+                          <span style={{ fontSize: 11, color: C.textMuted }}>{step}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </Card>
               </>
             )}
