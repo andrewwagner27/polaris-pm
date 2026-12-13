@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
@@ -694,13 +694,29 @@ export default function LandlordSettings() {
   const [smSaving,    setSmSaving]    = useState(false);
   const [smSaved,     setSmSaved]     = useState(false);
   const [smConnected, setSmConnected] = useState(false);
+  const [smVerifying, setSmVerifying] = useState(false);
   const SUPABASE_PROJECT_REF = (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL)
     ? new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split(".")[0]
     : "your-project-ref";
   const smWebhookUrl = `https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/showmojo-webhook`;
 
+  // Issue 10: verify connection status by calling the server-side liveness probe
+  const verifySmConnection = useCallback(async () => {
+    setSmVerifying(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("showmojo-verify", {
+        method: "POST",
+      });
+      setSmConnected(!error && data?.connected === true);
+    } catch {
+      setSmConnected(false);
+    }
+    setSmVerifying(false);
+  }, []);
+
   useEffect(() => {
-    // Check if a ShowMojo API key is saved in Supabase (stored as a landlord preference)
+    // Check if a ShowMojo API key flag is saved; if so, run a live connection test.
+    // The actual key is stored server-side (Supabase secret) — never in the browser.
     async function checkSmKey() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return;
@@ -710,12 +726,13 @@ export default function LandlordSettings() {
         .eq("auth_user_id", user.id)
         .maybeSingle();
       if (data?.showmojo_api_key_saved) {
-        setSmConnected(true);
         setSmApiKey("••••••••••••••••••••••••");
+        // Issue 10: verify with a live API call, not just a flag check
+        await verifySmConnection();
       }
     }
     checkSmKey().catch(() => {});
-  }, []);
+  }, [verifySmConnection]);
 
   // Load landlord Stripe status + integration status on mount
   useEffect(() => {
@@ -1026,17 +1043,23 @@ export default function LandlordSettings() {
                 <Card>
                   <CardHeader title="ShowMojo — Leasing pipeline" sub="Connect ShowMojo to automatically track prospects through your leasing pipeline" />
                   <div style={{ padding: "20px" }}>
-                    {/* Connection status badge */}
+                    {/* Connection status badge — reflects a live API test, not just a saved flag */}
                     <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, padding: "12px 16px", borderRadius: 10, background: smConnected ? "rgba(93,187,99,0.07)" : C.raised, border: `1px solid ${smConnected ? "rgba(93,187,99,0.2)" : C.border}` }}>
-                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: smConnected ? C.green : C.textMuted, flexShrink: 0 }} />
-                      <div>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: smConnected ? C.green : C.textSub }}>
-                          {smConnected ? "Connected" : "Not connected"}
+                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: smVerifying ? C.amber : smConnected ? C.green : C.textMuted, flexShrink: 0 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: smVerifying ? C.amber : smConnected ? C.green : C.textSub }}>
+                          {smVerifying ? "Checking…" : smConnected ? "Connected" : "Not connected"}
                         </div>
                         <div style={{ fontSize: 11, color: C.textMuted, marginTop: 1 }}>
-                          {smConnected ? "ShowMojo events are flowing into your leasing pipeline." : "Save your API key below and register the webhook URL in ShowMojo."}
+                          {smVerifying ? "Verifying API key with ShowMojo…" : smConnected ? "API key verified — ShowMojo events will flow into your leasing pipeline." : "Save your API key below and register the webhook URL in ShowMojo."}
                         </div>
                       </div>
+                      {!smVerifying && smApiKey.startsWith("•") && (
+                        <button type="button" onClick={verifySmConnection}
+                          style={{ padding: "5px 12px", borderRadius: 7, border: `1px solid ${C.border}`, background: "transparent", color: C.textSub, fontSize: 11, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                          Re-check
+                        </button>
+                      )}
                     </div>
 
                     {/* API Key */}
@@ -1060,19 +1083,28 @@ export default function LandlordSettings() {
                       </div>
                     </div>
 
-                    {/* Save button */}
+                    {/* Save button — key is sent to a server-side Edge Function,
+                        never stored in a client-readable Supabase column */}
                     <button type="button" disabled={smSaving || !smApiKey.trim() || smApiKey.startsWith("•")}
                       onClick={async () => {
                         setSmSaving(true);
-                        // Store a flag in the landlords table that the key was saved
-                        // The actual key should be stored in Supabase Vault or env secrets
-                        await supabase.from("landlords").update({ showmojo_api_key_saved: true }).eq("auth_user_id", (await supabase.auth.getUser()).data?.user?.id);
-                        setSmConnected(true);
-                        setSmSaved(true);
-                        setSmApiKey("••••••••••••••••••••••••");
-                        setSmKeyMasked(true);
+                        try {
+                          // Issue 7: route the key to the server-side store via Edge Function
+                          const { error } = await supabase.functions.invoke("showmojo-save-key", {
+                            method: "POST",
+                            body: { api_key: smApiKey.trim() },
+                          });
+                          if (error) throw error;
+                          setSmApiKey("••••••••••••••••••••••••");
+                          setSmKeyMasked(true);
+                          setSmSaved(true);
+                          setTimeout(() => setSmSaved(false), 3000);
+                          // Issue 10: verify the saved key is live
+                          await verifySmConnection();
+                        } catch (err) {
+                          console.error("Failed to save ShowMojo API key", err);
+                        }
                         setSmSaving(false);
-                        setTimeout(() => setSmSaved(false), 3000);
                       }}
                       style={{ minHeight: 38, padding: "0 18px", borderRadius: 7, border: "none", background: C.action, color: C.onGold, fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)", opacity: (smSaving || !smApiKey.trim() || smApiKey.startsWith("•")) ? 0.5 : 1 }}>
                       {smSaving ? "Saving…" : smSaved ? "Saved ✓" : "Save API Key"}

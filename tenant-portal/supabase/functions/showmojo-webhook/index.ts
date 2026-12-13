@@ -5,9 +5,20 @@
  * then upserts the lead/showing payload into the leasing_pipeline table.
  *
  * Required secrets (set in Supabase Dashboard → Edge Functions → Secrets):
- *   SHOWMOJO_WEBHOOK_SECRET  — the signing secret configured in ShowMojo's export settings
+ *   SHOWMOJO_WEBHOOK_SECRET  — the signing secret from ShowMojo's Leads Webhook
+ *                              settings page (showmojo.com/settings/export → Leads
+ *                              Webhook section). This is NOT an arbitrary string;
+ *                              copy the value ShowMojo generates there.
+ *   SHOWMOJO_API_KEY         — the ShowMojo API key (never stored client-side).
+ *                              Set via: supabase secrets set SHOWMOJO_API_KEY=<value>
  *   SUPABASE_URL             — injected automatically
  *   SUPABASE_SERVICE_ROLE_KEY — injected automatically (bypasses RLS for the upsert)
+ *
+ * JWT VERIFICATION IS DISABLED for this function.
+ * ShowMojo sends unauthenticated POST requests — there is no Supabase JWT.
+ * Instead we verify the HMAC-SHA256 signature on every request.
+ * To disable JWT verification, set verify_jwt = false in supabase/config.toml
+ * under [functions.showmojo-webhook], or deploy with --no-verify-jwt.
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -61,12 +72,19 @@ async function verifySignature(
     false,
     ["sign"]
   );
+  // Signing payload: "<timestamp>.<raw body>" — per ShowMojo docs
   const data = enc.encode(`${timestamp}.${body}`);
   const sigBuf = await crypto.subtle.sign("HMAC", key, data);
   const computed = Array.from(new Uint8Array(sigBuf))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
-  return computed === signature;
+  // Constant-time comparison to prevent timing attacks
+  if (computed.length !== signature.length) return false;
+  let diff = 0;
+  for (let i = 0; i < computed.length; i++) {
+    diff |= computed.charCodeAt(i) ^ signature.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 Deno.serve(async (req: Request) => {
@@ -83,7 +101,7 @@ Deno.serve(async (req: Request) => {
   const timestamp = req.headers.get("X-ShowMojo-Timestamp") ?? "";
   const signature = req.headers.get("X-ShowMojo-Signature") ?? "";
 
-  // Replay-attack guard
+  // Replay-attack guard: reject timestamps older than 5 minutes
   const now = Math.floor(Date.now() / 1000);
   if (!timestamp || Math.abs(now - parseInt(timestamp, 10)) > CLOCK_SKEW_SECONDS) {
     return new Response("Timestamp out of range", { status: 400 });
@@ -108,10 +126,16 @@ Deno.serve(async (req: Request) => {
     return new Response("OK", { status: 200 }); // unknown shape; ack and discard
   }
 
+  // Issue 5: idempotency — track event id and timestamp for out-of-order rejection
+  const eventId = String(event.id ?? "").trim() || null;
+  const eventTimestamp = event.timestamp
+    ? new Date(event.timestamp as string).toISOString()
+    : new Date(now * 1000).toISOString();
+
   const action = (event.action as string) ?? "";
   const stage = actionToStage(action);
 
-  // Extract lead data (ShowMojo payload structure — fields may be nested)
+  // Extract lead data (ShowMojo payload structure)
   const lead = (event.lead as Record<string, unknown>) ?? event;
   const showing = (event.showing as Record<string, unknown>) ?? {};
 
@@ -123,8 +147,12 @@ Deno.serve(async (req: Request) => {
     ? new Date(showing.scheduled_at as string).toISOString()
     : null;
 
+  // Issue 4: extract listing id for unit mapping
+  const showmojoListingId = String(
+    (event.listing as Record<string, unknown>)?.id ?? lead.listing_id ?? ""
+  ).trim() || null;
+
   if (!showmojoLeadId) {
-    // Can't deduplicate without a lead id; log and ack
     console.warn("showmojo-webhook: event has no lead id", action);
     return new Response("OK", { status: 200 });
   }
@@ -134,18 +162,61 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  // Build the upsert row; stage only advances if the new action maps to a stage
+  // Issue 5: check for duplicate event_id (idempotency)
+  if (eventId) {
+    const { data: existing } = await supabase
+      .from("leasing_pipeline")
+      .select("id, last_event_at")
+      .eq("showmojo_lead_id", showmojoLeadId)
+      .maybeSingle();
+
+    if (existing) {
+      // Out-of-order: skip if this event is older than the last processed event
+      if (existing.last_event_at && eventTimestamp <= existing.last_event_at) {
+        console.log(
+          `showmojo-webhook: skipping out-of-order event ${eventId} for lead ${showmojoLeadId}`
+        );
+        return new Response("OK", { status: 200 });
+      }
+    }
+  }
+
+  // Issue 4: resolve unit_id from showmojo_listing_id; unmatched → needs_review
+  let unitId: string | null = null;
+  let needsReview = false;
+  if (showmojoListingId) {
+    const { data: unit } = await supabase
+      .from("units")
+      .select("id")
+      .eq("showmojo_listing_id", showmojoListingId)
+      .maybeSingle();
+    if (unit) {
+      unitId = unit.id;
+    } else {
+      // Listing not mapped — route to exception queue
+      needsReview = true;
+      console.warn(
+        `showmojo-webhook: no unit matched for listing ${showmojoListingId}, flagging needs_review`
+      );
+    }
+  }
+
+  // Build the upsert row
   const upsertRow: Record<string, unknown> = {
     showmojo_lead_id: showmojoLeadId,
     prospect_name: prospectName,
     ...(email && { email }),
     ...(phone && { phone }),
+    ...(unitId && { unit_id: unitId }),
+    ...(needsReview && { needs_review: true }),
     ...(stage && { stage }),
     ...(showingAt && { showing_at: showingAt }),
     ...(stage === "application_received" || stage === "screening"
       ? { applied_at: new Date().toISOString() }
       : {}),
     ...(stage === "approved" ? { approved_at: new Date().toISOString() } : {}),
+    // Issue 5: record event timestamp for out-of-order detection
+    last_event_at: eventTimestamp,
   };
 
   const { error } = await supabase
