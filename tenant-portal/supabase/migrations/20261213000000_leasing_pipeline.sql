@@ -21,53 +21,54 @@ CREATE TYPE leasing_stage AS ENUM (
 );
 
 CREATE TABLE leasing_pipeline (
-  id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
-  prospect_name    text        NOT NULL,
+  id               uuid          PRIMARY KEY DEFAULT gen_random_uuid(),
+  prospect_name    text          NOT NULL,
   email            text,
   phone            text,
   -- unit_id may be NULL when ShowMojo listing is not yet mapped to a Modus unit.
-  unit_id          uuid        REFERENCES units(id) ON DELETE SET NULL,
+  unit_id          uuid          REFERENCES units(id) ON DELETE SET NULL,
   -- Landlord ownership boundary — always set, even when unit_id is NULL.
-  -- The Edge Function (service role) must supply this from auth context or
-  -- default it; for manual inserts it defaults to the authenticated user.
-  landlord_id      uuid        REFERENCES landlords(id) ON DELETE CASCADE,
+  landlord_id      uuid          REFERENCES landlords(id) ON DELETE CASCADE,
   stage            leasing_stage NOT NULL DEFAULT 'inquiry',
   showing_at       timestamptz,
   applied_at       timestamptz,
   approved_at      timestamptz,
   notes            text,
-  showmojo_lead_id text        UNIQUE,
+  -- showmojo_lead_id: stable ShowMojo lead identifier; one row per lead.
+  showmojo_lead_id text          UNIQUE,
   -- Idempotency: track the most recent ShowMojo event processed for this lead.
   -- Out-of-order events with last_event_at <= stored value are skipped.
   last_event_at    timestamptz,
   -- Exception queue: prospects with no matched Modus unit need manual review.
-  needs_review     boolean     NOT NULL DEFAULT false,
-  created_at       timestamptz NOT NULL DEFAULT now(),
-  updated_at       timestamptz NOT NULL DEFAULT now()
+  needs_review     boolean       NOT NULL DEFAULT false,
+  created_at       timestamptz   NOT NULL DEFAULT now(),
+  updated_at       timestamptz   NOT NULL DEFAULT now()
 );
 
 -- ── RLS ───────────────────────────────────────────────────────────────────────
 ALTER TABLE leasing_pipeline ENABLE ROW LEVEL SECURITY;
 
--- Issue 2 fix: ownership boundary is landlord_id, not the unit join.
+-- Ownership boundary is landlord_id.
 -- Owners see all prospects for their own landlord record.
+-- landlords.auth_user_id = auth.uid() is the correct link.
 CREATE POLICY "leasing_landlord_all" ON leasing_pipeline
   FOR ALL
   USING (
     landlord_id IN (
-      SELECT id FROM landlords WHERE owner_id = auth.uid()
+      SELECT id FROM landlords WHERE auth_user_id = auth.uid()
     )
   )
   WITH CHECK (
     landlord_id IN (
-      SELECT id FROM landlords WHERE owner_id = auth.uid()
+      SELECT id FROM landlords WHERE auth_user_id = auth.uid()
     )
   );
 
--- Issue 3 fix: managers can read and write leasing records for assigned properties.
+-- Managers can read leasing records for assigned properties.
 -- A prospect is accessible to a manager if the unit belongs to an assigned property,
 -- OR if unit_id is NULL but the landlord owns at least one property the manager is
 -- assigned to (for review-queue items).
+-- properties.owner_email = landlords.email is the correct join (no owner_id column).
 CREATE POLICY "leasing_manager_read" ON leasing_pipeline
   FOR SELECT
   USING (
@@ -84,7 +85,7 @@ CREATE POLICY "leasing_manager_read" ON leasing_pipeline
         SELECT 1
         FROM manager_property_assignments mpa
         JOIN properties p ON p.id = mpa.property_id
-        JOIN landlords l ON l.owner_id = p.owner_id
+        JOIN landlords l ON l.email = p.owner_email
         WHERE mpa.manager_user_id = auth.uid()
           AND l.id = leasing_pipeline.landlord_id
       )

@@ -137,33 +137,48 @@ export function ManagerInsurance() {
   );
 }
 
-// ── Leasing view ──────────────────────────────────────────────────────────
+// ── Leasing view — leasing_pipeline prospects for assigned properties ─────
+const STAGE_LABELS = {
+  vacancy: "Vacancy", inquiry: "Inquiry", showing_scheduled: "Showing Sched.",
+  showing_completed: "Showing Done", application_received: "Application",
+  screening: "Screening", approved: "Approved", lease_sent: "Lease Sent", move_in: "Move-In",
+};
+const STAGE_COLORS = {
+  inquiry: "#6AAEF0", showing_scheduled: "#F0A430", showing_completed: "#A78BFA",
+  application_received: "#C9A968", screening: "#F0A430", approved: "#72B02A",
+  lease_sent: "#C9A968", move_in: "#72B02A",
+};
+
 export function ManagerLeasing() {
-  const [tenants, setTenants] = useState([]);
+  const [prospects, setProspects] = useState([]);
   const [loading, setLoading] = useState(true);
-  const today = new Date();
   useEffect(() => {
-    supabase.from("tenants")
-      .select("id, name, lease_start, lease_end, units(unit_number, properties(name))")
-      .neq("status", "inactive").order("lease_end", { ascending: true })
-      .then(({ data }) => { setTenants(data || []); setLoading(false); });
+    // RLS restricts leasing_pipeline to prospects in this manager's assigned properties.
+    supabase
+      .from("leasing_pipeline")
+      .select("id, prospect_name, email, stage, showing_at, needs_review, created_at, units(unit_number, properties(name))")
+      .order("created_at", { ascending: false })
+      .then(({ data }) => { setProspects(data || []); setLoading(false); });
   }, []);
   return (
-    <PageShell title="Leasing & Renewals">
+    <PageShell title="Leasing Pipeline">
       {loading ? <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div> : (
         <DataTable
           columns={[
-            { key: "name", bold: true },
-            { key: "property", render: r => [r.units?.properties?.name, r.units?.unit_number && `Unit ${r.units.unit_number}`].filter(Boolean).join(" · "), sub: true },
-            { key: "start", render: r => r.lease_start ? new Date(r.lease_start).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—", flex: 0.7 },
-            { key: "end", flex: 0.7, render: r => {
-              if (!r.lease_end) return "—";
-              const days = Math.ceil((new Date(r.lease_end) - today) / 86400000);
-              const color = days < 0 ? C.red : days <= 30 ? C.red : days <= 90 ? C.amber : C.text;
-              return <span style={{ color }}>{new Date(r.lease_end).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</span>;
-            }},
+            { key: "prospect_name", bold: true },
+            { key: "property", render: r => [r.units?.properties?.name, r.units?.unit_number && `Unit ${r.units.unit_number}`].filter(Boolean).join(" · ") || "No unit mapped", sub: true },
+            { key: "stage", render: r => (
+              <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10,
+                background: `${STAGE_COLORS[r.stage] || C.textMuted}18`, color: STAGE_COLORS[r.stage] || C.textMuted }}>
+                {STAGE_LABELS[r.stage] || r.stage}
+              </span>
+            ), flex: 0.9 },
+            { key: "review", render: r => r.needs_review
+              ? <span style={{ fontSize: 11, fontWeight: 600, color: C.amber }}>Needs review</span>
+              : null, flex: 0.7 },
+            { key: "created_at", sub: true, flex: 0.7, render: r => new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) },
           ]}
-          rows={tenants.map(t => ({ ...t, _id: t.id }))}
+          rows={prospects.map(p => ({ ...p, _id: p.id }))}
         />
       )}
     </PageShell>

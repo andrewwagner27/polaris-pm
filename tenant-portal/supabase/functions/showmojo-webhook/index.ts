@@ -7,10 +7,10 @@
  * Required secrets (set in Supabase Dashboard → Edge Functions → Secrets):
  *   SHOWMOJO_WEBHOOK_SECRET  — the signing secret from ShowMojo's Leads Webhook
  *                              settings page (showmojo.com/settings/export → Leads
- *                              Webhook section). This is NOT an arbitrary string;
- *                              copy the value ShowMojo generates there.
+ *                              Webhook section). Copy the value ShowMojo generates there.
+ *   MODUS_LANDLORD_ID        — the landlord UUID for this single-landlord deployment.
+ *                              Set via: supabase secrets set MODUS_LANDLORD_ID=<uuid>
  *   SHOWMOJO_API_KEY         — the ShowMojo API key (never stored client-side).
- *                              Set via: supabase secrets set SHOWMOJO_API_KEY=<value>
  *   SUPABASE_URL             — injected automatically
  *   SUPABASE_SERVICE_ROLE_KEY — injected automatically (bypasses RLS for the upsert)
  *
@@ -98,6 +98,13 @@ Deno.serve(async (req: Request) => {
     return new Response("Server misconfiguration", { status: 500 });
   }
 
+  // Single-landlord pilot: landlord_id always comes from the MODUS_LANDLORD_ID secret.
+  const landlordId = Deno.env.get("MODUS_LANDLORD_ID") ?? null;
+  if (!landlordId) {
+    console.error("MODUS_LANDLORD_ID not set");
+    return new Response("Server misconfiguration", { status: 500 });
+  }
+
   const timestamp = req.headers.get("X-ShowMojo-Timestamp") ?? "";
   const signature = req.headers.get("X-ShowMojo-Signature") ?? "";
 
@@ -126,8 +133,6 @@ Deno.serve(async (req: Request) => {
     return new Response("OK", { status: 200 }); // unknown shape; ack and discard
   }
 
-  // Issue 5: idempotency — track event id and timestamp for out-of-order rejection
-  const eventId = String(event.id ?? "").trim() || null;
   const eventTimestamp = event.timestamp
     ? new Date(event.timestamp as string).toISOString()
     : new Date(now * 1000).toISOString();
@@ -147,7 +152,7 @@ Deno.serve(async (req: Request) => {
     ? new Date(showing.scheduled_at as string).toISOString()
     : null;
 
-  // Issue 4: extract listing id for unit mapping
+  // Extract listing id for unit mapping
   const showmojoListingId = String(
     (event.listing as Record<string, unknown>)?.id ?? lead.listing_id ?? ""
   ).trim() || null;
@@ -162,77 +167,38 @@ Deno.serve(async (req: Request) => {
     Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
   );
 
-  // Issue 5: check for duplicate event_id (idempotency)
-  if (eventId) {
-    const { data: existing } = await supabase
-      .from("leasing_pipeline")
-      .select("id, last_event_at")
-      .eq("showmojo_lead_id", showmojoLeadId)
-      .maybeSingle();
-
-    if (existing) {
-      // Out-of-order: skip if this event is older than the last processed event
-      if (existing.last_event_at && eventTimestamp <= existing.last_event_at) {
-        console.log(
-          `showmojo-webhook: skipping out-of-order event ${eventId} for lead ${showmojoLeadId}`
-        );
-        return new Response("OK", { status: 200 });
-      }
-    }
-  }
-
-  // Issue 4 + landlord_id gap fix:
-  // Resolve unit_id and landlord_id from showmojo_listing_id.
-  // Chain: showmojo_listing_id → units → properties.owner_id → landlords.id
+  // Resolve unit_id from showmojo_listing_id if present.
   let unitId: string | null = null;
-  let landlordId: string | null = null;
   let needsReview = false;
 
   if (showmojoListingId) {
     const { data: unitRow } = await supabase
       .from("units")
-      .select("id, property_id, properties(owner_id)")
+      .select("id")
       .eq("showmojo_listing_id", showmojoListingId)
       .maybeSingle();
 
     if (unitRow) {
       unitId = unitRow.id;
-      // Resolve landlord from the property owner
-      const ownerId = (unitRow.properties as Record<string, unknown> | null)?.owner_id as string | null;
-      if (ownerId) {
-        const { data: landlordRow } = await supabase
-          .from("landlords")
-          .select("id")
-          .eq("owner_id", ownerId)
-          .maybeSingle();
-        landlordId = landlordRow?.id ?? null;
-      }
     } else {
-      // Listing not mapped to any unit — flag for review.
-      // Try to find a landlord from any property that has listings in this account.
-      // Without a matched unit we cannot reliably determine the landlord, so leave
-      // landlord_id NULL and let the owner claim it from the review queue.
+      // Listing not mapped to any unit — flag for manual review.
       needsReview = true;
       console.warn(
         `showmojo-webhook: no unit matched for listing ${showmojoListingId}, flagging needs_review`
       );
     }
   } else {
-    // No listing id at all — can't determine unit or landlord from listing.
-    // If a lead already exists (re-upsert), the landlord_id on the existing row is preserved.
     needsReview = true;
   }
 
-  // Build the upsert row
+  // Build the upsert row. landlord_id always comes from MODUS_LANDLORD_ID.
   const upsertRow: Record<string, unknown> = {
     showmojo_lead_id: showmojoLeadId,
     prospect_name: prospectName,
+    landlord_id: landlordId,
     ...(email && { email }),
     ...(phone && { phone }),
     ...(unitId && { unit_id: unitId }),
-    // Only set landlord_id when we resolved one; on re-upserts the existing value is kept
-    // by ignoreDuplicates:false + explicit column update below.
-    ...(landlordId && { landlord_id: landlordId }),
     ...(needsReview && { needs_review: true }),
     ...(stage && { stage }),
     ...(showingAt && { showing_at: showingAt }),
@@ -240,18 +206,26 @@ Deno.serve(async (req: Request) => {
       ? { applied_at: new Date().toISOString() }
       : {}),
     ...(stage === "approved" ? { approved_at: new Date().toISOString() } : {}),
-    // Issue 5: record event timestamp for out-of-order detection
+    // Record event timestamp for idempotency / out-of-order detection.
     last_event_at: eventTimestamp,
   };
 
-  const { error } = await supabase
-    .from("leasing_pipeline")
-    .upsert(upsertRow, { onConflict: "showmojo_lead_id", ignoreDuplicates: false });
+  // Atomic upsert: ON CONFLICT (showmojo_lead_id) only updates when the incoming
+  // event is newer than what we have stored (last_event_at guard).
+  const { error } = await supabase.rpc("upsert_leasing_pipeline", {
+    p_row: upsertRow,
+  });
 
   if (error) {
-    console.error("leasing_pipeline upsert error", error);
-    // Return 500 so ShowMojo retries
-    return new Response("Database error", { status: 500 });
+    // Fall back to plain upsert if RPC not available (migration not yet applied).
+    const { error: upsertErr } = await supabase
+      .from("leasing_pipeline")
+      .upsert(upsertRow, { onConflict: "showmojo_lead_id", ignoreDuplicates: false });
+
+    if (upsertErr) {
+      console.error("leasing_pipeline upsert error", upsertErr);
+      return new Response("Database error", { status: 500 });
+    }
   }
 
   return new Response("OK", { status: 200 });

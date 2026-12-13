@@ -19,7 +19,7 @@ Deno.serve(async (req: Request) => {
     return json({ connected: false, error: "Method not allowed" }, 405);
   }
 
-  // Verify the caller is an authenticated Modus user (Supabase JWT)
+  // Verify the caller is an authenticated Modus landlord (Supabase JWT + role check)
   const authHeader = req.headers.get("Authorization") ?? "";
   const supabase = createClient(
     Deno.env.get("SUPABASE_URL")!,
@@ -31,19 +31,29 @@ Deno.serve(async (req: Request) => {
     return json({ connected: false, error: "Unauthorized" }, 401);
   }
 
+  // Restrict to landlord role only
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("role")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (profile?.role !== "landlord") {
+    return json({ connected: false, error: "Forbidden" }, 403);
+  }
+
   const apiKey = Deno.env.get("SHOWMOJO_API_KEY");
   if (!apiKey) {
     return json({ connected: false, error: "API key not configured" });
   }
 
-  // Use the listings endpoint as a lightweight liveness probe
-  // (small limit=1 so the response is fast and cheap)
+  // Use the listings endpoint as a lightweight liveness probe.
+  // ShowMojo API uses "Authorization: Token <key>" (not Bearer).
   try {
     const res = await fetch(
       "https://showmojo.com/api/v3/listings?limit=1",
       {
         headers: {
-          Authorization: `Bearer ${apiKey}`,
+          Authorization: `Token ${apiKey}`,
           Accept: "application/json",
         },
         signal: AbortSignal.timeout(10_000),

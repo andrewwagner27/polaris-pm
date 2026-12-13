@@ -485,6 +485,16 @@ export default function LandlordLeasing() {
         .eq("id", form.id);
       if (err) { setError(err.message); return; }
     } else {
+      // For manual inserts, resolve landlord_id from the authenticated user's profile.
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        const { data: landlord } = await supabase
+          .from("landlords")
+          .select("id")
+          .eq("auth_user_id", user.id)
+          .maybeSingle();
+        if (landlord?.id) row.landlord_id = landlord.id;
+      }
       const { error: err } = await supabase
         .from("leasing_pipeline")
         .insert(row);
