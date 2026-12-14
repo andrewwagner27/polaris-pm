@@ -12,7 +12,7 @@ import { GhostBtn, PrimaryBtn } from "./ui/Button";
 import ManagerDocuments from "./ManagerDocuments";
 
 const LONG = { month: "short", day: "numeric", year: "numeric" };
-const ACCENT = { expired: C.red, expiring: C.amber, no_document: C.amber, no_expiry: C.textSub, current: C.green };
+const ACCENT = { expired: C.red, expiring: C.amber, no_document: C.textSub, no_expiry: C.textSub, current: C.green };
 const addressOf = (p) => [p.address, p.city, p.state].filter(Boolean).join(", ");
 
 function Tenant({ tenant, onBack }) {
@@ -125,12 +125,12 @@ export default function ManagerPortfolio() {
       )}
       {tab === "insurance" && (
         <>
-          <p className="mw-note">“No document on file” means Modus has no proof either way. It doesn’t mean the tenant is uninsured.</p>
+          <p className="mw-note">“No document on file” means Modus has no proof either way. It doesn’t mean the tenant is uninsured. Renters insurance is optional.</p>
           {insured.length === 0 && <div className="mw-card"><Empty>No tenants on record.</Empty></div>}
           {insured.map(([k, list]) => (
             <Card key={k} title={INSURANCE[k].label} count={list.length}>
               {list.map((t) => <Row key={t.id} onClick={() => (INSURANCE[k].exception ? go(`/manager/inbox?tenant=${t.id}`) : setParams({ tenant: t.id }))} title={t.name}
-                sub={`${placeOf(t.unit)} · ${INSURANCE[k].note(t)}`} tag={INSURANCE[k].exception ? "Ask tenant" : "Current"} tagColor={ACCENT[k]}/>)}
+                sub={`${placeOf(t.unit)} · ${INSURANCE[k].note(t)}`} tag={INSURANCE[k].exception ? "Ask tenant" : k === "current" ? "Current" : null} tagColor={ACCENT[k]}/>)}
             </Card>
           ))}
         </>
