@@ -2,7 +2,9 @@
 // Release B: email management whenever the tenant AI records an escalation (including emergencies),
 // exactly once per escalation, and record the outcome on that escalation's ai_routing_logs row.
 //
-// - Recipient: api/_lib/recipients.js, purpose "escalation": ESCALATION_NOTIFY_EMAILS, else LANDLORD_EMAIL.
+// - Recipient: api/_lib/escalationAudience.js. Everyday escalations go to the property's assigned manager(s); drastic
+//   ones (emergency, injury, legal) go to the manager(s) and the owner. No manager → the owner, via recipients.js,
+//   purpose "escalation": ESCALATION_NOTIFY_EMAILS, else LANDLORD_EMAIL.
 //   Nothing is hard-coded: with neither configured nothing is sent and the outcome is recorded as
 //   failed (MANAGEMENT_RECIPIENT_NOT_CONFIGURED), so the Agent Center and the recap show it.
 // - Idempotency: one notification per tenant message (key "escalation:<message_id>"), and one payload per
@@ -29,6 +31,7 @@ import { sendEmailReliably } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
 import { sendSms } from "./sms.js";
 import { noticeTag } from "./ownerRouting.js";
+import { escalationAudience } from "./escalationAudience.js";
 
 export const APP_URL = SHARED_APP_URL;
 // A sibling row in one of these states owns this message's notification: "unconfirmed" may already have
@@ -59,7 +62,7 @@ export function escalationReason(classification, { humanRequested = false } = {}
   return detail ? `${reasons.join("; ")} (${detail})` : reasons.join("; ");
 }
 
-export function buildEscalationEmail({ propertyName, unitNumber, tenantName, message, reply, reason, intent, emergency, unrecorded = false }) {
+export function buildEscalationEmail({ propertyName, unitNumber, tenantName, message, reply, reason, intent, emergency, unrecorded = false, tenantId = null, toOwner = true, toManager = false }) {
   // eslint-disable-next-line no-control-regex -- removing control characters is the purpose
   const line = (v, max = 80) => String(v ?? "").replace(/[\u0000-\u001F\u007F]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
   const where = `${line(propertyName) || "Unknown property"} · Unit ${line(unitNumber, 20) || "?"}`;
@@ -67,7 +70,8 @@ export function buildEscalationEmail({ propertyName, unitNumber, tenantName, mes
     ? `${noticeTag("urgent_safety")} 🚨 EMERGENCY — ${where} — ${line(tenantName) || "Tenant"}`
     : `${noticeTag("action_required")} Tenant escalation — ${where} — ${line(tenantName) || "Tenant"}`;
   const agentCenter = `${APP_URL}/landlord/agent`;
-  const conversations = `${APP_URL}/landlord/messages`;
+  // A manager can't open the owner's pages; the manager inbox opens for both.
+  const conversations = toManager ? `${APP_URL}/manager/inbox${tenantId ? `?tenant=${encodeURIComponent(tenantId)}` : ""}` : `${APP_URL}/landlord/messages`;
   const row = (k, v) => `<tr><td style="padding:6px 0;color:#666;font-size:13px;width:120px;vertical-align:top">${k}</td><td style="padding:6px 0;font-size:13px;color:#111">${v}</td></tr>`;
   const quote = (v, color) => `<blockquote style="margin:0;padding:12px 16px;border-left:4px solid ${color};background:#f7f7f7;color:#222;white-space:pre-wrap">${escapeHtml(v)}</blockquote>`;
   const warning = unrecorded
@@ -92,7 +96,7 @@ export function buildEscalationEmail({ propertyName, unitNumber, tenantName, mes
     <p style="margin:18px 0 6px;font-weight:bold;font-size:13px">What the AI assistant replied</p>
     ${quote(reply, "#999")}
     <p style="margin:22px 0 0">
-      <a href="${agentCenter}" style="display:inline-block;padding:10px 18px;background:#7A5C2E;color:#fff;border-radius:6px;text-decoration:none;font-size:13px;margin-right:8px">Open Agent Center →</a>
+      ${toOwner ? `<a href="${agentCenter}" style="display:inline-block;padding:10px 18px;background:#7A5C2E;color:#fff;border-radius:6px;text-decoration:none;font-size:13px;margin-right:8px">Open Agent Center →</a>` : ""}
       <a href="${conversations}" style="display:inline-block;padding:10px 18px;background:#333;color:#fff;border-radius:6px;text-decoration:none;font-size:13px">Open Messages →</a>
     </p>
     <p style="margin:16px 0 0;font-size:11px;color:#888">Sign in to see the full conversation. This alert is sent once per tenant message.</p>
@@ -101,7 +105,7 @@ export function buildEscalationEmail({ propertyName, unitNumber, tenantName, mes
   const text = [subject, "", unrecorded ? "WARNING: this escalation could not be saved to the Agent Center. Handle it from this email." : null,
     `Property: ${propertyName || "Unknown"}`, `Unit: ${unitNumber || "?"}`, `Tenant: ${tenantName || "Unknown"}`, `Why: ${reason}`,
     intent ? `AI summary: ${intent}` : null, "", "Tenant's message:", String(message ?? ""), "", "What the AI assistant replied:", String(reply ?? ""), "",
-    `Agent Center: ${agentCenter}`, `Messages: ${conversations}`].filter((l) => l !== null).join("\n");
+    toOwner ? `Agent Center: ${agentCenter}` : null, `Messages: ${conversations}`].filter((l) => l !== null).join("\n");
   return { subject, html, text };
 }
 
@@ -220,7 +224,7 @@ export async function notifyEscalation({ db, send, sms = sendEmergencySms, log, 
     let payload = previous?.email && previous.email.subject && previous.email.html ? previous.email : null;
     let recipientSource = previous?.recipient_source ?? null;
     if (!payload) {
-      const to = managementRecipients(env);
+      const to = await escalationAudience({ db, propertyId: tenant?.units?.property_id || tenant?.units?.properties?.id, classification, message, env });
       if (!to.ok) {
         console.error("[escalation-notify]", to.error);
         notify = { status: "failed", key, recipients: [], error: to.code, at: now() };
@@ -229,6 +233,7 @@ export async function notifyEscalation({ db, send, sms = sendEmergencySms, log, 
           propertyName: tenant?.units?.properties?.name, unitNumber: tenant?.units?.unit_number, tenantName: tenant?.name,
           message, reply, intent: classification?.intent_summary, emergency, unrecorded: !log?.id,
           reason: escalationReason(classification, { humanRequested }),
+          tenantId: tenant?.id, toOwner: to.toOwner, toManager: to.source.startsWith("PROPERTY_MANAGER"),
         });
         payload = { to: to.recipients, subject: email.subject, html: email.html, text: email.text };
         recipientSource = to.source;
@@ -263,8 +268,8 @@ export async function notifyEscalation({ db, send, sms = sendEmergencySms, log, 
       await recordOutcome(db, log, notify);
       const smsResult = await claimAndSendSms({ db, log, messageId, sms, body, env, now });
       if (smsResult.status !== "duplicate") notify.sms = smsResult;
-    } else if (!previous?.sms) {
-      // Non-emergency escalation: landlord SMS, fire once (idempotency via previous?.sms replay guard).
+    } else if (!previous?.sms && recipientSource !== "PROPERTY_MANAGER") {
+      // Non-emergency escalation that involves the owner (the manager alone handles the rest): landlord SMS, fire once (idempotency via previous?.sms replay guard).
       const body = smsBody(["[Modus] Tenant escalation", where, tenant?.name, `Needs your attention: ${APP_URL}/landlord/agent`]);
       const r = await sendSms({ body, env });
       notify.sms = { ...r, at: now() };

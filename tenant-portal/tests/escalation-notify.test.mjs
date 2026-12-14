@@ -5,7 +5,7 @@
 // Unit tests of api/_lib/escalationNotify.js plus end-to-end runs of the real /api/classify-and-route
 // handler against fake OpenAI, Resend and database. No network.
 
-import { test, describe, beforeEach } from "node:test";
+import { test, describe, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
@@ -72,7 +72,7 @@ function from(table) {
   const rows = (db[table] ||= []); const filters = []; let op = null, payload = null;
   // PostgREST column paths: "raw_openai_response->notify->sms" walks JSON; a missing key is SQL NULL.
   const at = (r, path) => path.split(/->>?/).reduce((o, k) => (o == null ? undefined : o[k]), r);
-  const match = () => rows.filter((r) => filters.every(([k, v, op2]) => (op2 === "is" ? (v === null ? at(r, k) == null : at(r, k) === v) : r[k] === v)));
+  const match = () => rows.filter((r) => filters.every(([k, v, op2]) => (op2 === "in" ? v.includes(r[k]) : op2 === "is" ? (v === null ? at(r, k) == null : at(r, k) === v) : r[k] === v)));
   const run = (single) => {
     if (op === "insert") { const row = { id: `${table}-${++seq}`, created_at: new Date().toISOString(), ...payload }; rows.push(row); op = null; return { data: row, error: null }; }
     if (op === "update") { const m = match(); m.forEach((r) => Object.assign(r, structuredClone(payload))); op = null; return { data: m, error: null }; }
@@ -81,6 +81,7 @@ function from(table) {
   const b = {
     select: () => b, order: () => b, limit: () => b, gte: () => b,
     eq: (k, v) => { filters.push([k, v]); return b; },
+    in: (k, v) => { filters.push([k, v, "in"]); return b; },
     is: (k, v) => { filters.push([k, v, "is"]); return b; },
     insert: (row) => { op = "insert"; payload = row; return b; },
     update: (f) => { op = "update"; payload = f; return b; },
@@ -91,6 +92,8 @@ function from(table) {
 }
 supabaseAdmin.from = from;
 supabaseAdmin.rpc = async () => ({ data: { ledger_active: false }, error: null });
+const logins = { "mgr-1": "manager@example.com", "mgr-2": "other.manager@example.com" };
+supabaseAdmin.auth.admin = { getUserById: async (id) => (logins[id] ? { data: { user: { id, email: logins[id] } }, error: null } : { data: { user: null }, error: { message: "not found" } }) };
 supabaseAdmin.auth.getUser = async () => ({ data: { user: { id: U } }, error: null });
 
 const base = { tier: "TIER3_MAINTENANCE", category: "GENERAL_INQUIRY", confidence: 0.9, urgency: "LOW", intent_summary: "Tenant asks something",
@@ -511,5 +514,59 @@ describe("wiring", () => {
     for (const f of ["api/cron.js", "api/admin.js", "api/_lib/dispatchVendor.js", "api/stripe-webhook.js"]) {
       assert.doesNotMatch(readFileSync(new URL(`../${f}`, import.meta.url), "utf8"), /notifyEscalation/, f);
     }
+  });
+});
+
+describe("who is emailed: the property's manager for everyday matters, manager and owner for drastic ones", () => {
+  const OWNER = "owner@example.com", MGR = "manager@example.com";
+  let savedOwner, savedList;
+
+  beforeEach(() => {
+    seed(); savedOwner = process.env.LANDLORD_EMAIL; savedList = process.env.ESCALATION_NOTIFY_EMAILS;
+    process.env.LANDLORD_EMAIL = OWNER; delete process.env.ESCALATION_NOTIFY_EMAILS;
+    db.profiles.push({ id: "mgr-1", role: "manager" }, { id: "mgr-2", role: "manager" });
+    db.manager_property_assignments = [{ manager_user_id: "mgr-1", property_id: P }, { manager_user_id: "mgr-2", property_id: "another-property" }];
+  });
+  afterEach(() => { for (const [k, v] of [["LANDLORD_EMAIL", savedOwner], ["ESCALATION_NOTIFY_EMAILS", savedList]]) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+  const recipients = () => notifyOf(db.ai_routing_logs.at(-1)).recipients.slice().sort();
+
+  test("a question the AI couldn't answer → only this property's manager, with a link they can open", async () => {
+    await ask("Can I paint my bedroom?", "m1", { escalate_to_landlord: true });
+    const n = notifyOf(db.ai_routing_logs[0]);
+    assert.deepEqual(n.recipients, [MGR]);
+    assert.equal(n.status, "sent");
+    assert.equal(resend.sent.length, 1);
+    assert.match(n.email.html, /\/manager\/inbox\?tenant=/);
+    assert.doesNotMatch(n.email.html, /landlord\/agent|landlord\/messages/);
+    assert.equal(n.sms, undefined, "the owner isn't texted either");
+  });
+  test("emergency → manager and owner", async () => {
+    await ask("I smell gas in my apartment", "m1");
+    assert.deepEqual(recipients(), [MGR, OWNER]);
+    assert.match(notifyOf(db.ai_routing_logs[0]).email.html, /landlord\/agent/);
+  });
+  test("injury or legal threat → manager and owner; a plain lease question is not a legal threat", async () => {
+    await ask("My guest slipped on the stairs and got hurt", "m1", { escalate_to_landlord: true });
+    assert.deepEqual(recipients(), [MGR, OWNER]);
+    await ask("Fix this or I'm calling my lawyer", "m2", { escalate_to_landlord: true, category: "LEASE_LEGAL" });
+    assert.deepEqual(recipients(), [MGR, OWNER]);
+    await ask("When does my lease end and can I talk to someone?", "m3", { escalate_to_landlord: true, category: "LEASE_LEGAL" });
+    assert.deepEqual(recipients(), [MGR]);
+  });
+  test("no manager, a revoked manager, or a failed lookup → the owner, never nobody", async () => {
+    db.manager_property_assignments = [];
+    await ask("person please", "m1", { escalate_to_landlord: true });
+    assert.deepEqual(recipients(), [OWNER]);
+    db.manager_property_assignments = [{ manager_user_id: "mgr-1", property_id: P }]; db.profiles.find((p) => p.id === "mgr-1").role = "tenant";
+    await ask("person please", "m2", { escalate_to_landlord: true });
+    assert.deepEqual(recipients(), [OWNER]);
+    db.profiles.find((p) => p.id === "mgr-1").role = "manager"; db.manager_property_assignments = [{ manager_user_id: "no-login", property_id: P }]; db.profiles.push({ id: "no-login", role: "manager" });
+    await ask("person please", "m3", { escalate_to_landlord: true });
+    assert.deepEqual(recipients(), [OWNER]);
+  });
+  test("drastic with no owner address configured still reaches the manager", async () => {
+    delete process.env.LANDLORD_EMAIL;
+    await ask("There is a fire in my kitchen", "m1");
+    assert.deepEqual(recipients(), [MGR]);
   });
 });
