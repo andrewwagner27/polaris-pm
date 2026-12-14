@@ -35,7 +35,6 @@ export function waitLabel(iso, now = new Date()) {
   return h < 1 ? "under an hour" : h < 48 ? `${h} ${h === 1 ? "hour" : "hours"}` : `${Math.floor(h / 24)} days`;
 }
 export const money = (cents) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
-const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // ── Joining and scoping ────────────────────────────────────────────────────
 // raw = rows as the database returned them (RLS already limited them to this manager's properties).
