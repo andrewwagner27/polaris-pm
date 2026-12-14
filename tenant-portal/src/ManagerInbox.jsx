@@ -1,242 +1,121 @@
 /**
- * Manager Inbox — tenant conversations with context (unit, lease status).
- * Unanswered threads surface first. Wraps the existing ManagerMessages logic.
+ * Manager Inbox: tenant conversations, those waiting for a reply first, with the context needed to answer
+ * (open repairs, rent on record, lease). ?tenant=<id> opens a conversation directly.
  */
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
-import ManagerLayout from "./ManagerLayout";
+import { useManagerData } from "./lib/managerData";
+import { INSURANCE, RENT, insuranceStatus, isClosed, leaseStatus, messageFrom, placeOf, rentRows, waitLabel } from "./lib/managerWorkspace";
+import { Avatar, Chips, Empty, LoadProblems, Row } from "./ui/manager";
+import { GhostBtn, PrimaryBtn } from "./ui/Button";
 
-function Avatar({ name, size = 36 }) {
-  const initials = name?.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+const stamp = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const AUTHOR = { tenant: "", staff: "Management", ai: "Modus assistant" };
+const PREFIX = { tenant: "", staff: "Management: ", ai: "Assistant: " };
+
+function Thread({ thread, onBack }) {
+  const { ws, user, now, errors, reload } = useManagerData();
+  const go = useNavigate();
+  const { tenant, messages } = thread;
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const list = useRef(null);
+  useEffect(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; }, [messages.length]);
+
+  const tickets = ws.tickets.filter((t) => t.tenant_id === tenant.id && !isClosed(t));
+  const rent = errors.payments ? null : rentRows(ws, now).find((r) => r.unit.id === tenant.unit_id);
+  const lease = leaseStatus(tenant, now), ins = insuranceStatus(tenant, now);
+  const profile = `/manager/portfolio?tenant=${tenant.id}`;
+
+  async function send() {
+    const body = text.trim();
+    if (!body || sending || !user) return;
+    setSending(true); setError("");
+    // recipient_id is required: without it the database refuses the message and the tenant would never see it.
+    const { error: err } = await supabase.from("messages").insert({ tenant_id: tenant.id, sender_id: user.id, recipient_id: tenant.user_id, body, read: false });
+    setSending(false);
+    if (err) { setError("Your message wasn’t sent. Check your connection and try again."); return; }
+    setText("");
+    await reload("messages");
+  }
+
   return (
-    <div style={{ width: size, height: size, borderRadius: "50%", background: "rgba(106,174,240,0.15)", border: "1px solid rgba(106,174,240,0.25)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: size * 0.33, fontWeight: 600, color: C.blue, flexShrink: 0 }}>
-      {initials}
-    </div>
+    <section className="mw-thread" aria-label={`Conversation with ${tenant.name}`}>
+      <header>
+        <span className="mw-back"><GhostBtn small onClick={onBack}>All messages</GhostBtn></span>
+        <Avatar name={tenant.name} size={38}/>
+        <div><h2>{tenant.name}</h2><p>{placeOf(tenant.unit)}</p></div>
+      </header>
+      <div className="mw-context" role="group" aria-label="Tenant details">
+        <button type="button" onClick={() => go(profile)}>Tenant profile</button>
+        {tickets.slice(0, 3).map((t) => <button key={t.id} type="button" onClick={() => go(`/manager/maintenance/${t.id}`)}>Repair: {t.title}</button>)}
+        {rent && <button type="button" onClick={() => go("/manager/rent?view=all")} style={rent.exception ? { color: C.amber } : undefined}>Rent: {RENT[rent.status].label.toLowerCase()}</button>}
+        {lease && <button type="button" onClick={() => go(profile)}>Lease: {lease.label.toLowerCase()}</button>}
+        {INSURANCE[ins].exception && <button type="button" onClick={() => go("/manager/portfolio?tab=insurance")}>Insurance: {INSURANCE[ins].label.toLowerCase()}</button>}
+      </div>
+      <div className="mw-scroll" ref={list}>
+        <div className="mw-bubbles">
+          {messages.length === 0 && <p className="mw-empty">{errors.messages ? "Messages didn’t load." : `No messages with ${tenant.name} in the last six months.`}</p>}
+          {messages.map((m) => {
+            const from = messageFrom(m, tenant);
+            const who = from === "staff" && m.sender_id === user?.id ? "You" : AUTHOR[from];
+            return <div key={m.id} className="mw-bubble" data-from={from}>{m.body}<small>{[who, stamp(m.created_at), m.source === "sms" && "by text"].filter(Boolean).join(" · ")}</small></div>;
+          })}
+        </div>
+      </div>
+      {tenant.user_id ? (
+        <div>
+          {error && <p className="mw-error" role="alert" style={{ padding: "8px 20px 0" }}>{error}</p>}
+          <div className="mw-reply">
+            <textarea rows={2} value={text} aria-label={`Reply to ${tenant.name}`} placeholder={`Reply to ${tenant.name}`} onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}/>
+            <PrimaryBtn onClick={send} disabled={sending || !text.trim()}>{sending ? "Sending…" : "Send"}</PrimaryBtn>
+          </div>
+        </div>
+      ) : <p className="mw-empty">{tenant.name} hasn’t set up a Modus login yet, so messages can’t be delivered here.{tenant.phone ? ` Call ${tenant.phone}.` : ""}</p>}
+    </section>
   );
-}
-
-function StatusPill({ label, color }) {
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 7px", borderRadius: 10, background: `${color}18`, color }}>{label}</span>;
 }
 
 export default function ManagerInbox() {
-  const [threads, setThreads]       = useState([]);
-  const [selected, setSelected]     = useState(null);
-  const [messages, setMessages]     = useState([]);
-  const [replyText, setReplyText]   = useState("");
-  const [sending, setSending]       = useState(false);
-  const [loading, setLoading]       = useState(true);
-  const [myUserId, setMyUserId]     = useState(null);
-  const [search, setSearch]         = useState("");
-  const [unreadCounts, setUnreadCounts] = useState({});
-  const bottomRef = useRef(null);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => setMyUserId(user?.id));
-  }, []);
-
-  const loadThreads = useCallback(async () => {
-    const [{ data: tenants }, { data: unread }] = await Promise.all([
-      supabase.from("tenants")
-        .select("id, name, email, status, lease_end, units(unit_number, properties(name))")
-        .neq("status", "inactive")
-        .order("name"),
-      supabase.from("messages")
-        .select("tenant_id")
-        .eq("read", false)
-        .is("sender_id", null),
-    ]);
-    const counts = {};
-    (unread || []).forEach(m => { counts[m.tenant_id] = (counts[m.tenant_id] || 0) + 1; });
-    setUnreadCounts(counts);
-    // Sort: unread first, then by name
-    const sorted = (tenants || []).sort((a, b) => {
-      const ua = counts[a.id] || 0, ub = counts[b.id] || 0;
-      if (ua !== ub) return ub - ua;
-      return a.name?.localeCompare(b.name);
-    });
-    setThreads(sorted);
-    setLoading(false);
-  }, []);
-
-  useEffect(() => { void loadThreads(); }, [loadThreads]);
-
-  const loadMessages = useCallback(async (tenantId) => {
-    const { data } = await supabase.from("messages")
-      .select("id, body, created_at, sender_id, read")
-      .eq("tenant_id", tenantId)
-      .order("created_at", { ascending: true });
-    if (data) setMessages(data);
-    await supabase.from("messages").update({ read: true }).eq("tenant_id", tenantId).eq("read", false);
-    setUnreadCounts(prev => ({ ...prev, [tenantId]: 0 }));
-  }, []);
-
-  useEffect(() => {
-    if (!selected) return;
-    void loadMessages(selected.id);
-    const ch = supabase.channel(`mgr-inbox-${selected.id}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: `tenant_id=eq.${selected.id}` },
-        () => loadMessages(selected.id))
-      .subscribe();
-    return () => supabase.removeChannel(ch);
-  }, [selected, loadMessages]);
-
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
-
-  async function sendReply() {
-    if (!replyText.trim() || !selected || sending) return;
-    setSending(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    await supabase.from("messages").insert({
-      tenant_id: selected.id,
-      body: replyText.trim(),
-      sender_id: user.id,
-      read: false,
-    });
-    setReplyText("");
-    await loadMessages(selected.id);
-    setSending(false);
-  }
-
-  const today = new Date();
-  function leaseTag(t) {
-    if (!t.lease_end) return null;
-    const days = Math.ceil((new Date(t.lease_end) - today) / 86400000);
-    if (days < 0) return { label: "Lease expired", color: C.red };
-    if (days <= 30) return { label: `${days}d left`, color: C.red };
-    if (days <= 90) return { label: `${days}d left`, color: C.amber };
-    return null;
-  }
-
-  const filtered = threads.filter(t =>
-    !search ||
-    t.name?.toLowerCase().includes(search.toLowerCase()) ||
-    t.units?.unit_number?.toLowerCase().includes(search.toLowerCase()) ||
-    t.units?.properties?.name?.toLowerCase().includes(search.toLowerCase())
-  );
-
-  const totalUnread = Object.values(unreadCounts).reduce((a, b) => a + b, 0);
+  const { threads, loading, now, errors } = useManagerData();
+  const [params, setParams] = useSearchParams();
+  const [view, setView] = useState("all");
+  const [search, setSearch] = useState("");
+  const openId = params.get("tenant");
+  const open = threads.find((t) => t.tenant.id === openId) || null;
+  const waiting = threads.filter((t) => t.state === "needs_reply");
+  const q = search.trim().toLowerCase();
+  const list = (view === "waiting" ? waiting : threads)
+    .filter((t) => !q || [t.tenant.name, placeOf(t.tenant.unit), t.tenant.email].some((v) => v?.toLowerCase().includes(q)));
 
   return (
-    <ManagerLayout unreadMessages={totalUnread}>
-      <div style={{ display: "flex", height: "100vh", overflow: "hidden" }}>
-        {/* Thread list */}
-        <div style={{ width: 300, borderRight: `1px solid ${C.border}`, display: "flex", flexDirection: "column", background: C.surface, flexShrink: 0 }}>
-          <div style={{ padding: "18px 16px 12px", borderBottom: `1px solid ${C.border}` }}>
-            <h1 style={{ fontSize: 17, fontWeight: 600, color: C.text, margin: "0 0 10px" }}>
-              Inbox {totalUnread > 0 && <span style={{ fontSize: 12, fontWeight: 600, padding: "2px 7px", borderRadius: 10, background: `${C.red}18`, color: C.red, marginLeft: 6 }}>{totalUnread}</span>}
-            </h1>
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search tenants…"
-              style={{ width: "100%", background: C.raised, border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 10px", fontSize: 12, color: C.text, fontFamily: "var(--m-font)", outline: "none" }}
-            />
-          </div>
-          <div style={{ flex: 1, overflowY: "auto" }}>
-            {loading ? (
-              <div style={{ padding: 20, color: C.textSub, fontSize: 13 }}>Loading…</div>
-            ) : filtered.length === 0 ? (
-              <div style={{ padding: 20, color: C.textSub, fontSize: 13 }}>No tenants found</div>
-            ) : filtered.map(t => {
-              const unread = unreadCounts[t.id] || 0;
-              const lt = leaseTag(t);
-              const isActive = selected?.id === t.id;
-              return (
-                <div key={t.id}
-                  style={{ padding: "12px 16px", borderBottom: `1px solid ${C.border}`, cursor: "pointer", background: isActive ? C.goldDim : "transparent", transition: "background 0.1s" }}
-                  onMouseOver={e => !isActive && (e.currentTarget.style.background = C.raised)}
-                  onMouseOut={e => !isActive && (e.currentTarget.style.background = "transparent")}
-                  onClick={() => setSelected(t)}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <Avatar name={t.name} size={36}/>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                        <span style={{ fontSize: 13, fontWeight: unread > 0 ? 700 : 500, color: isActive ? C.action : C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.name}</span>
-                        {unread > 0 && <span style={{ minWidth: 18, height: 18, borderRadius: 9, background: C.red, color: "#fff", fontSize: 10, fontWeight: 700, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 4px", flexShrink: 0 }}>{unread}</span>}
-                      </div>
-                      <div style={{ fontSize: 11, color: C.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                        {[t.units?.properties?.name, t.units?.unit_number && `Unit ${t.units.unit_number}`].filter(Boolean).join(" · ") || "No unit"}
-                      </div>
-                      {lt && <StatusPill label={lt.label} color={lt.color}/>}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+    <div className="mw-inbox" data-open={!!open}>
+      <div className="mw-threads">
+        <header>
+          <h1>Inbox</h1>
+          <input className="mw-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name or unit" aria-label="Search conversations"/>
+          <Chips label="Filter conversations" active={view} onChange={setView} options={[{ key: "all", label: "Everyone" }, { key: "waiting", label: "Needs a reply", count: waiting.length }]}/>
+          <LoadProblems/>
+        </header>
+        <div className="mw-scroll">
+          {loading ? <Empty>Loading conversations…</Empty>
+            : list.length === 0 ? <Empty>{q ? "No one matches that search." : view === "waiting" && !errors.messages ? "Every tenant has a reply." : "No conversations to show."}</Empty>
+            : list.map((t) => (
+              <Row key={t.tenant.id} selected={t.tenant.id === openId} onClick={() => setParams({ tenant: t.tenant.id })} lead={<Avatar name={t.tenant.name}/>}
+                title={t.tenant.name} sub={t.last ? `${PREFIX[t.lastFrom]}${t.last.body || ""}` : placeOf(t.tenant.unit)}
+                tag={t.state === "needs_reply" ? waitLabel(t.waitingSince, now) : t.state === "ai_replied" ? "AI replied" : null} tagColor={t.state === "needs_reply" ? C.amber : C.textSub}/>
+            ))}
         </div>
-
-        {/* Message pane */}
-        {selected ? (
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
-            {/* Header */}
-            <div style={{ padding: "14px 20px", borderBottom: `1px solid ${C.border}`, background: C.surface, display: "flex", alignItems: "center", gap: 12 }}>
-              <Avatar name={selected.name} size={38}/>
-              <div>
-                <div style={{ fontSize: 15, fontWeight: 600, color: C.text }}>{selected.name}</div>
-                <div style={{ fontSize: 12, color: C.textSub }}>
-                  {[selected.units?.properties?.name, selected.units?.unit_number && `Unit ${selected.units.unit_number}`, selected.email].filter(Boolean).join(" · ")}
-                </div>
-              </div>
-              {leaseTag(selected) && <StatusPill label={leaseTag(selected).label} color={leaseTag(selected).color}/>}
-            </div>
-
-            {/* Messages */}
-            <div style={{ flex: 1, overflowY: "auto", padding: "16px 20px", display: "flex", flexDirection: "column", gap: 10 }}>
-              {messages.length === 0 && (
-                <div style={{ textAlign: "center", color: C.textSub, fontSize: 13, marginTop: 40 }}>No messages yet</div>
-              )}
-              {messages.map(m => {
-                const isManager = !!m.sender_id;
-                return (
-                  <div key={m.id} style={{ display: "flex", justifyContent: isManager ? "flex-end" : "flex-start" }}>
-                    <div style={{
-                      maxWidth: "72%", padding: "9px 13px", borderRadius: isManager ? "12px 12px 4px 12px" : "12px 12px 12px 4px",
-                      background: isManager ? C.goldDim : C.surface,
-                      border: `1px solid ${isManager ? C.action + "30" : C.border}`,
-                      fontSize: 13, color: C.text, lineHeight: 1.5,
-                    }}>
-                      {m.body}
-                      <div style={{ fontSize: 10, color: C.textMuted, marginTop: 4, textAlign: isManager ? "right" : "left" }}>
-                        {new Date(m.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })} · {new Date(m.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-              <div ref={bottomRef}/>
-            </div>
-
-            {/* Reply bar */}
-            <div style={{ padding: "12px 20px", borderTop: `1px solid ${C.border}`, background: C.surface }}>
-              <div style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
-                <textarea
-                  value={replyText}
-                  onChange={e => setReplyText(e.target.value)}
-                  onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); sendReply(); } }}
-                  placeholder="Reply to tenant… (Enter to send)"
-                  rows={2}
-                  style={{ flex: 1, background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 8, padding: "9px 12px", fontSize: 13, color: C.text, fontFamily: "var(--m-font)", resize: "none", outline: "none" }}
-                />
-                <button onClick={sendReply} disabled={sending || !replyText.trim()}
-                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)", opacity: sending || !replyText.trim() ? 0.5 : 1, alignSelf: "flex-end" }}>
-                  Send
-                </button>
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 12 }}>
-            <svg width={40} height={40} viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: C.textMuted }}>
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-            </svg>
-            <div style={{ fontSize: 14, color: C.textSub }}>Select a tenant to view messages</div>
-          </div>
-        )}
       </div>
-    </ManagerLayout>
+      {open ? <Thread key={open.tenant.id} thread={open} onBack={() => setParams({})}/> : (
+        <div className="mw-thread" style={{ alignItems: "center", justifyContent: "center", color: C.textSub }}>
+          {waiting.length ? `${waiting.length} ${waiting.length === 1 ? "tenant is" : "tenants are"} waiting for a reply. Choose a conversation.` : "Choose a conversation."}
+        </div>
+      )}
+    </div>
   );
 }

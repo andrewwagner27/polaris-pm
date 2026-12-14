@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
 import { PropertyScopeProvider, usePropertyScope } from "./lib/propertyScope";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
@@ -11,16 +11,14 @@ import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
 
 // Manager workspace
 import ProtectedManagerRoute    from "./ProtectedManagerRoute";
+import ManagerLayout            from "./ManagerLayout";
 import ManagerDashboard         from "./ManagerDashboard";
 import ManagerMaintenance       from "./ManagerMaintenance";
-import ManagerMessages          from "./ManagerMessages";
 import ManagerInbox             from "./ManagerInbox";
-import ManagerTenants           from "./ManagerTenants";
-import ManagerApprovals         from "./ManagerApprovals";
 import ManagerPortfolio         from "./ManagerPortfolio";
 import ManagerRentView          from "./ManagerRentView";
 import ManagerTasksApprovals    from "./ManagerTasksApprovals";
-import { ManagerLeasing } from "./ManagerStubs";
+import ManagerLeasing           from "./ManagerLeasing";
 
 // Landlord
 import LandlordLogin          from "./LandlordLogin";
@@ -186,7 +184,7 @@ export default function App() {
         {/* Manager workspace */}
         <Route path="/manager/login" element={<LandlordLogin managerMode/>}/>
         <Route element={<ProtectedManagerRoute/>}>
-          <Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>
+          <Route element={<ManagerLayout/>}>
             {/* Core 7-destination nav */}
             <Route path="/manager"                  element={<ManagerDashboard/>}/>
             <Route path="/manager/inbox"            element={<ManagerInbox/>}/>
@@ -198,11 +196,11 @@ export default function App() {
             <Route path="/manager/tasks"            element={<ManagerTasksApprovals/>}/>
             {/* Legacy redirects — preserve old deep links */}
             <Route path="/manager/messages"         element={<Navigate to="/manager/inbox" replace/>}/>
-            <Route path="/manager/tenants"          element={<Navigate to="/manager/portfolio" replace/>}/>
+            <Route path="/manager/tenants"          element={<Navigate to="/manager/portfolio?tab=tenants" replace/>}/>
             <Route path="/manager/properties"       element={<Navigate to="/manager/portfolio" replace/>}/>
-            <Route path="/manager/insurance"        element={<Navigate to="/manager/portfolio" replace/>}/>
-            <Route path="/manager/inspections"      element={<Navigate to="/manager/maintenance" replace/>}/>
-            <Route path="/manager/approvals"        element={<Navigate to="/manager/tasks" replace/>}/>
+            <Route path="/manager/insurance"        element={<Navigate to="/manager/portfolio?tab=insurance" replace/>}/>
+            <Route path="/manager/inspections"      element={<Navigate to="/manager/maintenance?tab=inspections" replace/>}/>
+            <Route path="/manager/approvals"        element={<Navigate to="/manager/tasks?tab=approvals" replace/>}/>
           </Route>
         </Route>
 

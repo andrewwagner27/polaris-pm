@@ -1,372 +1,164 @@
 /**
- * Manager workspace home screen.
- * Shows a priority action queue: urgent maintenance, unanswered messages,
- * overdue rent, lease expirations, insurance gaps, and pending approvals.
- * For single-property managers, goes straight to that property's work.
- * For multi-property, shows aggregate counts + property selector.
+ * Manager Home: the operations command center. It answers one question first: what needs me, in what order?
+ * Every line comes from a live record and opens the place where it gets done. Sections with nothing in them collapse
+ * into one quiet line instead of taking up a card.
  */
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
-import { usePropertyScope, ALL } from "./lib/propertyScope";
-import ManagerLayout from "./ManagerLayout";
+import { useManagerData } from "./lib/managerData";
+import { APPROVAL_KIND, LEASING_STAGES, QUEUE_KINDS, approvalTurn, daysUntil, dueLabel, fmtDay, fmtTime, money, placeOf, prospectStep, vacancies, waitLabel } from "./lib/managerWorkspace";
+import { Card, Icon, Page, Row, SEVERITY, Skeleton, Tag } from "./ui/manager";
+import { GhostBtn, PrimaryBtn } from "./ui/Button";
 
-// ── Shared primitives ─────────────────────────────────────────────────────
-function Card({ children, style }) {
+const KIND_ICON = { maintenance: "maintenance", message: "message", rent: "rent", approval: "approval", leasing: "leasing", lease: "lease", insurance: "insurance" };
+const TOP = 8;
+const things = (n) => `${n} ${n === 1 ? "thing" : "things"}`;
+
+function headline(queue, failed) {
+  const [urgent, today] = [0, 1].map((s) => queue.filter((i) => i.severity === s).length);
+  if (urgent) return `${things(urgent)} can’t wait${today ? `, and ${today} more for today` : ""}`;
+  if (today) return `${things(today)} to do today`;
+  if (failed) return "Some information didn’t load";
+  return queue.length ? "Nothing urgent today" : "You’re all caught up";
+}
+
+function Summary({ s, errors, openCount, go }) {
+  const leasesOk = !errors.units && !errors.tenants, rentOk = leasesOk && !errors.payments;
   return (
-    <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", ...style }}>
-      {children}
+    <div className="mw-sum" role="group" aria-label="Portfolio summary">
+      <button type="button" onClick={() => go("/manager/portfolio")}>
+        <span>Occupancy</span><b>{leasesOk && s.occupancyPct != null ? `${s.occupancyPct}%` : "—"}</b><small>{s.occupied} of {s.units} units</small>
+      </button>
+      <button type="button" onClick={() => go("/manager/leasing")}>
+        <span>Vacant</span><b>{leasesOk ? s.vacant : "—"}</b><small>{s.vacant === 0 ? "Fully leased" : s.vacant === 1 ? "unit to fill" : "units to fill"}</small>
+      </button>
+      <button type="button" onClick={() => go("/manager/rent")}>
+        <span>Rent received this month</span>
+        <b>{rentOk ? money(s.collected) : "—"}</b>
+        {rentOk && s.expected > 0 && <div className="mw-meter" aria-hidden="true"><i style={{ width: `${s.collectedPct}%` }}/><i style={{ width: `${(s.processing / s.expected) * 100}%` }}/></div>}
+        <small>{!rentOk ? "Payments didn’t load" : s.expected > 0 ? `${s.collectedPct}% of ${money(s.expected)} rent on file${s.processing ? `, ${money(s.processing)} processing` : ""}` : "No rent on file"}</small>
+      </button>
+      <button type="button" onClick={() => document.getElementById("attention")?.scrollIntoView({ behavior: "smooth" })}>
+        <span>Open exceptions</span><b>{openCount}</b><small>{s.rentExceptions > 0 ? `${s.rentExceptions} about rent` : "across your properties"}</small>
+      </button>
     </div>
   );
 }
 
-function SectionHeader({ title, count, action }) {
+function Queue({ queue, go, failed }) {
+  const [kind, setKind] = useState("all");
+  const [all, setAll] = useState(false);
+  const counts = {};
+  for (const i of queue) counts[i.kind] = (counts[i.kind] || 0) + 1;
+  const active = counts[kind] ? kind : "all";   // the last item of a kind was just finished: show everything again
+  const list = active === "all" ? queue : queue.filter((i) => i.kind === active);
+  const shown = all ? list : list.slice(0, TOP);
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 16px", borderBottom: `1px solid ${C.border}` }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{title}</span>
-        {count > 0 && <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 7px", borderRadius: 10, background: "rgba(240,112,112,0.15)", color: C.red }}>{count}</span>}
-      </div>
-      {action && <button onClick={action.fn} style={{ background: "none", border: "none", fontSize: 12, color: C.action, cursor: "pointer", fontFamily: "var(--m-font)" }}>{action.label} →</button>}
-    </div>
+    <section id="attention" className="mw-card mw-queue" aria-labelledby="attention-title">
+      <div className="mw-card-head"><h2 id="attention-title">Needs your attention<span className="mw-count">{queue.length || ""}</span></h2></div>
+      {queue.length === 0 ? (
+        <div className="mw-done"><Icon name="check" size={28} color={failed ? C.amber : C.green}/><h3>{failed ? "Nothing to show yet" : "All caught up"}</h3><p>{failed ? "Part of the workspace didn’t load, so this list may be incomplete." : "No open items in the properties shown."}</p></div>
+      ) : (
+        <>
+          {Object.keys(counts).length > 1 && (
+            <div className="mw-chips" role="group" aria-label="Filter by type">
+              <button type="button" aria-pressed={active === "all"} onClick={() => setKind("all")}>All</button>
+              {Object.keys(QUEUE_KINDS).filter((k) => counts[k]).map((k) => <button key={k} type="button" aria-pressed={active === k} onClick={() => setKind(k)}>{QUEUE_KINDS[k]}<span>{counts[k]}</span></button>)}
+            </div>
+          )}
+          {shown.map((i, n) => (
+            <div key={i.id} style={n && shown[n - 1].severity === i.severity ? { borderTop: `1px solid ${C.border}` } : undefined}>
+              {(n === 0 || shown[n - 1].severity !== i.severity) && <h3 className="mw-group" style={{ color: SEVERITY[i.severity].color }}>{SEVERITY[i.severity].label}</h3>}
+              <Row bar={i.severity < 2 ? SEVERITY[i.severity].color : undefined} onClick={() => go(i.action.to)}
+                lead={<span className="mw-kind"><Icon name={KIND_ICON[i.kind]} size={17}/></span>}
+                title={i.title} sub={i.detail} tag={i.tag} tagColor={SEVERITY[i.severity].color} right={null}/>
+            </div>
+          ))}
+          {list.length > TOP && <button type="button" className="mw-showall" aria-expanded={all} onClick={() => setAll((a) => !a)}>{all ? "Show fewer" : `Show ${list.length - TOP} more`}</button>}
+        </>
+      )}
+    </section>
   );
 }
 
-function ActionRow({ icon, title, sub, tag, tagColor, onClick, urgent }) {
+function ComingUp({ agenda, go }) {
   return (
-    <div onClick={onClick} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: `1px solid ${C.border}`, cursor: onClick ? "pointer" : "default", transition: "background 0.1s" }}
-      onMouseOver={e => onClick && (e.currentTarget.style.background = C.raised)}
-      onMouseOut={e => (e.currentTarget.style.background = "transparent")}
-    >
-      {urgent && <div style={{ width: 3, height: 36, borderRadius: 2, background: C.red, flexShrink: 0, marginLeft: -4 }} />}
-      <div style={{ width: 36, height: 36, borderRadius: 8, background: C.raised, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 16, flexShrink: 0 }}>{icon}</div>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{title}</div>
-        {sub && <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>{sub}</div>}
-      </div>
-      {tag && <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 10, background: tagColor ? `${tagColor}18` : C.raised, color: tagColor || C.textSub, flexShrink: 0 }}>{tag}</span>}
-      {onClick && <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: C.textMuted, flexShrink: 0 }}><path d="M9 18l6-6-6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>}
-    </div>
+    <Card title="Coming up" count={agenda.length}>
+      {agenda.slice(0, 6).map((a) => (
+        <Row key={a.id} onClick={() => go(a.to)} title={a.title} sub={a.detail}
+          lead={<span className="mw-when"><b style={a.days < 0 ? { color: C.amber } : undefined}>{a.days < 0 ? "Overdue" : a.days <= 1 ? dueLabel(a.days) : fmtDay(a.at)}</b>{a.time || (a.days < 0 ? fmtDay(a.at) : a.days > 1 ? dueLabel(a.days) : "")}</span>}/>
+      ))}
+    </Card>
   );
 }
 
-function StatTile({ label, value, color, onClick }) {
+function WithOwner({ approvals, now, go }) {
   return (
-    <div onClick={onClick} style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "14px 16px", cursor: onClick ? "pointer" : "default", minWidth: 0 }}
-      onMouseOver={e => onClick && (e.currentTarget.style.background = C.raised)}
-      onMouseOut={e => (e.currentTarget.style.background = C.surface)}>
-      <div style={{ fontSize: 22, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: color || C.text, marginBottom: 4 }}>{value}</div>
-      <div style={{ fontSize: 11, color: C.textSub }}>{label}</div>
-    </div>
+    <Card title="Waiting on the owner" count={approvals.length} link="All requests" onLink={() => go("/manager/tasks?tab=approvals")}>
+      {approvals.slice(0, 4).map((a) => {
+        const due = daysUntil(a.due_date, now);
+        return <Row key={a.id} onClick={() => go(`/manager/tasks?tab=approvals&request=${a.id}`)} title={a.title}
+          sub={`${APPROVAL_KIND[a.kind] || a.kind} · sent ${waitLabel(a.created_at, now)} ago${due != null ? ` · needed ${fmtDay(a.due_date)}` : ""}`}
+          right={a.amount_cents ? <span className="mw-num">{money(a.amount_cents)}</span> : null}/>;
+      })}
+    </Card>
   );
 }
 
-function Shimmer() {
+function Leasing({ ws, now, go }) {
+  const empty = vacancies(ws), live = ws.prospects.filter((p) => !["vacancy", "move_in"].includes(p.stage));
+  const next = live.filter((p) => p.stage === "showing_scheduled" && new Date(p.showing_at) >= now).sort((a, b) => new Date(a.showing_at) - new Date(b.showing_at))[0];
+  const stalled = live.filter((p) => prospectStep(p, now).stalled).length;
+  const stages = LEASING_STAGES.map(([k, label]) => [label, live.filter((p) => p.stage === k).length]).filter(([, n]) => n);
   return (
-    <div style={{ padding: "12px 16px", display: "flex", gap: 12, alignItems: "center" }}>
-      <div style={{ width: 36, height: 36, borderRadius: 8, background: C.raised, animation: "shimmer 1.4s infinite", flexShrink: 0 }} />
-      <div style={{ flex: 1 }}>
-        <div style={{ height: 12, width: "55%", borderRadius: 4, background: C.raised, marginBottom: 6, animation: "shimmer 1.4s infinite" }} />
-        <div style={{ height: 10, width: "35%", borderRadius: 4, background: C.raised, animation: "shimmer 1.4s infinite 0.1s" }} />
-      </div>
-    </div>
+    <Card title="Leasing" link="Open leasing" onLink={() => go("/manager/leasing")}>
+      {stages.length > 0 && <div className="mw-funnel">{stages.map(([label, n]) => <Tag key={label}>{label} {n}</Tag>)}{stalled > 0 && <Tag color={C.amber}>{stalled} stalled</Tag>}</div>}
+      {next && <Row onClick={() => go(`/manager/leasing?lead=${next.id}`)} title={`Next showing: ${next.prospect_name}`} sub={`${fmtDay(next.showing_at, { weekday: "short", month: "short", day: "numeric" })} at ${fmtTime(next.showing_at)}${next.unit ? ` · ${placeOf(next.unit)}` : ""}`}/>}
+      {empty.slice(0, 4).map((v) => <Row key={v.unit.id} onClick={() => go(`/manager/leasing?unit=${v.unit.id}`)} title={placeOf(v.unit)} sub={v.prospects.length ? `${v.prospects.length} active ${v.prospects.length === 1 ? "prospect" : "prospects"}` : "No active prospects"} tag="Vacant" tagColor={v.prospects.length ? C.textSub : C.amber}/>)}
+    </Card>
   );
 }
 
-// ── Data loader ───────────────────────────────────────────────────────────
-async function loadDashboardData(propertyId) {
-  const isAll = propertyId === ALL;
-  const propFilter = !isAll ? (q) => q.eq("property_id", propertyId) : (q) => q;
-  const unitFilter = !isAll
-    ? (q) => q.in("unit_id", supabase.from("units").select("id").eq("property_id", propertyId))
-    : (q) => q;
-
-  const today = new Date().toISOString().split("T")[0];
-  const in90  = new Date(Date.now() + 90 * 86400000).toISOString().split("T")[0];
-  const in30  = new Date(Date.now() + 30 * 86400000).toISOString().split("T")[0];
-
-  const [
-    { data: urgentMaint },
-    { data: openMaint },
-    { data: unreadMsgs },
-    { data: overdueRent },
-    { data: expiringLeases },
-    { data: insuranceMissing },
-    { data: pendingApprovals },
-    { data: properties },
-  ] = await Promise.all([
-    // Urgent maintenance (emergency or high priority open tickets)
-    supabase.from("maintenance_requests")
-      .select("id, title, status, priority, is_emergency, created_at, unit_id, tenants(name), units(unit_number, properties(name))")
-      .in("status", ["open","in_progress"])
-      .or("is_emergency.eq.true,priority.eq.high")
-      .order("is_emergency", { ascending: false })
-      .order("created_at", { ascending: true })
-      .limit(10)
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-
-    // All open maintenance count
-    supabase.from("maintenance_requests")
-      .select("id", { count: "exact", head: true })
-      .in("status", ["open","in_progress"])
-      .then(r => ({ data: r.count ?? 0 })),
-
-    // Unread messages (from tenants, no landlord reply within 24h)
-    supabase.from("messages")
-      .select("id, body, created_at, tenant_id, tenants(name, units(unit_number, properties(name)))")
-      .eq("read", false)
-      .is("sender_id", null)
-      .order("created_at", { ascending: false })
-      .limit(10)
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-
-    // Overdue rent — tenants with open rent charges and no pending payment
-    supabase.rpc("a2_pay_rent_internal", { p_tenant_id: null }).then(() => ({ data: [] }))
-      .catch(() => ({ data: [] })),
-
-    // Leases expiring within 90 days
-    supabase.from("tenants")
-      .select("id, name, lease_end, unit_id, units(unit_number, properties(name))")
-      .gte("lease_end", today)
-      .lte("lease_end", in90)
-      .neq("status", "inactive")
-      .order("lease_end", { ascending: true })
-      .limit(15)
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-
-    // Insurance: missing or expiring within 30 days
-    supabase.from("tenants")
-      .select("id, name, insurance_expires, insurance_url, unit_id, units(unit_number, properties(name))")
-      .or(`insurance_url.is.null,insurance_expires.lte.${in30}`)
-      .neq("status", "inactive")
-      .order("insurance_expires", { ascending: true, nullsFirst: true })
-      .limit(15)
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-
-    // Pending owner approvals for this manager
-    supabase.from("manager_approval_requests")
-      .select("id, title, kind, due_date, created_at, properties(name)")
-      .eq("status", "pending")
-      .order("due_date", { ascending: true, nullsFirst: false })
-      .limit(10)
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-
-    // Properties for overview counts
-    supabase.from("properties")
-      .select("id, name")
-      .order("name")
-      .then(r => { if (!r.error) return r; return { data: [] }; }),
-  ]);
-
-  return {
-    urgentMaint: urgentMaint || [],
-    openMaintCount: typeof openMaint === "number" ? openMaint : 0,
-    unreadMsgs: unreadMsgs || [],
-    expiringLeases: expiringLeases || [],
-    insuranceMissing: insuranceMissing || [],
-    pendingApprovals: pendingApprovals || [],
-    properties: properties || [],
-  };
-}
-
-// ── Main component ────────────────────────────────────────────────────────
 export default function ManagerDashboard() {
-  const navigate = useNavigate();
-  const { selectedPropertyId, options, loading: scopeLoading } = usePropertyScope();
-  const [data, setData]       = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState(null);
+  const go = useNavigate();
+  const { user, ws, queue, agenda, summary, errors, now, loading, scopeName, options } = useManagerData();
+  const hour = now.getHours();
+  const sub = `${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${scopeName}`;
 
-  useEffect(() => {
-    if (scopeLoading) return;
-    setLoading(true);
-    setError(null);
-    loadDashboardData(selectedPropertyId)
-      .then(d => { setData(d); setLoading(false); })
-      .catch(e => { setError(e.message); setLoading(false); });
-  }, [selectedPropertyId, scopeLoading]);
+  if (loading) return <Page wide title="Home" sub=" "><Skeleton rows={6}/></Page>;
+  if (!options.length && !errors.properties) return (
+    <Page wide title={`Welcome${user?.firstName ? `, ${user.firstName}` : ""}`}><div className="mw-card mw-done"><h3>No properties assigned yet</h3><p>The owner assigns properties to you in their settings. They’ll appear here as soon as that’s done.</p></div></Page>
+  );
 
-  const propertyName = selectedPropertyId === ALL
-    ? (options.length === 1 ? options[0]?.name : "All Properties")
-    : options.find(o => o.id === selectedPropertyId)?.name || "Property";
-
-  const urgentCount = (data?.urgentMaint?.length ?? 0) + (data?.unreadMsgs?.length ?? 0);
+  const failed = Object.keys(errors).length > 0;
+  const withOwner = ws.approvals.filter((a) => approvalTurn(a) === "owner");
+  const hasLeasing = vacancies(ws).length > 0 || ws.prospects.some((p) => !["vacancy", "move_in"].includes(p.stage));
+  // What collapsed: said once, quietly, and only about things that really loaded.
+  const quiet = [
+    !agenda.length && !errors.tickets && !errors.prospects && !errors.approvals && !errors.inspections && "nothing dated in the next two weeks",
+    !withOwner.length && !errors.approvals && "no requests waiting on the owner",
+    !hasLeasing && !errors.prospects && !errors.units && !errors.tenants && "no vacancies or active prospects",
+  ].filter(Boolean).join(", ");
 
   return (
-    <ManagerLayout
-      openMaintenance={data?.openMaintCount ?? 0}
-      unreadMessages={data?.unreadMsgs?.length ?? 0}
-    >
-      <style>{`@keyframes shimmer { 0%,100%{opacity:.3} 50%{opacity:.6} }`}</style>
-      <div style={{ padding: "24px 28px 80px", maxWidth: 900, margin: "0 auto" }}>
-
-        {/* Header */}
-        <div style={{ marginBottom: 20 }}>
-          <h1 style={{ fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, margin: 0 }}>
-            {propertyName}
-          </h1>
-          <p style={{ fontSize: 13, color: C.textSub, margin: "4px 0 0" }}>
-            {new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })}
-            {urgentCount > 0 && <span style={{ marginLeft: 12, color: C.red, fontWeight: 500 }}>· {urgentCount} item{urgentCount !== 1 ? "s" : ""} need attention</span>}
-          </p>
+    <Page wide title={headline(queue, failed)}
+      sub={`Good ${hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}${user?.firstName ? `, ${user.firstName}` : ""}. ${sub}`}
+      actions={<>
+        <GhostBtn small onClick={() => go("/manager/portfolio?tab=tenants")}>Find a tenant</GhostBtn>
+        <GhostBtn small onClick={() => go("/manager/inbox")}>Message a tenant</GhostBtn>
+        <PrimaryBtn small onClick={() => go("/manager/tasks?tab=approvals&new=1")}>Ask the owner</PrimaryBtn>
+      </>}>
+      <Summary s={summary} errors={errors} openCount={queue.length} go={go}/>
+      <div className="mw-home">
+        <Queue queue={queue} go={go} failed={failed}/>
+        <div className="mw-rail">
+          {agenda.length > 0 && <ComingUp agenda={agenda} go={go}/>}
+          {withOwner.length > 0 && <WithOwner approvals={withOwner} now={now} go={go}/>}
+          {hasLeasing && <Leasing ws={ws} now={now} go={go}/>}
+          {quiet && <p className="mw-clear"><Icon name="check" size={16} color={C.green}/><span>{quiet[0].toUpperCase() + quiet.slice(1)}.</span></p>}
         </div>
-
-        {/* Error state */}
-        {error && (
-          <div style={{ background: "rgba(240,112,112,0.1)", border: `1px solid rgba(240,112,112,0.25)`, borderRadius: 10, padding: "14px 16px", color: C.red, fontSize: 13, marginBottom: 16 }}>
-            Failed to load dashboard: {error}
-          </div>
-        )}
-
-        {/* Stat row */}
-        {!loading && data && (
-          <div style={{ display: "flex", gap: 10, marginBottom: 20, flexWrap: "wrap" }}>
-            <StatTile label="Open maintenance" value={data.openMaintCount} color={data.openMaintCount > 0 ? C.amber : C.green}
-              onClick={() => navigate("/manager/maintenance")} />
-            <StatTile label="Unread messages" value={data.unreadMsgs.length} color={data.unreadMsgs.length > 0 ? C.amber : C.green}
-              onClick={() => navigate("/manager/messages")} />
-            <StatTile label="Leases expiring (90d)" value={data.expiringLeases.length} color={data.expiringLeases.length > 0 ? C.amber : C.green}
-              onClick={() => navigate("/manager/leasing")} />
-            <StatTile label="Insurance gaps" value={data.insuranceMissing.length} color={data.insuranceMissing.length > 0 ? C.red : C.green}
-              onClick={() => navigate("/manager/insurance")} />
-          </div>
-        )}
-
-        {loading && (
-          <div style={{ display: "flex", gap: 10, marginBottom: 20 }}>
-            {[0,1,2,3].map(i => (
-              <div key={i} style={{ flex: 1, height: 72, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, animation: "shimmer 1.4s infinite", animationDelay: `${i * 0.08}s` }} />
-            ))}
-          </div>
-        )}
-
-        {/* Urgent maintenance */}
-        <Card style={{ marginBottom: 14 }}>
-          <SectionHeader
-            title="Urgent Maintenance"
-            count={loading ? 0 : data?.urgentMaint.length}
-            action={{ label: "All maintenance", fn: () => navigate("/manager/maintenance") }}
-          />
-          {loading ? [1,2].map(i => <Shimmer key={i}/>) : data?.urgentMaint.length === 0 ? (
-            <div style={{ padding: "16px", fontSize: 13, color: C.textSub, textAlign: "center" }}>No urgent tickets — all clear ✓</div>
-          ) : data.urgentMaint.map(m => (
-            <ActionRow key={m.id}
-              icon={m.is_emergency ? "🚨" : "🔧"}
-              title={m.title}
-              sub={[m.units?.properties?.name, m.units?.unit_number && `Unit ${m.units.unit_number}`, m.tenants?.name].filter(Boolean).join(" · ")}
-              tag={m.is_emergency ? "Emergency" : m.priority === "high" ? "High" : m.status}
-              tagColor={m.is_emergency ? C.red : m.priority === "high" ? C.amber : C.textMuted}
-              urgent={m.is_emergency}
-              onClick={() => navigate(`/manager/maintenance/${m.id}`)}
-            />
-          ))}
-        </Card>
-
-        {/* Unanswered messages */}
-        <Card style={{ marginBottom: 14 }}>
-          <SectionHeader
-            title="Unanswered Messages"
-            count={loading ? 0 : data?.unreadMsgs.length}
-            action={{ label: "All messages", fn: () => navigate("/manager/messages") }}
-          />
-          {loading ? [1,2].map(i => <Shimmer key={i}/>) : data?.unreadMsgs.length === 0 ? (
-            <div style={{ padding: "16px", fontSize: 13, color: C.textSub, textAlign: "center" }}>No unanswered messages ✓</div>
-          ) : data.unreadMsgs.map(m => (
-            <ActionRow key={m.id}
-              icon="💬"
-              title={m.tenants?.name || "Tenant"}
-              sub={m.body?.slice(0, 80)}
-              tag={m.tenants?.units?.properties?.name}
-              tagColor={C.blue}
-              onClick={() => navigate(`/manager/messages`)}
-            />
-          ))}
-        </Card>
-
-        {/* Lease expirations */}
-        {!loading && (data?.expiringLeases.length ?? 0) > 0 && (
-          <Card style={{ marginBottom: 14 }}>
-            <SectionHeader
-              title="Upcoming Lease Expirations"
-              count={data.expiringLeases.length}
-              action={{ label: "Leasing", fn: () => navigate("/manager/leasing") }}
-            />
-            {data.expiringLeases.map(t => {
-              const daysLeft = Math.ceil((new Date(t.lease_end) - Date.now()) / 86400000);
-              return (
-                <ActionRow key={t.id}
-                  icon="📋"
-                  title={t.name}
-                  sub={[t.units?.properties?.name, t.units?.unit_number && `Unit ${t.units.unit_number}`, `Ends ${new Date(t.lease_end).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`].filter(Boolean).join(" · ")}
-                  tag={daysLeft <= 30 ? `${daysLeft}d` : `${Math.ceil(daysLeft / 7)}w`}
-                  tagColor={daysLeft <= 30 ? C.red : daysLeft <= 60 ? C.amber : C.textSub}
-                  onClick={() => navigate(`/manager/tenants`)}
-                />
-              );
-            })}
-          </Card>
-        )}
-
-        {/* Insurance gaps */}
-        {!loading && (data?.insuranceMissing.length ?? 0) > 0 && (
-          <Card style={{ marginBottom: 14 }}>
-            <SectionHeader
-              title="Insurance Exceptions"
-              count={data.insuranceMissing.length}
-              action={{ label: "Insurance", fn: () => navigate("/manager/insurance") }}
-            />
-            {data.insuranceMissing.slice(0, 5).map(t => {
-              const isExpired = t.insurance_expires && new Date(t.insurance_expires) < new Date();
-              return (
-                <ActionRow key={t.id}
-                  icon="🛡️"
-                  title={t.name}
-                  sub={t.insurance_url
-                    ? `Policy expires ${new Date(t.insurance_expires).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`
-                    : "No insurance on file"}
-                  tag={t.insurance_url ? (isExpired ? "Expired" : "Expiring soon") : "Missing"}
-                  tagColor={C.red}
-                  onClick={() => navigate("/manager/insurance")}
-                />
-              );
-            })}
-          </Card>
-        )}
-
-        {/* Pending owner approvals */}
-        {!loading && (data?.pendingApprovals.length ?? 0) > 0 && (
-          <Card style={{ marginBottom: 14 }}>
-            <SectionHeader
-              title="Awaiting Owner Response"
-              count={data.pendingApprovals.length}
-              action={{ label: "Approvals", fn: () => navigate("/manager/approvals") }}
-            />
-            {data.pendingApprovals.map(a => (
-              <ActionRow key={a.id}
-                icon="⏳"
-                title={a.title}
-                sub={[a.properties?.name, a.due_date && `Due ${new Date(a.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`].filter(Boolean).join(" · ")}
-                tag={a.kind.replace(/_/g, " ")}
-                tagColor={C.amber}
-                onClick={() => navigate("/manager/approvals")}
-              />
-            ))}
-          </Card>
-        )}
-
-        {/* Empty state */}
-        {!loading && !error && urgentCount === 0 &&
-          (data?.expiringLeases.length ?? 0) === 0 &&
-          (data?.insuranceMissing.length ?? 0) === 0 &&
-          (data?.pendingApprovals.length ?? 0) === 0 && (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "32px", textAlign: "center" }}>
-            <div style={{ fontSize: 36, marginBottom: 12 }}>✓</div>
-            <div style={{ fontSize: 15, fontWeight: 600, color: C.text, marginBottom: 6 }}>All caught up</div>
-            <div style={{ fontSize: 13, color: C.textSub }}>No urgent items require your attention right now.</div>
-          </div>
-        )}
       </div>
-    </ManagerLayout>
+    </Page>
   );
 }

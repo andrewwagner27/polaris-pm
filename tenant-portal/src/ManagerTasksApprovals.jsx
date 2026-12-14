@@ -1,275 +1,185 @@
 /**
- * Tasks & Approvals — manager tasks and owner approval requests in one workspace.
- * Tabs: Approvals (owner sign-off) · Tasks (manager to-dos)
+ * Tasks & Approvals. My tasks: the manager's full worklist, built from live records, so a task is finished by doing
+ * the work rather than by ticking a box. Owner approvals: requests to the owner, whose turn it is, and their history.
  */
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
-import ManagerLayout from "./ManagerLayout";
-import { usePropertyScope, ALL } from "./lib/propertyScope";
+import { useManagerData } from "./lib/managerData";
+import { APPROVAL_KIND, DAY, approvalTurn, daysUntil, dueLabel, fmtDay, isClosed, money, placeOf, waitLabel } from "./lib/managerWorkspace";
+import { Card, Empty, Facts, Page, Row, SEVERITY, Skeleton, Tabs, Tag } from "./ui/manager";
+import { GhostBtn, PrimaryBtn } from "./ui/Button";
 
-const KIND_LABELS = {
-  maintenance_spend: "Maintenance Spend", lease_renewal: "Lease Renewal",
-  lease_concession: "Lease Concession", payment_plan: "Payment Plan",
-  fee_waiver: "Fee Waiver", other: "Other",
-};
-const STATUS_COLORS = {
-  pending: C.amber, approved: C.green, declined: C.red,
-  info_requested: C.blue, resolved: C.textMuted,
-};
+const STATUS = { pending: ["With the owner", C.amber], info_requested: ["Owner has a question", C.red], approved: ["Approved", C.green], declined: ["Declined", C.red], resolved: ["Closed", C.textSub] };
+const when = (iso) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-function Pill({ label, color }) {
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${color}18`, color }}>{label}</span>;
-}
-
-function TabBar({ tabs, active, onChange }) {
+function Tasks() {
+  const go = useNavigate();
+  const { queue, agenda, ws, now, errors } = useManagerData();
+  const recent = (iso) => iso && now - new Date(iso) < 14 * DAY;
+  const done = [
+    ...ws.tickets.filter((t) => isClosed(t) && recent(t.resolved_at)).map((t) => ({ id: t.id, at: t.resolved_at, title: t.title, sub: placeOf(t.unit), to: `/manager/maintenance/${t.id}`, tag: "Resolved" })),
+    ...ws.approvals.filter((a) => ["approved", "declined", "resolved"].includes(a.status) && recent(a.resolved_at)).map((a) => ({ id: a.id, at: a.resolved_at, title: a.title, sub: a.property.name, to: `/manager/tasks?tab=approvals&request=${a.id}`, tag: STATUS[a.status][0] })),
+  ].sort((a, b) => new Date(b.at) - new Date(a.at));
   return (
-    <div style={{ display: "flex", gap: 2, background: C.raised, borderRadius: 8, padding: 3, border: `1px solid ${C.border}` }}>
-      {tabs.map(t => (
-        <button key={t.key} onClick={() => onChange(t.key)}
-          style={{ background: active === t.key ? C.surface : "transparent", border: `1px solid ${active === t.key ? C.border : "transparent"}`, color: active === t.key ? C.text : C.textSub, borderRadius: 6, padding: "5px 16px", fontSize: 12, fontWeight: active === t.key ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)", transition: "all 0.1s" }}>
-          {t.label}{t.badge > 0 ? ` (${t.badge})` : ""}
-        </button>
-      ))}
+    <div className="mw-split">
+      <div>
+        {queue.length === 0 && <div className="mw-card"><Empty>{Object.keys(errors).length ? "Part of your worklist didn’t load." : "Nothing on your list."}</Empty></div>}
+        {[0, 1, 2].map((sev) => {
+          const list = queue.filter((i) => i.severity === sev);
+          return list.length > 0 && (
+            <Card key={sev} title={SEVERITY[sev].label} count={list.length}>
+              {list.map((i) => <Row key={i.id} bar={sev < 2 ? SEVERITY[sev].color : undefined} onClick={() => go(i.action.to)} title={i.title} sub={i.detail} tag={i.tag} tagColor={SEVERITY[sev].color}/>)}
+            </Card>
+          );
+        })}
+      </div>
+      <div>
+        {agenda.length > 0 && (
+          <Card title="Deadlines and visits" count={agenda.length}>
+            {agenda.map((a) => <Row key={a.id} onClick={() => go(a.to)} title={a.title} sub={a.detail} tag={a.days < 0 ? "Overdue" : a.days <= 1 ? dueLabel(a.days) : fmtDay(a.at)} tagColor={a.days < 0 ? C.amber : C.textSub}/>)}
+          </Card>
+        )}
+        {done.length > 0 && <Card title="Finished in the last two weeks" count={done.length}>{done.slice(0, 10).map((d) => <Row key={d.id} onClick={() => go(d.to)} title={d.title} sub={`${d.sub} · ${fmtDay(d.at)}`} tag={d.tag}/>)}</Card>}
+      </div>
     </div>
   );
 }
 
-function Field({ label, children }) {
-  if (!children) return null;
-  return (
-    <div>
-      <div style={{ fontSize: 10, color: C.textMuted, marginBottom: 2 }}>{label}</div>
-      <div style={{ fontSize: 13, color: C.text }}>{children}</div>
-    </div>
-  );
-}
-
-// ── Approvals tab ─────────────────────────────────────────────────────────
-function ApprovalsTab({ onCountChange }) {
-  const { selectedPropertyId, options } = usePropertyScope();
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [showForm, setShowForm] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [form, setForm] = useState({ kind: "maintenance_spend", title: "", description: "", recommendation: "", amount_cents: "", due_date: "", property_id: "" });
-  const [filterStatus, setFilter] = useState("pending");
-  const [expanded, setExpanded] = useState(null);
-  const [responding, setResponding] = useState(null);
-  const [responseText, setResponseText] = useState("");
-  const [responseSaving, setResponseSaving] = useState(false);
-
-  async function load() {
-    const { data } = await supabase.from("manager_approval_requests")
-      .select("id, title, kind, status, created_at, due_date, amount_cents, description, recommendation, resolution_note, manager_response, manager_responded_at, properties(name)")
-      .order("created_at", { ascending: false });
-    setItems(data || []);
-    onCountChange?.((data || []).filter(i => i.status === "pending").length);
-    setLoading(false);
-  }
-
-  useEffect(() => { void load(); }, []);
+function NewRequest({ onDone }) {
+  const [params] = useSearchParams();
+  const { user, options, scope, ws, reload } = useManagerData();
+  const ticket = ws.tickets.find((t) => t.id === params.get("ticket"));
+  const [form, setForm] = useState({
+    kind: APPROVAL_KIND[params.get("kind")] ? params.get("kind") : "maintenance_spend", title: ticket?.title || "", description: ticket?.description || "", recommendation: "",
+    amount: ticket?.quote_amount ? String(ticket.quote_amount) : "", due_date: "",
+    property_id: ticket?.unit.property_id || (scope.length === 1 ? scope[0] : options.length === 1 ? options[0].id : ""),
+  });
+  const [state, setState] = useState({});
+  const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
   async function submit(e) {
     e.preventDefault();
-    setSubmitting(true);
-    const { data: { user } } = await supabase.auth.getUser();
-    const propId = selectedPropertyId !== ALL ? selectedPropertyId : form.property_id;
+    if (!user) return;
+    setState({ saving: true });
     const { error } = await supabase.from("manager_approval_requests").insert({
-      submitted_by: user.id, property_id: propId, kind: form.kind, title: form.title,
-      description: form.description || null, recommendation: form.recommendation || null,
-      amount_cents: form.amount_cents ? Math.round(parseFloat(form.amount_cents) * 100) : null,
-      due_date: form.due_date || null,
+      submitted_by: user.id, property_id: form.property_id, kind: form.kind, title: form.title.trim(),
+      description: form.description.trim() || null, recommendation: form.recommendation.trim() || null,
+      amount_cents: form.amount ? Math.round(parseFloat(form.amount) * 100) : null, due_date: form.due_date || null,
+      maintenance_request_id: ticket?.id || null, tenant_id: ticket?.tenant_id || null,
     });
-    if (!error) {
-      setShowForm(false);
-      setForm({ kind: "maintenance_spend", title: "", description: "", recommendation: "", amount_cents: "", due_date: "", property_id: "" });
-      await load();
-    }
-    setSubmitting(false);
+    if (error) { setState({ error: user.isOwner ? "Only a property manager can send requests to the owner." : "The request wasn’t sent. Try again." }); return; }
+    await reload("approvals");
+    onDone();
   }
-
-  async function submitResponse(id) {
-    if (!responseText.trim()) return;
-    setResponseSaving(true);
-    await supabase.from("manager_approval_requests").update({
-      manager_response: responseText.trim(), manager_responded_at: new Date().toISOString(),
-    }).eq("id", id);
-    setResponding(null); setResponseText(""); await load();
-    setResponseSaving(false);
-  }
-
-  const filtered = filterStatus === "all" ? items : items.filter(i => i.status === filterStatus);
-  const inp = (k) => ({ value: form[k], onChange: e => setForm(f => ({ ...f, [k]: e.target.value })) });
-  const inputStyle = { width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" };
 
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {["pending","approved","declined","info_requested","all"].map(s => (
-            <button key={s} onClick={() => setFilter(s)}
-              style={{ background: filterStatus === s ? C.goldDim : C.raised, border: `1px solid ${filterStatus === s ? C.action : C.border}`, color: filterStatus === s ? C.action : C.textSub, borderRadius: 20, padding: "5px 14px", fontSize: 12, fontWeight: filterStatus === s ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-              {s === "all" ? "All" : s.replace(/_/g, " ")}
-            </button>
-          ))}
+    <Card title="Ask the owner">
+      <form className="mw-form" onSubmit={submit}>
+        <div className="mw-two">
+          <label>Kind of decision<select value={form.kind} onChange={set("kind")}>{Object.entries(APPROVAL_KIND).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+          <label>Property
+            <select required value={form.property_id} onChange={set("property_id")} disabled={!!ticket}>
+              <option value="">Choose a property</option>
+              {options.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
         </div>
-        <button onClick={() => setShowForm(true)}
-          style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "8px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-          + New Request
-        </button>
-      </div>
-
-      {showForm && (
-        <form onSubmit={submit} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 16, marginBottom: 14 }}>
-          <div style={{ fontSize: 14, fontWeight: 600, color: C.text, marginBottom: 12 }}>New Approval Request</div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Type</label>
-                <select {...inp("kind")} style={inputStyle}>
-                  {Object.entries(KIND_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </div>
-              {selectedPropertyId === ALL && options.length > 1 && (
-                <div>
-                  <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Property</label>
-                  <select {...inp("property_id")} style={inputStyle} required>
-                    <option value="">Select property…</option>
-                    {options.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-                  </select>
-                </div>
-              )}
-            </div>
-            <div>
-              <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Title *</label>
-              <input {...inp("title")} required placeholder="Brief description" style={inputStyle}/>
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              <div>
-                <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Amount ($)</label>
-                <input {...inp("amount_cents")} type="number" min="0" step="0.01" placeholder="0.00" style={inputStyle}/>
-              </div>
-              <div>
-                <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Due date</label>
-                <input {...inp("due_date")} type="date" style={inputStyle}/>
-              </div>
-            </div>
-            <div>
-              <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Description</label>
-              <textarea {...inp("description")} rows={3} placeholder="Situation and context…" style={{ ...inputStyle, resize: "vertical" }}/>
-            </div>
-            <div>
-              <label style={{ fontSize: 12, color: C.textSub, display: "block", marginBottom: 3 }}>Your recommendation</label>
-              <textarea {...inp("recommendation")} rows={2} placeholder="What you recommend and why…" style={{ ...inputStyle, resize: "vertical" }}/>
-            </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button type="submit" disabled={submitting}
-                style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)", opacity: submitting ? 0.7 : 1 }}>
-                {submitting ? "Submitting…" : "Submit Request"}
-              </button>
-              <button type="button" onClick={() => setShowForm(false)}
-                style={{ background: C.raised, border: `1px solid ${C.border}`, color: C.textSub, borderRadius: 8, padding: "9px 14px", fontSize: 13, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
-
-      {loading ? (
-        <div style={{ color: C.textSub, fontSize: 13, padding: 20 }}>Loading…</div>
-      ) : filtered.length === 0 ? (
-        <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 32, textAlign: "center", color: C.textSub, fontSize: 13 }}>
-          No {filterStatus === "all" ? "" : filterStatus.replace(/_/g, " ") + " "}requests
+        <label>What needs approval<input required value={form.title} onChange={set("title")}/></label>
+        <div className="mw-two">
+          <label>Amount in dollars (optional)<input type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")}/></label>
+          <label>Needed by (optional)<input type="date" value={form.due_date} onChange={set("due_date")}/></label>
         </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {filtered.map(item => {
-            const sc = STATUS_COLORS[item.status] || C.textMuted;
-            const isExp = expanded === item.id;
-            return (
-              <div key={item.id} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", cursor: "pointer" }}
-                  onClick={() => setExpanded(isExp ? null : item.id)}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{item.title}</div>
-                    <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>
-                      {[item.properties?.name, KIND_LABELS[item.kind] || item.kind, item.due_date && `Due ${new Date(item.due_date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}`].filter(Boolean).join(" · ")}
-                    </div>
-                  </div>
-                  {item.amount_cents && <div style={{ fontSize: 13, fontWeight: 600, color: C.text, fontVariantNumeric: "tabular-nums" }}>${(item.amount_cents / 100).toLocaleString()}</div>}
-                  <Pill label={item.status.replace(/_/g, " ")} color={sc}/>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: C.textMuted, transform: isExp ? "rotate(90deg)" : "none", transition: "transform 0.15s" }}><path d="M9 18l6-6-6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-                </div>
-                {isExp && (
-                  <div style={{ borderTop: `1px solid ${C.border}`, padding: "14px 16px", display: "flex", flexDirection: "column", gap: 10 }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                      <Field label="Description">{item.description}</Field>
-                      <Field label="Recommendation">{item.recommendation}</Field>
-                      <Field label="Resolution">{item.resolution_note}</Field>
-                      <Field label="Submitted">{new Date(item.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</Field>
-                    </div>
-                    {item.status === "info_requested" && (
-                      responding === item.id ? (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                          <textarea value={responseText} onChange={e => setResponseText(e.target.value)} rows={3} placeholder="Your response to the owner…"
-                            style={{ background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)", resize: "vertical" }}/>
-                          <div style={{ display: "flex", gap: 8 }}>
-                            <button onClick={() => submitResponse(item.id)} disabled={responseSaving}
-                              style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-                              {responseSaving ? "Sending…" : "Send Response"}
-                            </button>
-                            <button onClick={() => { setResponding(null); setResponseText(""); }}
-                              style={{ background: C.raised, border: `1px solid ${C.border}`, color: C.textSub, borderRadius: 7, padding: "7px 12px", fontSize: 12, cursor: "pointer", fontFamily: "var(--m-font)" }}>Cancel</button>
-                          </div>
-                        </div>
-                      ) : (
-                        <button onClick={() => setResponding(item.id)}
-                          style={{ background: C.goldDim, border: `1px solid ${C.action}30`, color: C.action, borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: "pointer", fontFamily: "var(--m-font)", alignSelf: "flex-start" }}>
-                          Respond to owner info request →
-                        </button>
-                      )
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
+        <label>Background<textarea rows={3} value={form.description} onChange={set("description")}/></label>
+        <label>Your recommendation<textarea rows={2} value={form.recommendation} onChange={set("recommendation")}/></label>
+        {state.error && <p className="mw-error" role="alert">{state.error}</p>}
+        <div className="mw-actions"><PrimaryBtn type="submit" disabled={state.saving}>{state.saving ? "Sending…" : "Send to owner"}</PrimaryBtn><GhostBtn onClick={onDone}>Cancel</GhostBtn></div>
+      </form>
+    </Card>
   );
 }
 
-// ── Main ──────────────────────────────────────────────────────────────────
-export default function ManagerTasksApprovals() {
-  const [tab, setTab] = useState("approvals");
-  const [pendingCount, setPendingCount] = useState(0);
+function Request({ a, onClose }) {
+  const go = useNavigate();
+  const { ws, now, reload } = useManagerData();
+  const [text, setText] = useState("");
+  const [state, setState] = useState({});
+  const ticket = ws.tickets.find((t) => t.id === a.maintenance_request_id);
+  const [label, color] = STATUS[a.status] || [a.status, C.textSub], turn = approvalTurn(a), asking = a.status === "info_requested";
 
+  async function answer(e) {
+    e.preventDefault();
+    if (!text.trim()) return;
+    setState({ saving: true });
+    const { data, error } = await supabase.from("manager_approval_requests")
+      .update({ manager_response: text.trim(), manager_responded_at: new Date().toISOString() }).eq("id", a.id).select("id");
+    if (error || !data?.length) { setState({ error: "Your answer wasn’t sent. Try again." }); return; }
+    setText(""); setState({});
+    await reload("approvals");
+  }
+
+  // History from the request's own timestamps. Every status change is also in the owner's append-only audit log.
+  const history = [
+    [a.created_at, "You sent the request"],
+    (asking || a.manager_response) && [null, `Owner asked for more information${asking && a.resolution_note ? `: “${a.resolution_note}”` : ""}`],
+    a.manager_response && [a.manager_responded_at, `You answered: “${a.manager_response}”`],
+    a.resolved_at && !asking && [a.resolved_at, `Owner ${a.status === "resolved" ? "closed the request" : a.status}${a.resolution_note ? `: “${a.resolution_note}”` : ""}`],
+  ].filter(Boolean);
   return (
-    <ManagerLayout pendingApprovals={pendingCount}>
-      <div style={{ padding: "20px 24px 80px", maxWidth: 860, margin: "0 auto" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 18, flexWrap: "wrap", gap: 10 }}>
-          <h1 style={{ fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, margin: 0 }}>Tasks & Approvals</h1>
-          <TabBar
-            tabs={[
-              { key: "approvals", label: "Owner Approvals", badge: pendingCount },
-              { key: "tasks",     label: "My Tasks",        badge: 0 },
-            ]}
-            active={tab}
-            onChange={setTab}
-          />
-        </div>
+    <Card title={a.title} link="Close" onLink={onClose}>
+      <div className="mw-pad"><Tag color={color}>{turn === "owner" && asking ? "Answered, with the owner" : label}</Tag></div>
+      <Facts items={[
+        ["Kind", APPROVAL_KIND[a.kind] || a.kind], ["Property", a.property.name], ["Amount", a.amount_cents && money(a.amount_cents)],
+        ["Needed by", a.due_date && `${fmtDay(a.due_date)} (${dueLabel(daysUntil(a.due_date, now)).toLowerCase()})`], ["Background", a.description], ["Your recommendation", a.recommendation],
+      ]}/>
+      {turn === "manager" && (
+        <form className="mw-form" onSubmit={answer}>
+          <label>{a.resolution_note ? `The owner asks: “${a.resolution_note}”` : "The owner asked for more information"}<textarea rows={3} value={text} onChange={(e) => setText(e.target.value)}/></label>
+          {state.error && <p className="mw-error" role="alert">{state.error}</p>}
+          <div><PrimaryBtn type="submit" disabled={state.saving || !text.trim()}>{state.saving ? "Sending…" : "Send answer"}</PrimaryBtn></div>
+        </form>
+      )}
+      {ticket && <Row onClick={() => go(`/manager/maintenance/${ticket.id}`)} title={`Repair: ${ticket.title}`} sub={placeOf(ticket.unit)}/>}
+      <h3 className="mw-group">History</h3>
+      {history.map(([at, what]) => <Row key={what} title={<span style={{ fontWeight: 400, whiteSpace: "normal" }}>{what}</span>} sub={at ? when(at) : null}/>)}
+    </Card>
+  );
+}
 
-        {tab === "approvals" && <ApprovalsTab onCountChange={setPendingCount}/>}
-        {tab === "tasks" && (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 32, textAlign: "center" }}>
-            <div style={{ fontSize: 15, fontWeight: 600, color: C.text, marginBottom: 8 }}>Personal Task Tracking</div>
-            <div style={{ fontSize: 13, color: C.textSub }}>Use the Owner Approvals tab to escalate decisions that require owner sign-off. Personal task tracking coming soon.</div>
+export default function ManagerTasksApprovals() {
+  const [params, setParams] = useSearchParams();
+  const { ws, queue, loading, now, errors } = useManagerData();
+  if (loading) return <Page title="Tasks & Approvals"><Skeleton/></Page>;
+  const tab = params.get("tab") === "approvals" ? "approvals" : "tasks", creating = params.get("new") === "1";
+  const open = ws.approvals.find((a) => a.id === params.get("request"));
+  const of = (turn) => ws.approvals.filter((a) => approvalTurn(a) === turn);
+  const groups = [["manager", "Needs your answer"], ["owner", "Waiting on the owner"], ["decided", "Decided"], ["closed", "Closed"]].map(([k, title]) => [k, title, of(k)]);
+  const back = () => setParams({ tab: "approvals" });
+  return (
+    <Page title="Tasks & Approvals" sub={tab === "tasks" ? "Your worklist. Items clear by themselves when the work is done." : "Decisions that need the owner."}
+      actions={!creating && <PrimaryBtn small onClick={() => setParams({ tab: "approvals", new: "1" })}>Ask the owner</PrimaryBtn>}>
+      <Tabs label="Tasks and approvals" active={tab} onChange={(k) => setParams(k === "tasks" ? {} : { tab: k })}
+        tabs={[{ key: "tasks", label: "My tasks", count: queue.length }, { key: "approvals", label: "Owner approvals", count: of("manager").length + of("owner").length }]}/>
+      {tab === "tasks" ? <Tasks/> : creating ? <NewRequest onDone={back}/> : (
+        <div className={open ? "mw-split" : undefined}>
+          {open && <Request key={open.id} a={open} onClose={back}/>}
+          <div>
+            {ws.approvals.length === 0 && <div className="mw-card"><Empty>{errors.approvals ? "Requests didn’t load." : "No requests yet. Use “Ask the owner” for spending, renewals, concessions and payment plans."}</Empty></div>}
+            {groups.map(([k, title, list]) => list.length > 0 && (
+              <Card key={k} title={title} count={list.length}>
+                {list.map((a) => (
+                  <Row key={a.id} selected={a.id === open?.id} onClick={() => setParams({ tab: "approvals", request: a.id })} title={a.title}
+                    sub={`${APPROVAL_KIND[a.kind] || a.kind} · ${a.property.name} · sent ${waitLabel(a.created_at, now)} ago`}
+                    right={a.amount_cents ? <span className="mw-num">{money(a.amount_cents)}</span> : null}
+                    tag={k === "decided" ? STATUS[a.status][0] : a.due_date && k !== "closed" ? `By ${fmtDay(a.due_date)}` : null}
+                    tagColor={k === "decided" ? STATUS[a.status][1] : a.due_date && daysUntil(a.due_date, now) < 0 ? C.red : C.textSub}/>
+                ))}
+              </Card>
+            ))}
           </div>
-        )}
-      </div>
-    </ManagerLayout>
+        </div>
+      )}
+    </Page>
   );
 }
