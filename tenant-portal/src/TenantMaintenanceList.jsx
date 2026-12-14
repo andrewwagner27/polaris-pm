@@ -7,6 +7,7 @@ import { registerPreload } from "./lib/preload";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
+import EmergencyNumbers from "./ui/EmergencyNumbers";
 
 const C = {
   bg:       "#F5F3EE",
@@ -109,6 +110,8 @@ export default function TenantMaintenanceList() {
           </div>
           <button type="button" className="t-new" onClick={() => navigate("/maintenance/new")}>+ New request</button>
         </div>
+
+        <EmergencyNumbers propertyId={tenant?.property_id}/>
 
         <div role="group" aria-label="Show requests" className="t-seg">
           {FILTERS.map(([f, label, count]) => (
