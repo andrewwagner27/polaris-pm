@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import TenantLayout from "./TenantLayout";
+import { MAX_PHOTOS, PHOTO_HELP, uploadTicketPhotos } from "./lib/ticketPhotos";
 import { useTenant } from "./useTenant";
 import { notifyLandlordTenantComment } from "./notifications";
 import { getSignedStorageUrl } from "./storageUtils";
@@ -82,6 +83,7 @@ export default function TenantMaintenanceDetail() {
   const [posting, setPosting]       = useState(false);
   const [lightbox, setLightbox]     = useState(null);
   const [signedPhotos, setSignedPhotos] = useState({ ticket: null, urls: [] });
+  const [adding, setAdding]         = useState("");   // "" | "busy" | a message
 
   useEffect(() => { fetchTicket(); }, [id]);
   useEffect(() => { if (ticket) fetchComments(); }, [ticket?.id]);
@@ -102,6 +104,25 @@ export default function TenantMaintenanceDetail() {
     const { data } = await supabase.from("maintenance_requests").select(TICKET_COLUMNS).eq("id", id).single();
     setTicket(data || null);
     setLoading(false);
+  }
+
+  // More photos on your own request, until it is resolved. Photos can be added, never removed.
+  const canAddPhotos = ticket && ticket.tenant_id === tenant?.id && ticket.status !== "resolved" && (ticket.photos?.length || 0) < MAX_PHOTOS;
+  async function addPhotos(e) {
+    const files = Array.from(e.target.files || []).filter((f) => f.type.startsWith("image/")).slice(0, MAX_PHOTOS - (ticket.photos?.length || 0));
+    e.target.value = "";
+    if (!files.length) return;
+    setAdding("busy");
+    const { paths, failed } = await uploadTicketPhotos(supabase, id, files);
+    let saved = false;
+    if (paths.length) {
+      // Start from the latest list, so photos added on another phone aren’t dropped.
+      const { data: now } = await supabase.from("maintenance_requests").select("photos").eq("id", id).single();
+      const { data, error } = now ? await supabase.from("maintenance_requests").update({ photos: [...(now.photos || []), ...paths] }).eq("id", id).select("id") : { data: null, error: true };
+      saved = !error && data?.length > 0;
+    }
+    setAdding(!saved ? "The photos weren’t added. Try again, or message management." : failed ? `${failed} of ${files.length} photos weren’t added. Try those again.` : "Photos added");
+    if (saved) await fetchTicket();
   }
 
   async function fetchComments() {
@@ -219,6 +240,17 @@ export default function TenantMaintenanceDetail() {
                     </div>
                   ))}
                 </div>
+              </div>
+            )}
+
+            {canAddPhotos && (
+              <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "16px 20px" }}>
+                <div style={{ fontSize: 13, color: C.text, lineHeight: 1.5, marginBottom: 10 }}>{PHOTO_HELP}</div>
+                <label style={{ display: "inline-flex", alignItems: "center", minHeight: 44, padding: "0 16px", border: `1px solid ${C.gold}`, borderRadius: 8, color: C.gold, fontSize: 14, fontWeight: 600, cursor: "pointer" }}>
+                  {adding === "busy" ? "Adding…" : "Add photos"}
+                  <input type="file" accept="image/*" multiple disabled={adding === "busy"} onChange={addPhotos} style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}/>
+                </label>
+                {adding && adding !== "busy" && <div role="status" style={{ fontSize: 13, color: C.text, marginTop: 8 }}>{adding}</div>}
               </div>
             )}
 

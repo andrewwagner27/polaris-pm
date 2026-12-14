@@ -6,6 +6,7 @@ import LandlordLayout from "./LandlordLayout";
 import AssignVendorModal from "./AssignVendorModal";
 import { notifyTicketStatusUpdate, notifyTenantNewComment, notifyVendorApproved, notifyVendorMoreWork } from "./notifications";
 import { getSignedStorageUrl } from "./storageUtils";
+import { missingPhotosNote } from "./lib/ticketPhotos";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
@@ -748,6 +749,7 @@ export default function LandlordMaintenance() {
                 </div>
               )}
 
+              {!selected.photos?.length && <div style={{ fontSize: 12, color: C.amber, marginBottom: 12 }}>{missingPhotosNote(selected)}</div>}
               {selected.photos?.length > 0 && (
                 <div style={{ marginBottom: 20 }}>
                   <div style={{ fontSize:12, fontWeight: 600, color: C.textSub, marginBottom: 8 }}>Photos ({selected.photos.length})</div>

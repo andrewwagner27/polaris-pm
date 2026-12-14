@@ -7,6 +7,7 @@ import { notifyNewMaintenanceTicket } from "./notifications";
 import { getSignedStorageUrl } from "./storageUtils";
 import TenantLayout from "./TenantLayout";
 import EmergencyNumbers from "./ui/EmergencyNumbers";
+import { PHOTO_HELP, photosExpected, uploadTicketPhotos } from "./lib/ticketPhotos";
 import { managementContact, urgentPhoneSentence } from "./lib/emergencyContact";
 import { responsibilityFor } from "./lib/vendorRouting";
 import { LOCKOUT_NOTE } from "../api/_lib/aiSafety.js";
@@ -95,6 +96,9 @@ export default function MaintenanceRequestForm() {
     [field]: typeof value === "function" ? value(previous[field]) : value,
   }));
   const [photos, setPhotos]       = useState([]);
+  const [noPhoto, setNoPhoto]     = useState(false);
+  const [noPhotoReason, setNoPhotoReason] = useState("");
+  const [ticketId, setTicketId]   = useState(null);
   const [errors, setErrors]       = useState({});
   const [loading, setLoading]     = useState(false);
   const [submitted, setSubmitted] = useState(null);
@@ -123,6 +127,7 @@ export default function MaintenanceRequestForm() {
     if (!title.trim())      e.title    = "Please describe the issue briefly";
     if (priority !== "urgent" && availDays.length === 0)  e.avail = "Please select at least one available day";
     if (priority !== "urgent" && availTimes.length === 0) e.avail = (e.avail || "") + " and time";
+    if (photosExpected({ priority, severity: assessSeverity(`${title}\n${description}`) }) && photos.length === 0 && !(noPhoto && noPhotoReason.trim())) e.photos = noPhoto ? "Please say why there’s no photo" : "Please add a photo, or tell us why you can’t";
     setErrors(e);
     return Object.keys(e).length === 0;
   }
@@ -134,24 +139,6 @@ export default function MaintenanceRequestForm() {
       newPhotos.push({ file, previewUrl: URL.createObjectURL(file) });
     });
     setPhotos(p => [...p, ...newPhotos].slice(0, 6));
-  }
-
-  // Returns { urls, failed }. Each photo gets its own name (index + time): two photos uploaded within the same
-  // millisecond used to collide and the second was silently lost. Failures are counted and shown to the tenant.
-  async function uploadPhotos(requestId) {
-    const urls = []; let failed = 0;
-    for (const [i, photo] of photos.entries()) {
-      const ext  = (photo.file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "") || "jpg";
-      const path = `${requestId}/${Date.now()}-${i}.${ext}`;
-      try {
-        const { error } = await supabase.storage.from("maintenance-photos").upload(path, photo.file, { contentType: photo.file.type });
-        if (error) failed++;
-        else urls.push(path);   // Store the object PATH (not a public URL) — the bucket is private
-      } catch {
-        failed++;
-      }
-    }
-    return { urls, failed };
   }
 
   async function handleSubmit(lockIsBroken = false) {
@@ -175,6 +162,7 @@ export default function MaintenanceRequestForm() {
       has_pets:      hasPets,
       pet_details:   petDetails,
       access_notes:  accessNotes,
+      ...(photos.length === 0 && noPhoto && noPhotoReason.trim() ? { no_photo_reason: noPhotoReason.trim().slice(0, 200) } : {}),
     };
 
     // Get unit_id directly from tenant record
@@ -198,7 +186,7 @@ export default function MaintenanceRequestForm() {
     const notifying = notifyNewMaintenanceTicket({ ticketId: data.id });
 
     if (photos.length > 0) {
-      const { urls: photoUrls, failed } = await uploadPhotos(data.id);
+      const { paths: photoUrls, failed } = await uploadTicketPhotos(supabase, data.id, photos.map((p) => p.file));
       let lost = failed;
       if (photoUrls.length > 0) {
         const { error: photoErr } = await supabase.from("maintenance_requests").update({ photos: photoUrls }).eq("id", data.id);
@@ -207,6 +195,7 @@ export default function MaintenanceRequestForm() {
       setPhotoFailures(lost);
     }
 
+    setTicketId(data.id);
     setTicket("MR-" + data.id.slice(0, 5).toUpperCase());
     setSubmitted(draft);
     setDraft(EMPTY_REQUEST);
@@ -236,7 +225,13 @@ export default function MaintenanceRequestForm() {
           )}
           {photoFailures > 0 && (
             <div role="status" style={{ background:`${C.amber}12`, border:`1px solid ${C.amber}55`, borderRadius:8, padding:"12px 14px", marginBottom:14, fontSize:13, color:C.text, textAlign:"left", lineHeight:1.5 }}>
-              {photoFailures === photos.length ? "Your photos" : `${photoFailures} of ${photos.length} photos`} couldn't be uploaded. Your request was still saved — open it from Maintenance to add a note describing the problem.
+              {photoFailures === photos.length ? "Your photos" : `${photoFailures} of ${photos.length} photos`} couldn't be uploaded. Your request was still saved — open it from Maintenance to try the photos again.
+            </div>
+          )}
+          {photos.length === 0 && ticketId && (
+            <div role="status" style={{ background:C.raised, border:`1px solid ${C.border}`, borderRadius:8, padding:"12px 14px", marginBottom:14, fontSize:13, color:C.text, textAlign:"left", lineHeight:1.5 }}>
+              <strong style={{ fontWeight:600 }}>Add photos as soon as it’s safe.</strong> Management uses them to see what happened and who pays. {PHOTO_HELP}
+              <button type="button" onClick={() => navigate(`/maintenance/${ticketId}`)} style={{ display:"block", minHeight:44, marginTop:10, padding:"0 14px", border:`1px solid ${C.gold}`, borderRadius:8, background:"transparent", color:C.gold, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)" }}>Open this request to add photos</button>
             </div>
           )}
           {notice && !["sent","duplicate"].includes(notice.status) && (
@@ -392,7 +387,8 @@ export default function MaintenanceRequestForm() {
         </div>
 
         {/* Photos */}
-        <SectionLabel optional>Photos (up to 6)</SectionLabel>
+        <SectionLabel>Photos (up to 6)</SectionLabel>
+        <p style={{ fontSize:13, color:C.text, margin:"0 0 6px", lineHeight:1.5 }}>{PHOTO_HELP} Management uses photos to decide what caused the problem. In an emergency, report it first and add photos once it’s safe.</p>
         <p style={{ fontSize:12, color:C.textSub, marginBottom:8 }}>Your written draft is saved in this tab. Reattach photos if you leave before submitting.</p>
         {photos.length > 0 && (
           <div style={{ display:"grid", gridTemplateColumns:"repeat(3,1fr)", gap:8, marginBottom:10 }}>
@@ -416,6 +412,17 @@ export default function MaintenanceRequestForm() {
             <input ref={fileRef} type="file" accept="image/*" multiple style={{ display:"none" }} onChange={e=>handleFiles(e.target.files)}/>
           </div>
         )}
+
+        {photos.length === 0 && (
+          <div style={{ marginTop:10 }}>
+            <Checkbox checked={noPhoto} onChange={() => setNoPhoto((v) => !v)} label="I can’t take a photo of this" sub="For example, no heat or a strange noise"/>
+            {noPhoto && (
+              <input value={noPhotoReason} onChange={(e) => setNoPhotoReason(e.target.value)} maxLength={200} aria-label="Why there is no photo" placeholder="Why not?"
+                style={{ width:"100%", marginTop:8, padding:"11px 14px", fontSize:14, border:`1px solid ${C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", boxSizing:"border-box", fontFamily:"var(--m-font)" }}/>
+            )}
+          </div>
+        )}
+        {errors.photos && <div role="alert" style={{ fontSize:13, color:C.red, marginTop:8 }}>{errors.photos}</div>}
 
         {/* Submit */}
         {submitError && (

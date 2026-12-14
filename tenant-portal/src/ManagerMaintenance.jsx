@@ -2,7 +2,7 @@
  * Maintenance: repairs ordered by what has to happen next, plus inspections. Work above a property's approval
  * threshold goes to the owner first (Tasks & Approvals).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
@@ -10,10 +10,34 @@ import { useManagerData } from "./lib/managerData";
 import { TICKET_STATUS, approvalTurn, awaitingOwner, daysUntil, dueLabel, fmtDay, isClosed, isUrgent, money, placeOf, ticketStep, waitLabel } from "./lib/managerWorkspace";
 import { Card, Chips, Empty, Facts, Page, Row, SEVERITY, Skeleton, Tabs, Tag } from "./ui/manager";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
+import { getSignedStorageUrl } from "./storageUtils";
+import { missingPhotosNote } from "./lib/ticketPhotos";
 
 const GROUPS = [[0, "Now"], [1, "Today"], [2, "Soon"], [3, "On track"]];
 const TURN = { owner: "Waiting on the owner", manager: "The owner asked you a question", decided: "Owner decided", closed: "Closed" };
 const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");   // older visit dates can be free text
+
+// The tenant’s photos. One that can’t be opened says so: a blank would look like there was no evidence.
+function Photos({ ticket }) {
+  const [urls, setUrls] = useState({});
+  const key = (ticket.photos || []).join("|");
+  useEffect(() => {
+    let live = true;
+    for (const path of key ? key.split("|") : []) getSignedStorageUrl("maintenance-photos", path).catch(() => null).then((url) => { if (live) setUrls((u) => ({ ...u, [path]: url })); });
+    return () => { live = false; };
+  }, [key]);
+  return (
+    <Card title="Photos" count={ticket.photos?.length}>
+      {!key ? <p className="mw-prose">{missingPhotosNote(ticket)}</p> : (
+        <div className="mw-photos">
+          {ticket.photos.map((path, i) => urls[path]
+            ? <a key={path} href={urls[path]} target="_blank" rel="noopener noreferrer"><img src={urls[path]} alt={`Photo ${i + 1} of ${ticket.photos.length}`}/></a>
+            : <span key={path}>{urls[path] === null ? "Couldn’t open" : "Loading…"}</span>)}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function Ticket({ ticket }) {
   const go = useNavigate();
@@ -68,6 +92,7 @@ function Ticket({ ticket }) {
               ["Quote", quote > 0 && money(quote * 100)], ["Tenant phone", ticket.tenant?.phone], ["Getting in", ticket.entry_instructions],
             ]}/>
           </Card>
+          <Photos ticket={ticket}/>
         </div>
         <Card title="Update">
           <form className="mw-form" onSubmit={save}>
