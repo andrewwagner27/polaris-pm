@@ -1,16 +1,27 @@
 /**
- * Layout shell for the Manager workspace.
- * Mirrors LandlordLayout's structure but with a manager-scoped nav.
- * The sidebar hides owner-only sections (Financials, Reports, Settings).
+ * Shell of the manager workspace: seven destinations, the property selector and the account.
+ * Mounted once around all manager routes, so changing page never rebuilds the sidebar or flashes.
  */
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
-import { usePropertyScope, ALL } from "./lib/propertyScope";
-import { PropertyScopeSelect } from "./LandlordLayout";
+import { ManagerDataProvider, useManagerData } from "./lib/managerData";
+import { Icon, initials } from "./ui/manager";
+import "./manager.css";
 
-function ModusMark({ size = 32 }) {
+const NAV = [
+  { label: "Home",              path: "/manager",             icon: "home" },
+  { label: "Inbox",             path: "/manager/inbox",       icon: "message",     badge: "inbox",       badgeText: "waiting for a reply" },
+  { label: "Maintenance",       path: "/manager/maintenance", icon: "maintenance", badge: "maintenance", badgeText: "open" },
+  { label: "Leasing",           path: "/manager/leasing",     icon: "leasing" },
+  { label: "Portfolio",         path: "/manager/portfolio",   icon: "portfolio" },
+  { label: "Rent",              path: "/manager/rent",        icon: "rent" },
+  { label: "Tasks & Approvals", short: "Tasks", path: "/manager/tasks", icon: "approval", badge: "tasks", badgeText: "waiting for your answer" },
+];
+const isActive = (pathname, path) => (path === "/manager" ? /^\/manager\/?$/.test(pathname) : pathname.startsWith(path));
+
+function ModusMark({ size = 28 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
       <path d="M6 33V10L20 27L34 10V33" stroke={C.gold} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -19,210 +30,98 @@ function ModusMark({ size = 32 }) {
   );
 }
 
-const NAV = [
-  { section: "OPERATIONS", items: [
-    { label: "Dashboard",    path: "/manager"              },
-    { label: "Maintenance",  path: "/manager/maintenance"  },
-    { label: "Messages",     path: "/manager/messages"     },
-    { label: "Inspections",  path: "/manager/inspections"  },
-  ]},
-  { section: "PORTFOLIO", items: [
-    { label: "Properties",   path: "/manager/properties"   },
-    { label: "Tenants",      path: "/manager/tenants"      },
-    { label: "Leasing",      path: "/manager/leasing"      },
-    { label: "Insurance",    path: "/manager/insurance"    },
-  ]},
-  { section: "MANAGEMENT", items: [
-    { label: "Rent Follow-up",path: "/manager/rent"        },
-    { label: "Tasks",        path: "/manager/tasks"        },
-    { label: "Approvals",    path: "/manager/approvals"    },
-  ]},
-];
-
-const ICON = {
-  home:   "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z",
-  maint:  "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z",
-  msg:    "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10Z",
-  tasks:  "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
-  more:   "M5 12h.01M12 12h.01M19 12h.01",
-};
-
-const BOTTOM = [
-  { label: "Dashboard",   path: "/manager",             icon: ICON.home  },
-  { label: "Maintenance", path: "/manager/maintenance", icon: ICON.maint, badgeKey: "maint" },
-  { label: "Messages",    path: "/manager/messages",    icon: ICON.msg,   badgeKey: "msgs"  },
-  { label: "Tasks",       path: "/manager/tasks",       icon: ICON.tasks  },
-];
-
-function Icon({ d, size = 22 }) {
+// Show all properties, one, or any combination. Applies to every page and is remembered for this user.
+function PropertyPicker() {
+  const { options, scope, setScope, scopeName, loading } = useManagerData();
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (e.type === "keydown" ? e.key === "Escape" : !box.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener("pointerdown", away); document.addEventListener("keydown", away);
+    return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", away); };
+  }, [open]);
+  if (loading || options.length === 0) return <div className="mw-pick-static">{loading ? " " : "No properties assigned"}</div>;
+  if (options.length === 1) return <div className="mw-pick-static"><Icon name="portfolio" size={15} color={C.action}/>{options[0].name}</div>;
+  const toggle = (id) => setScope(scope.includes(id) ? scope.filter((x) => x !== id) : [...scope, id]);
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <path d={d} stroke="currentColor" strokeWidth={d === ICON.more ? 3 : 1.7} strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
+    <div className="mw-pick" ref={box}>
+      <button type="button" aria-expanded={open} aria-label={`Properties shown: ${scopeName}`} onClick={() => setOpen((o) => !o)}>
+        <Icon name="portfolio" size={15} color={C.action}/><span>{scopeName}</span><Icon name="down" size={14} color={C.textSub}/>
+      </button>
+      {open && (
+        <div className="mw-pick-menu" role="group" aria-label="Choose properties">
+          <label><input type="checkbox" checked={scope.length === 0} onChange={() => setScope([])}/>All properties</label>
+          {options.map((p) => <label key={p.id}><input type="checkbox" checked={scope.includes(p.id)} onChange={() => toggle(p.id)}/>{p.name}</label>)}
+        </div>
+      )}
+    </div>
   );
 }
 
-export default function ManagerLayout({ children, openMaintenance = 0, unreadMessages = 0 }) {
+function NavLink({ item, className, onGo, size = 18, short }) {
+  const { pathname } = useLocation();
+  const { badges } = useManagerData();
   const navigate = useNavigate();
-  const location = useLocation();
-  const [managerName, setManagerName] = useState("Manager");
-  const [initials, setInitials]       = useState("M");
-  const [showMore, setShowMore]       = useState(false);
-  const [isLandlord, setIsLandlord]   = useState(false);
-
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user) return;
-      const meta = user.user_metadata || {};
-      const full = [meta.first_name, meta.last_name].filter(Boolean).join(" ") || user.email?.split("@")[0] || "Manager";
-      setManagerName(full);
-      setInitials(full.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase());
-      supabase.from("profiles").select("role").eq("id", user.id).maybeSingle()
-        .then(({ data }) => setIsLandlord(data?.role === "landlord"));
-    });
-  }, []);
-
-  const isActive = useCallback((path) => {
-    if (path === "/manager") return location.pathname === "/manager";
-    return location.pathname.startsWith(path);
-  }, [location.pathname]);
-
-  async function signOut() {
-    await supabase.auth.signOut();
-    navigate("/landlord/login");
-  }
-
-  const badges = { maint: openMaintenance, msgs: unreadMessages };
-
+  const n = item.badge ? badges[item.badge] || 0 : 0;
   return (
-    <div style={{ display: "flex", minHeight: "100vh", background: C.bg, fontFamily: "var(--m-font)" }}>
-      <style>{`
-        *, *::before, *::after { box-sizing: border-box; }
-        .mgr-nav-item { transition: background 0.12s, color 0.12s; }
-        .mgr-nav-item:hover { background: ${C.raised} !important; color: ${C.text} !important; }
-        @media (max-width: 720px) { .mgr-sidebar { display: none !important; } .mgr-bottombar { display: flex !important; } }
-        @media (min-width: 721px) { .mgr-bottombar { display: none !important; } }
-        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
-      `}</style>
+    <a href={item.path} className={className} aria-current={isActive(pathname, item.path) ? "page" : undefined}
+      onClick={(e) => { if (e.ctrlKey || e.metaKey) return; e.preventDefault(); navigate(item.path); onGo?.(); }}>
+      <Icon name={item.icon} size={size}/><span>{short ? item.short || item.label : item.label}</span>
+      {n > 0 && <b className="mw-badge" aria-label={`${n} ${item.badgeText}`}>{n > 99 ? "99+" : n}</b>}
+    </a>
+  );
+}
 
-      {/* Desktop sidebar */}
-      <aside className="mgr-sidebar" style={{
-        width: 220, background: C.surface, borderRight: `1px solid ${C.border}`,
-        display: "flex", flexDirection: "column", position: "fixed", top: 0, left: 0, bottom: 0, zIndex: 10,
-      }}>
-        {/* Logo + role badge */}
-        <div style={{ padding: "22px 18px 14px", borderBottom: `1px solid ${C.border}` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-            <ModusMark size={28}/>
-            <div>
-              <div style={{ fontFamily: "var(--m-font-brand)", fontSize: 16, fontWeight: 600, color: C.text, letterSpacing: "0.1em" }}>MODUS</div>
-              <div style={{ fontSize: 9, color: C.textMuted, letterSpacing: "0.16em" }}>PROPERTY MGMT</div>
-            </div>
+function Shell() {
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const { user, badges } = useManagerData();
+  const [more, setMore] = useState(false);
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+  async function signOut() { await supabase.auth.signOut(); navigate("/manager/login"); }
+  const account = (
+    <>
+      {user?.isOwner && <button type="button" className="mw-foot" onClick={() => navigate("/landlord")}>Back to owner view</button>}
+      <button type="button" className="mw-foot" onClick={signOut}>Sign out</button>
+    </>
+  );
+  return (
+    <div className="mw">
+      <a className="mw-skip" href="#mw-main">Skip to content</a>
+      <aside className="mw-side">
+        <div className="mw-brand"><ModusMark/><div><b>MODUS</b><span>Manager workspace</span></div></div>
+        <PropertyPicker/>
+        <nav aria-label="Main navigation">{NAV.map((item) => <NavLink key={item.path} item={item} className="mw-nav"/>)}</nav>
+        <div className="mw-user">
+          <div>
+            <span className="mw-avatar" aria-hidden="true" style={{ width: 32, height: 32, fontSize: 12 }}>{user ? initials(user.name) : ""}</span>
+            <p><b>{user?.name || " "}</b><span>{user ? (user.isOwner ? "Owner" : "Property manager") : " "}</span></p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 10px", background: C.raised, borderRadius: 7, border: `1px solid ${C.border}` }}>
-            <div style={{ width: 28, height: 28, borderRadius: "50%", background: "rgba(106,174,240,0.15)", border: "1px solid rgba(106,174,240,0.3)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 600, color: C.blue, flexShrink: 0 }}>
-              {initials}
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: 12, fontWeight: 600, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{managerName}</div>
-              <div style={{ fontSize: 10, color: C.blue, fontWeight: 500 }}>{isLandlord ? "Owner" : "Property Manager"}</div>
-            </div>
-          </div>
-        </div>
-
-        {/* Property scope selector */}
-        <div style={{ padding: "10px 14px", borderBottom: `1px solid ${C.border}` }}>
-          <PropertyScopeSelect />
-        </div>
-
-        {/* Nav */}
-        <nav style={{ flex: 1, padding: "8px 10px", overflowY: "auto" }}>
-          {NAV.map((section) => (
-            <div key={section.section} style={{ marginBottom: 14 }}>
-              <div style={{ fontSize: 9, fontWeight: 600, color: C.textMuted, letterSpacing: "0.14em", padding: "0 10px", marginBottom: 4 }}>{section.section}</div>
-              {section.items.map((item) => {
-                const active = isActive(item.path);
-                return (
-                  <div key={item.path} className="mgr-nav-item"
-                    style={{ display: "flex", alignItems: "center", gap: 8, padding: "8px 10px", borderRadius: 7, cursor: "pointer", fontSize: 13, fontWeight: active ? 600 : 400, color: active ? C.action : C.textSub, background: active ? C.goldDim : "transparent", borderLeft: `2px solid ${active ? C.action : "transparent"}`, marginBottom: 1 }}
-                    onClick={() => navigate(item.path)}
-                  >
-                    {item.label}
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </nav>
-
-        {/* Footer — switch to owner view if landlord */}
-        <div style={{ padding: "12px 14px", borderTop: `1px solid ${C.border}` }}>
-          {isLandlord && (
-            <div className="mgr-nav-item" style={{ padding: "8px 10px", borderRadius: 7, fontSize: 12, color: C.textSub, cursor: "pointer", marginBottom: 4 }}
-              onClick={() => navigate("/landlord")}>← Owner view</div>
-          )}
-          <div className="mgr-nav-item" style={{ padding: "8px 10px", borderRadius: 7, fontSize: 12, color: C.red, cursor: "pointer" }}
-            onClick={signOut}>Sign out</div>
+          {account}
         </div>
       </aside>
-
-      {/* Main content */}
-      <main style={{ flex: 1, marginLeft: 220, minHeight: "100vh", overflowX: "hidden" }}>
-        {/* Mobile header */}
-        <div className="mgr-bottombar" style={{ display: "none", padding: "12px 16px", background: C.surface, borderBottom: `1px solid ${C.border}`, alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <ModusMark size={24}/>
-            <div style={{ fontSize: 10, color: C.textMuted, letterSpacing: "0.14em" }}>MANAGER</div>
+      <header className="mw-top"><ModusMark size={24}/><PropertyPicker/></header>
+      <main id="mw-main" className="mw-main"><Outlet/></main>
+      <nav className="mw-bottom" aria-label="Main navigation">
+        {NAV.slice(0, 4).map((item) => <NavLink key={item.path} item={item} className="mw-tab" size={20} onGo={() => setMore(false)} short/>)}
+        <button type="button" className="mw-tab" aria-expanded={more} aria-current={NAV.slice(4).some((i) => isActive(pathname, i.path)) ? "page" : undefined} onClick={() => setMore((m) => !m)}>
+          <Icon name="more" size={20}/><span>More</span>{badges.tasks > 0 && <b className="mw-badge" aria-label={`${badges.tasks} waiting for your answer`}>{badges.tasks}</b>}
+        </button>
+      </nav>
+      {more && (
+        <>
+          <div className="mw-scrim" onClick={() => setMore(false)}/>
+          <div className="mw-sheet" role="dialog" aria-label="More pages">
+            {NAV.slice(4).map((item) => <NavLink key={item.path} item={item} className="mw-nav" onGo={() => setMore(false)}/>)}
+            {account}
           </div>
-          <PropertyScopeSelect />
-        </div>
-
-        {children}
-
-        {/* Mobile bottom bar */}
-        <nav className="mgr-bottombar" aria-label="Bottom navigation" style={{
-          display: "none", position: "fixed", bottom: 0, left: 0, right: 0,
-          background: C.surface, borderTop: `1px solid ${C.border}`,
-          padding: "6px 0 max(6px, env(safe-area-inset-bottom))",
-          zIndex: 20,
-        }}>
-          {BOTTOM.map((item) => {
-            const active = isActive(item.path);
-            const badge = item.badgeKey ? badges[item.badgeKey] : 0;
-            return (
-              <button key={item.path}
-                style={{ flex: 1, background: "none", border: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "6px 4px", cursor: "pointer", position: "relative", color: active ? C.action : C.textSub }}
-                onClick={() => navigate(item.path)}
-                aria-label={item.label} aria-current={active ? "page" : undefined}
-              >
-                {badge > 0 && (
-                  <div style={{ position: "absolute", top: 2, right: "calc(50% - 14px)", width: 16, height: 16, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 9, fontWeight: 600, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                    {badge > 9 ? "9+" : badge}
-                  </div>
-                )}
-                <Icon d={item.icon} size={20}/>
-                <span style={{ fontSize: 9, fontWeight: 500, letterSpacing: "0.04em" }}>{item.label}</span>
-              </button>
-            );
-          })}
-          <button style={{ flex: 1, background: "none", border: "none", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, padding: "6px 4px", cursor: "pointer", color: showMore ? C.action : C.textSub }}
-            onClick={() => setShowMore(m => !m)} aria-label="More navigation" aria-expanded={showMore}>
-            <Icon d={ICON.more} size={20}/>
-            <span style={{ fontSize: 9, fontWeight: 500, letterSpacing: "0.04em" }}>More</span>
-          </button>
-        </nav>
-
-        {/* Mobile "More" drawer */}
-        {showMore && (
-          <div style={{ position: "fixed", bottom: 60, left: 0, right: 0, background: C.surface, borderTop: `1px solid ${C.border}`, zIndex: 19, padding: "8px 0" }}
-            onClick={() => setShowMore(false)}>
-            {NAV.flatMap(s => s.items).filter(item => !BOTTOM.some(b => b.path === item.path)).map(item => (
-              <div key={item.path} style={{ padding: "12px 20px", fontSize: 14, color: isActive(item.path) ? C.action : C.textSub, cursor: "pointer" }}
-                onClick={() => navigate(item.path)}>{item.label}</div>
-            ))}
-          </div>
-        )}
-      </main>
+        </>
+      )}
     </div>
   );
+}
+
+export default function ManagerLayout() {
+  return <ManagerDataProvider><Shell/></ManagerDataProvider>;
 }

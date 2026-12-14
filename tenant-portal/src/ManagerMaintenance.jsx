@@ -1,225 +1,159 @@
 /**
- * Manager maintenance view — full list with filters, status updates, vendor notes,
- * and owner approval escalation. Managers cannot initiate work orders above the
- * property's approval_threshold without an approval request.
+ * Maintenance: repairs ordered by what has to happen next, plus inspections. Work above a property's approval
+ * threshold goes to the owner first (Tasks & Approvals).
  */
-import { useState, useEffect, useCallback } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { DARK as C } from "./lib/tokens";
-import { usePropertyScope, ALL } from "./lib/propertyScope";
-import ManagerLayout from "./ManagerLayout";
+import { useManagerData } from "./lib/managerData";
+import { TICKET_STATUS, approvalTurn, awaitingOwner, daysUntil, dueLabel, fmtDay, isClosed, isUrgent, money, placeOf, ticketStep, waitLabel } from "./lib/managerWorkspace";
+import { Card, Chips, Empty, Facts, Page, Row, SEVERITY, Skeleton, Tabs, Tag } from "./ui/manager";
+import { GhostBtn, PrimaryBtn } from "./ui/Button";
 
-const STATUS_LABELS = {
-  open: "Open", in_progress: "In Progress", pending_parts: "Pending Parts",
-  scheduled: "Scheduled", completed: "Completed", cancelled: "Cancelled",
-};
-const STATUS_COLORS = {
-  open: C.red, in_progress: C.amber, pending_parts: C.amber,
-  scheduled: C.blue, completed: C.green, cancelled: C.textMuted,
-};
-const PRIORITY_COLORS = { emergency: C.red, high: C.amber, medium: C.textSub, low: C.textMuted };
+const GROUPS = [[0, "Now"], [1, "Today"], [2, "Soon"], [3, "On track"]];
+const TURN = { owner: "Waiting on the owner", manager: "The owner asked you a question", decided: "Owner decided", closed: "Closed" };
+const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || "") ? v : "");   // older visit dates can be free text
 
-function StatusBadge({ status }) {
-  return <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 10, background: `${STATUS_COLORS[status] || C.textMuted}18`, color: STATUS_COLORS[status] || C.textMuted }}>{STATUS_LABELS[status] || status}</span>;
+function Ticket({ ticket }) {
+  const go = useNavigate();
+  const { ws, now, reload } = useManagerData();
+  const [form, setForm] = useState({ status: ticket.status, vendor_name: ticket.vendor_name || "", vendor_phone: "", scheduled_date: isoDay(ticket.scheduled_date), notes: ticket.notes || "" });
+  const [state, setState] = useState({});
+  const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.value })); setState({}); };
+  const step = ticketStep(ticket, now);
+  const limit = Number(ticket.unit.property.approval_threshold) || 0, quote = Number(ticket.quote_amount) || 0, overLimit = limit > 0 && quote > limit;
+  const request = ws.approvals.find((a) => a.maintenance_request_id === ticket.id);
+  const needsOwner = !request && !ticket.owner_approved_at && !isClosed(ticket) && (awaitingOwner(ticket) || overLimit);
+
+  async function save(e) {
+    e.preventDefault();
+    setState({ saving: true });
+    const patch = { status: form.status, vendor_name: form.vendor_name.trim() || null, notes: form.notes };
+    // Only what changed: a free-text visit date isn't wiped, and the vendor phone on file (which can't be read back
+    // here) is written only when a new one was typed.
+    if (form.scheduled_date !== isoDay(ticket.scheduled_date)) patch.scheduled_date = form.scheduled_date || null;
+    if (form.vendor_phone.trim()) patch.vendor_phone = form.vendor_phone.trim();
+    if (form.status === "resolved" && ticket.status !== "resolved") patch.resolved_at = new Date().toISOString();
+    if (form.status !== "resolved" && ticket.status === "resolved") patch.resolved_at = null;
+    const { data, error } = await supabase.from("maintenance_requests").update(patch).eq("id", ticket.id).select("id");
+    if (error || !data?.length) { setState({ error: error?.code === "42501" ? "Not saved: manager accounts can’t change repairs yet. Ask the owner to make this update." : "The update wasn’t saved. Try again." }); return; }
+    await reload("tickets");
+    setState({ saved: true });
+  }
+
+  return (
+    <Page title={ticket.title || "Maintenance request"} sub={`${placeOf(ticket.unit)}${ticket.tenant ? ` · ${ticket.tenant.name}` : ""} · reported ${waitLabel(ticket.created_at, now)} ago`}
+      actions={<>
+        <GhostBtn small onClick={() => go("/manager/maintenance")}>All maintenance</GhostBtn>
+        {ticket.tenant && !ticket.tenant.archived && <GhostBtn small onClick={() => go(`/manager/inbox?tenant=${ticket.tenant_id}`)}>Message tenant</GhostBtn>}
+      </>}>
+      <div className="mw-split">
+        <div>
+          <Card title="Next step">
+            <p className="mw-prose" style={{ color: SEVERITY[step.severity].color, fontWeight: 500 }}>{step.label}</p>
+            {request && <Row onClick={() => go(`/manager/tasks?tab=approvals&request=${request.id}`)} title={`Owner request: ${request.title}`} sub={TURN[approvalTurn(request)]}/>}
+            {needsOwner && (
+              <div className="mw-pad">
+                <p className="mw-note">{overLimit ? `The ${money(quote * 100)} quote is above this property’s ${money(limit * 100)} approval limit.` : "This work needs the owner’s approval before it goes ahead."}</p>
+                <PrimaryBtn small onClick={() => go(`/manager/tasks?tab=approvals&new=1&ticket=${ticket.id}`)}>Ask the owner</PrimaryBtn>
+              </div>
+            )}
+          </Card>
+          <Card title="Details">
+            <p className="mw-prose">{ticket.description || "No description given."}</p>
+            <Facts items={[
+              ["Status", TICKET_STATUS[ticket.status] || ticket.status], ["Priority", ticket.is_emergency ? "Emergency" : ticket.priority],
+              ["Vendor", ticket.vendor_name || "Not assigned"], ["Visit", ticket.scheduled_date && [isoDay(ticket.scheduled_date) ? fmtDay(ticket.scheduled_date) : ticket.scheduled_date, ticket.scheduled_time].filter(Boolean).join(", ")],
+              ["Quote", quote > 0 && money(quote * 100)], ["Tenant phone", ticket.tenant?.phone], ["Getting in", ticket.entry_instructions],
+            ]}/>
+          </Card>
+        </div>
+        <Card title="Update">
+          <form className="mw-form" onSubmit={save}>
+            <label>Status
+              <select value={form.status} onChange={set("status")}>
+                {!TICKET_STATUS[ticket.status] && <option value={ticket.status}>{ticket.status}</option>}
+                {Object.entries(TICKET_STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+              </select>
+            </label>
+            <label>Vendor<input value={form.vendor_name} onChange={set("vendor_name")}/></label>
+            <label>New vendor phone (leave empty to keep the one on file)<input type="tel" value={form.vendor_phone} onChange={set("vendor_phone")}/></label>
+            <label>Visit date<input type="date" value={form.scheduled_date} onChange={set("scheduled_date")}/></label>
+            <label>Internal notes<textarea rows={4} value={form.notes} onChange={set("notes")}/></label>
+            {state.error && <p className="mw-error" role="alert">{state.error}</p>}
+            {state.saved && <p className="mw-ok" role="status">Update saved</p>}
+            <PrimaryBtn type="submit" disabled={state.saving}>{state.saving ? "Saving…" : "Save update"}</PrimaryBtn>
+          </form>
+        </Card>
+      </div>
+    </Page>
+  );
 }
 
-function PriorityDot({ priority, isEmergency }) {
-  const color = isEmergency ? C.red : PRIORITY_COLORS[priority] || C.textMuted;
-  return <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: color, flexShrink: 0 }} />;
+const INSPECTION = { awaiting_tenant: ["Awaiting tenant sign-off", C.amber], tenant_complete: ["Signed by tenant", C.green], closed: ["Closed", C.textSub] };
+
+function Inspections() {
+  const { ws, now, errors } = useManagerData();
+  const open = ws.inspections.filter((i) => i.status === "awaiting_tenant").sort((a, b) => String(a.inspection_date).localeCompare(String(b.inspection_date)));
+  const past = ws.inspections.filter((i) => i.status !== "awaiting_tenant");
+  if (!ws.inspections.length) return <div className="mw-card"><Empty>{errors.inspections ? "Inspections didn’t load." : "No inspections on record. The owner creates them, and they appear here."}</Empty></div>;
+  const row = (i) => {
+    const days = daysUntil(i.inspection_date, now), [label, color] = INSPECTION[i.status] || [i.status, C.textSub];
+    const date = i.inspection_date ? fmtDay(i.inspection_date, { month: "short", day: "numeric", year: "numeric" }) : "No date";
+    return <Row key={i.id} title={i.tenant.name} sub={`${placeOf(i.tenant.unit)} · ${date}${days != null && days >= 0 ? ` (${dueLabel(days).toLowerCase()})` : ""}`} tag={label} tagColor={color}/>;
+  };
+  return (
+    <>
+      {open.length > 0 && <Card title="Open inspections" count={open.length}>{open.map(row)}</Card>}
+      {past.length > 0 && <Card title="Completed" count={past.length}>{past.map(row)}</Card>}
+    </>
+  );
 }
 
 export default function ManagerMaintenance() {
   const { id } = useParams();
-  const navigate = useNavigate();
-  const { selectedPropertyId } = usePropertyScope();
-
-  const [items, setItems]           = useState([]);
-  const [selected, setSelected]     = useState(null);
-  const [loading, setLoading]       = useState(true);
-  const [filterStatus, setFilter]   = useState("active");
-  const [saving, setSaving]         = useState(false);
-  const [noteText, setNoteText]     = useState("");
-  const [vendorName, setVendorName] = useState("");
-  const [vendorPhone, setVendorPhone] = useState("");
-  const [scheduledDate, setScheduledDate] = useState("");
-  const [updateStatus, setUpdateStatus] = useState("");
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    let q = supabase.from("maintenance_requests")
-      .select(`id, title, description, status, priority, is_emergency, created_at, unit_id, notes, vendor_name, scheduled_date, cost, owner_approval_required, owner_approved_at,
-        tenants(name, email, phone),
-        units(unit_number, properties(name, approval_threshold))`)
-      .order("is_emergency", { ascending: false })
-      .order("created_at", { ascending: false });
-
-    if (filterStatus === "active") q = q.in("status", ["open","in_progress","pending_parts","scheduled"]);
-    else if (filterStatus !== "all") q = q.eq("status", filterStatus);
-
-    const { data, error } = await q;
-    if (!error) setItems(data || []);
-    setLoading(false);
-  }, [filterStatus]);
-
-  useEffect(() => { void load(); }, [load]);
-
-  useEffect(() => {
-    if (id && items.length) {
-      const found = items.find(i => i.id === id);
-      if (found) {
-        setSelected(found);
-        setNoteText(found.notes || "");
-        setVendorName(found.vendor_name || "");
-        setVendorPhone("");
-        setScheduledDate(found.scheduled_date || "");
-        setUpdateStatus(found.status);
-      }
-    } else if (!id) setSelected(null);
-  }, [id, items]);
-
-  async function saveUpdate() {
-    if (!selected) return;
-    setSaving(true);
-    const { error } = await supabase.from("maintenance_requests").update({
-      notes: noteText,
-      vendor_name: vendorName || null,
-      vendor_phone: vendorPhone || null,
-      scheduled_date: scheduledDate || null,
-      status: updateStatus,
-    }).eq("id", selected.id);
-    if (!error) { await load(); navigate("/manager/maintenance"); }
-    setSaving(false);
-  }
-
-  const FILTERS = [
-    { key: "active", label: "Active" },
-    { key: "open", label: "Open" },
-    { key: "in_progress", label: "In Progress" },
-    { key: "completed", label: "Completed" },
-    { key: "all", label: "All" },
-  ];
-
-  if (selected) {
+  const go = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const { ws, loading, now, errors } = useManagerData();
+  const [view, setView] = useState("active");
+  if (loading) return <Page title="Maintenance"><Skeleton/></Page>;
+  if (id) {
+    const ticket = ws.tickets.find((t) => t.id === id);
+    if (ticket) return <Ticket key={id} ticket={ticket}/>;
     return (
-      <ManagerLayout>
-        <div style={{ padding: "20px 24px 80px", maxWidth: 680, margin: "0 auto" }}>
-          <button onClick={() => navigate("/manager/maintenance")} style={{ background: "none", border: "none", color: C.action, fontSize: 13, cursor: "pointer", padding: 0, marginBottom: 16, fontFamily: "var(--m-font)" }}>← Back</button>
-          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, marginBottom: 20 }}>
-            <div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 4 }}>
-                <PriorityDot priority={selected.priority} isEmergency={selected.is_emergency}/>
-                <h1 style={{ fontSize: 18, fontWeight: 600, color: C.text, margin: 0 }}>{selected.title}</h1>
-              </div>
-              <div style={{ fontSize: 12, color: C.textSub }}>
-                {[selected.units?.properties?.name, selected.units?.unit_number && `Unit ${selected.units.unit_number}`, selected.tenants?.name].filter(Boolean).join(" · ")}
-              </div>
-            </div>
-            <StatusBadge status={selected.status}/>
-          </div>
-
-          {selected.description && (
-            <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 8, padding: "12px 14px", marginBottom: 14, fontSize: 13, color: C.textSub, lineHeight: 1.6 }}>
-              {selected.description}
-            </div>
-          )}
-
-          {selected.owner_approval_required && !selected.owner_approved_at && (
-            <div style={{ background: "rgba(227,154,53,0.1)", border: `1px solid rgba(227,154,53,0.3)`, borderRadius: 8, padding: "12px 14px", marginBottom: 14, fontSize: 13, color: C.amber }}>
-              ⚠ Owner approval required before proceeding with work.
-            </div>
-          )}
-
-          {/* Update form */}
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden", marginBottom: 14 }}>
-            <div style={{ padding: "12px 16px", borderBottom: `1px solid ${C.border}`, fontSize: 13, fontWeight: 600, color: C.text }}>Update Ticket</div>
-            <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Status</label>
-                <select value={updateStatus} onChange={e => setUpdateStatus(e.target.value)}
-                  style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}>
-                  {Object.entries(STATUS_LABELS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                </select>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-                <div>
-                  <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Vendor</label>
-                  <input value={vendorName} onChange={e => setVendorName(e.target.value)} placeholder="Name"
-                    style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}/>
-                </div>
-                <div>
-                  <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Vendor Phone</label>
-                  <input value={vendorPhone} onChange={e => setVendorPhone(e.target.value)} placeholder="Phone"
-                    style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}/>
-                </div>
-              </div>
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Scheduled Date</label>
-                <input type="date" value={scheduledDate} onChange={e => setScheduledDate(e.target.value)}
-                  style={{ background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}/>
-              </div>
-              <div>
-                <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Internal Notes</label>
-                <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={4}
-                  placeholder="Notes for owner, follow-ups, access instructions…"
-                  style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)", resize: "vertical" }}/>
-              </div>
-              <button onClick={saveUpdate} disabled={saving}
-                style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "10px 20px", fontSize: 13, fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.7 : 1, fontFamily: "var(--m-font)", alignSelf: "flex-start" }}>
-                {saving ? "Saving…" : "Save Update"}
-              </button>
-            </div>
-          </div>
-
-          <div style={{ fontSize: 11, color: C.textMuted }}>Submitted {new Date(selected.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</div>
-        </div>
-      </ManagerLayout>
+      <Page title="Request not found" actions={<GhostBtn small onClick={() => go("/manager/maintenance")}>All maintenance</GhostBtn>}>
+        <div className="mw-card"><Empty>It may belong to a property that isn’t selected or isn’t assigned to you.</Empty></div>
+      </Page>
     );
   }
-
+  const tab = params.get("tab") === "inspections" ? "inspections" : "repairs";
+  const open = ws.tickets.filter((t) => !isClosed(t)), closed = ws.tickets.filter(isClosed);
+  const views = { active: open, urgent: open.filter(isUrgent), unassigned: open.filter((t) => !t.vendor_name), closed };
+  const row = (t) => {
+    const s = ticketStep(t, now);
+    return <Row key={t.id} bar={s.severity < 2 ? SEVERITY[s.severity].color : undefined} onClick={() => go(`/manager/maintenance/${t.id}`)} title={t.title}
+      sub={`${isClosed(t) ? "" : `${s.label} · `}${placeOf(t.unit)}`} right={<span className="mw-wide-only"><Tag>{t.vendor_name || "No vendor"}</Tag></span>}
+      tag={s.tag === "No vendor" ? null : s.tag} tagColor={SEVERITY[s.severity].color}/>;
+  };
   return (
-    <ManagerLayout>
-      <div style={{ padding: "20px 24px 80px", maxWidth: 860, margin: "0 auto" }}>
-        <div style={{ marginBottom: 18 }}>
-          <h1 style={{ fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, margin: "0 0 12px" }}>Maintenance</h1>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {FILTERS.map(f => (
-              <button key={f.key} onClick={() => setFilter(f.key)}
-                style={{ background: filterStatus === f.key ? C.goldDim : C.raised, border: `1px solid ${filterStatus === f.key ? C.action : C.border}`, color: filterStatus === f.key ? C.action : C.textSub, borderRadius: 20, padding: "5px 14px", fontSize: 12, fontWeight: filterStatus === f.key ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {loading ? (
-          <div style={{ color: C.textSub, fontSize: 13, padding: 20 }}>Loading…</div>
-        ) : items.length === 0 ? (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 32, textAlign: "center", color: C.textSub, fontSize: 13 }}>
-            No {filterStatus === "all" ? "" : filterStatus + " "}maintenance tickets
-          </div>
-        ) : (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
-            {items.map((item, i) => (
-              <div key={item.id} onClick={() => navigate(`/manager/maintenance/${item.id}`)}
-                style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderBottom: i < items.length - 1 ? `1px solid ${C.border}` : "none", cursor: "pointer", transition: "background 0.1s" }}
-                onMouseOver={e => e.currentTarget.style.background = C.raised}
-                onMouseOut={e => e.currentTarget.style.background = "transparent"}
-              >
-                <PriorityDot priority={item.priority} isEmergency={item.is_emergency}/>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, fontWeight: 500, color: C.text, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</div>
-                  <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>
-                    {[item.units?.properties?.name, item.units?.unit_number && `Unit ${item.units.unit_number}`, item.tenants?.name].filter(Boolean).join(" · ")}
-                  </div>
-                </div>
-                <StatusBadge status={item.status}/>
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true" style={{ color: C.textMuted, flexShrink: 0 }}><path d="M9 18l6-6-6-6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </ManagerLayout>
+    <Page title="Maintenance" sub={tab === "repairs" ? `${open.length} open ${open.length === 1 ? "repair" : "repairs"}` : "Move-in and move-out inspections"}>
+      <Tabs label="Maintenance sections" active={tab} onChange={(k) => setParams(k === "repairs" ? {} : { tab: k })}
+        tabs={[{ key: "repairs", label: "Repairs", count: open.length }, { key: "inspections", label: "Inspections", count: ws.inspections.filter((i) => i.status === "awaiting_tenant").length }]}/>
+      {tab === "inspections" ? <Inspections/> : (
+        <>
+          <Chips label="Filter repairs" active={view} onChange={setView} options={[
+            { key: "active", label: "Open", count: open.length }, { key: "urgent", label: "Urgent", count: views.urgent.length },
+            { key: "unassigned", label: "No vendor", count: views.unassigned.length }, { key: "closed", label: "Resolved", count: closed.length },
+          ]}/>
+          {views[view].length === 0 ? <div className="mw-card"><Empty>{errors.tickets ? "Repairs didn’t load." : view === "active" ? "No open repairs." : "Nothing in this view."}</Empty></div>
+            : view === "closed" ? <Card label="Resolved repairs">{closed.map(row)}</Card>
+            : GROUPS.map(([severity, label]) => {
+              const list = views[view].filter((t) => ticketStep(t, now).severity === severity);
+              return list.length > 0 && <Card key={severity} title={label} count={list.length}>{list.map(row)}</Card>;
+            })}
+        </>
+      )}
+    </Page>
   );
 }
