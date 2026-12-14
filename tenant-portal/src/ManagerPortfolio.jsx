@@ -1,6 +1,6 @@
 /**
  * Portfolio: properties, their units and tenants, plus insurance. Read-only for managers.
- * ?tab=tenants|insurance, ?property=<id> and ?tenant=<id> open a view directly.
+ * ?tab=tenants|insurance|documents, ?property=<id> and ?tenant=<id> open a view directly.
  */
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -9,6 +9,7 @@ import { useManagerData } from "./lib/managerData";
 import { INSURANCE, RENT, exceptionsFor, fmtDay, insuranceStatus, isClosed, leaseStatus, money, placeOf, rentDetail, rentRows, ticketStep, unitName } from "./lib/managerWorkspace";
 import { Avatar, Card, Empty, Facts, Page, Row, SEVERITY, Skeleton, Tabs } from "./ui/manager";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
+import ManagerDocuments from "./ManagerDocuments";
 
 const LONG = { month: "short", day: "numeric", year: "numeric" };
 const ACCENT = { expired: C.red, expiring: C.amber, no_document: C.amber, no_expiry: C.textSub, current: C.green };
@@ -90,7 +91,7 @@ export default function ManagerPortfolio() {
   if (tenant) return <Tenant tenant={tenant} onBack={() => setParams({ tab: "tenants" })}/>;
   if (property) return <Property property={property} onBack={() => setParams({})} openTenant={(id) => setParams({ tenant: id })}/>;
 
-  const tab = ["tenants", "insurance"].includes(params.get("tab")) ? params.get("tab") : "properties";
+  const tab = ["tenants", "insurance", "documents"].includes(params.get("tab")) ? params.get("tab") : "properties";
   const insured = Object.keys(INSURANCE).map((k) => [k, ws.tenants.filter((t) => insuranceStatus(t, now) === k)]).filter(([, list]) => list.length);
   const q = search.trim().toLowerCase();
   const found = ws.tenants.filter((t) => !q || [t.name, t.email, t.phone, placeOf(t.unit)].some((v) => v?.toLowerCase().includes(q)));
@@ -99,7 +100,9 @@ export default function ManagerPortfolio() {
       <Tabs label="Portfolio sections" active={tab} onChange={(k) => setParams(k === "properties" ? {} : { tab: k })} tabs={[
         { key: "properties", label: "Properties", count: ws.properties.length }, { key: "tenants", label: "Tenants", count: ws.tenants.length },
         { key: "insurance", label: "Insurance", count: insured.filter(([k]) => INSURANCE[k].exception).reduce((s, [, list]) => s + list.length, 0) },
+        { key: "documents", label: "Documents" },
       ]}/>
+      {tab === "documents" && <ManagerDocuments/>}
       {tab === "properties" && (
         <Card label="Properties">
           {ws.properties.length === 0 && <Empty>No properties are assigned to you.</Empty>}
