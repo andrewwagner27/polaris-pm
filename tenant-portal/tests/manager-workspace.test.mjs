@@ -32,6 +32,15 @@ describe("property selector", () => {
   });
 });
 
+test("units are in numerical order everywhere: 1, 2, 3, 10, 11 (also in the rent list and the queue)", () => {
+  const units = ["10", "2", "11", "1", "3"].map((n) => ({ id: `n${n}`, property_id: "p1", unit_number: n, rent_amount: 1000 }));
+  const tenants = units.map((u) => ({ id: `t${u.id}`, unit_id: u.id, name: `T${u.unit_number}`, rent_due_day: 1, insurance_url: "x", insurance_expires: "2027-11-30" }));
+  const w = ws({ units, tenants, payments: [] });
+  assert.deepEqual(w.units.map((u) => u.unit_number), ["1", "2", "3", "10", "11"]);
+  assert.deepEqual(W.rentRows(w, now).map((r) => r.unit.unit_number), ["1", "2", "3", "10", "11"]);
+  assert.deepEqual(W.buildQueue(w, { now }).filter((i) => i.kind === "rent").map((i) => i.id), ["rent-n1", "rent-n2", "rent-n3", "rent-n10", "rent-n11"]);
+});
+
 describe("messages: who is waiting", () => {
   const state = (messages) => W.buildThreads(ws({ messages })).find((t) => t.tenant.id === "t1").state;
   test("tenant wrote last → needs a reply, also for texts stored under the tenant record id", () => {

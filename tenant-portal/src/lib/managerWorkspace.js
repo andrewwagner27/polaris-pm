@@ -40,13 +40,17 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // ── Joining and scoping ────────────────────────────────────────────────────
 // raw = rows as the database returned them (RLS already limited them to this manager's properties).
 // propertyIds = the properties picked in the selector; empty means all. This is a display filter, never a permission.
+// Units in the order people read them: 1, 2, 10 (not 1, 10, 2), grouped by property.
+export const byUnit = (a, b) => String(a?.property?.name || "").localeCompare(String(b?.property?.name || ""))
+  || String(a?.unit_number || "").localeCompare(String(b?.unit_number || ""), "en", { numeric: true });
+
 export function buildWorkspace(raw, propertyIds = []) {
   const pick = new Set(propertyIds);
   const inScope = (pid) => pick.size === 0 || pick.has(pid);
   const properties = (raw.properties || []).filter((p) => inScope(p.id));
   const propertyById = new Map(properties.map((p) => [p.id, p]));
   const units = (raw.units || []).filter((u) => propertyById.has(u.property_id))
-    .map((u) => ({ ...u, property: propertyById.get(u.property_id) }));
+    .map((u) => ({ ...u, property: propertyById.get(u.property_id) })).sort(byUnit);
   const unitById = new Map(units.map((u) => [u.id, u]));
   // Archived tenants no longer live in the unit, but their records (messages, tickets) still resolve to a name.
   const everyone = (raw.tenants || []).filter((t) => unitById.has(t.unit_id)).map((t) => ({ ...t, unit: unitById.get(t.unit_id) }));
