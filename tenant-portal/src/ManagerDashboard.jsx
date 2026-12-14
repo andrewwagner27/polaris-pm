@@ -7,7 +7,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { DARK as C } from "./lib/tokens";
 import { useManagerData } from "./lib/managerData";
-import { APPROVAL_KIND, LEASING_STAGES, QUEUE_KINDS, approvalTurn, daysUntil, dueLabel, fmtDay, fmtTime, money, placeOf, prospectStep, vacancies, waitLabel } from "./lib/managerWorkspace";
+import { APPROVAL_KIND, LEASING_STAGES, QUEUE_KINDS, approvalTurn, daysUntil, dueLabel, fmtDay, fmtTime, money, monthName, placeOf, prospectStep, vacancies, waitLabel } from "./lib/managerWorkspace";
 import { Card, Icon, Page, Row, SEVERITY, Skeleton, Tag } from "./ui/manager";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
 
@@ -23,7 +23,7 @@ function headline(queue, failed) {
   return queue.length ? "Nothing urgent today" : "You’re all caught up";
 }
 
-function Summary({ s, errors, openCount, go }) {
+function Summary({ s, errors, openCount, now, go }) {
   const leasesOk = !errors.units && !errors.tenants, rentOk = leasesOk && !errors.payments;
   return (
     <div className="mw-sum" role="group" aria-label="Portfolio summary">
@@ -34,7 +34,7 @@ function Summary({ s, errors, openCount, go }) {
         <span>Vacant</span><b>{leasesOk ? s.vacant : "—"}</b><small>{s.vacant === 0 ? "Fully leased" : s.vacant === 1 ? "unit to fill" : "units to fill"}</small>
       </button>
       <button type="button" onClick={() => go("/manager/rent")}>
-        <span>Rent received this month</span>
+        <span>Rent received for {monthName(now)}</span>
         <b>{rentOk ? money(s.collected) : "—"}</b>
         {rentOk && s.expected > 0 && <div className="mw-meter" aria-hidden="true"><i style={{ width: `${s.collectedPct}%` }}/><i style={{ width: `${(s.processing / s.expected) * 100}%` }}/></div>}
         <small>{!rentOk ? "Payments didn’t load" : s.expected > 0 ? `${s.collectedPct}% of ${money(s.expected)} rent on file${s.processing ? `, ${money(s.processing)} processing` : ""}${s.noRentOnFile ? `, ${s.noRentOnFile} without rent on file` : ""}` : "No rent on file"}</small>
@@ -149,7 +149,7 @@ export default function ManagerDashboard() {
         <GhostBtn small onClick={() => go("/manager/inbox")}>Message a tenant</GhostBtn>
         <PrimaryBtn small onClick={() => go("/manager/tasks?tab=approvals&new=1")}>Ask the owner</PrimaryBtn>
       </>}>
-      <Summary s={summary} errors={errors} openCount={queue.length} go={go}/>
+      <Summary s={summary} errors={errors} openCount={queue.length} now={now} go={go}/>
       <div className="mw-home">
         <Queue queue={queue} go={go} failed={failed}/>
         <div className="mw-rail">

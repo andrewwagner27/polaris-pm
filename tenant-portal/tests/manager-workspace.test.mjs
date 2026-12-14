@@ -83,6 +83,37 @@ describe("rent: payments on record, never a balance owed", () => {
     assert.equal(status([pay("paid", 100000, { voided_at: ago(1) })]), "unrecorded");
     assert.equal(status([pay("paid", 100000, { created_at: ago(40) })]), "unrecorded");
   });
+  describe("which month a payment is for", () => {
+    const at = (iso) => ({ created_at: `${iso}T17:00:00Z`, paid_at: `${iso}T17:00:00Z` });
+    const nov = pay("paid", 100000, { id: "nov", ...at("2026-11-02") });
+    const lived = { tenants: base().tenants.map((t) => ({ ...t, lease_start: "2026-01-01" })) };
+    const on = (date, payments) => W.rentRows(ws({ payments, ...lived }), new Date(`${date}T15:00:00`)).find((r) => r.unit.id === "u1").status;
+    test("rent paid in the last days of November is December's", () => {
+      for (const d of ["2026-11-21", "2026-11-25", "2026-11-30"]) assert.equal(on("2026-12-14", [nov, pay("paid", 100000, at(d))]), "paid", d);
+      assert.equal(on("2026-12-14", [nov, pay("paid", 100000, at("2026-11-18"))]), "unrecorded");
+    });
+    test("paid early every month: each payment covers one month only", () => {
+      const early = ["2026-10-30", "2026-11-29"].map((d) => pay("paid", 100000, { id: d, ...at(d) }));
+      assert.equal(on("2026-11-15", early), "paid");
+      assert.equal(on("2026-12-14", early), "paid");
+      assert.equal(on("2027-01-05", early), "unrecorded");
+    });
+    test("with nothing recorded for November, late-November money is November's, not December's", () => {
+      assert.equal(on("2026-12-14", [pay("paid", 100000, at("2026-11-28"))]), "unrecorded");
+      assert.equal(on("2026-11-29", [pay("paid", 100000, at("2026-11-28"))]), "paid");
+    });
+    test("December rent paid on the 28th clears December, and January's early rent doesn't hide it", () => {
+      assert.equal(on("2026-12-29", [nov, pay("paid", 100000, at("2026-12-28"))]), "paid");
+      assert.equal(on("2027-01-05", [nov, pay("paid", 100000, at("2026-12-28"))]), "unrecorded");
+    });
+    test("a new tenant's early first payment counts; a few cents short is full rent, a real shortfall isn't", () => {
+      const tenants = base().tenants.map((t) => ({ ...t, lease_start: "2026-12-01" }));
+      assert.equal(W.rentRows(ws({ payments: [pay("paid", 100000, at("2026-11-28"))], tenants }), now).find((r) => r.unit.id === "u1").status, "paid");
+      assert.equal(on("2026-12-14", [nov, pay("paid", 99999, at("2026-11-30"))]), "paid");
+      assert.equal(on("2026-12-14", [nov, pay("paid", 95000, at("2026-11-30"))]), "partial");
+    });
+    test("an early payment that failed is a December exception", () => assert.equal(on("2026-12-14", [nov, pay("failed", 100000, at("2026-11-30"))]), "failed"));
+  });
   test("only payments recorded as Rent count: pet rent, deposits and uncategorised money never complete the rent", () => {
     for (const category of ["Pet Rent", "Security Deposit", "Late Fee", null]) assert.equal(status([pay("paid", 100000, { category })]), "unrecorded", String(category));
     assert.equal(status([pay("paid", 95000), pay("paid", 5000, { category: "Pet Rent" })]), "partial");

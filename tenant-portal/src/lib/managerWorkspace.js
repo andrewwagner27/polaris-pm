@@ -120,7 +120,12 @@ export function ticketStep(t, now = new Date()) {
   return { label: `${t.vendor_name} visits ${visit === 0 ? "today" : fmtDay(t.scheduled_date)}`, severity: 3, tag: "Scheduled" };
 }
 
-// ── Rent: payments on record this month, per occupied unit (a household pays together) ──
+// ── Rent: payments on record for this month's rent, per occupied unit (a household pays together) ──
+// Many tenants pay a few days early, so a month's rent runs from EARLY_DAYS before its rent day until EARLY_DAYS before
+// the next one. Early money counts for the coming month, unless the month before has no rent at all: then it is late
+// rent for that month. Which charge a payment really settled is only in the owner's ledger, which managers can't read.
+export const EARLY_DAYS = 10;
+const FULL_WITHIN_CENTS = 100;   // a payment a few cents short (e.g. $1,249.99 of $1,250) is the full rent
 const PROCESSING = ["pending", "processing"], FAILED = ["failed", "returned"];
 export const RENT = {
   failed:     { label: "Payment failed",      exception: true },
@@ -134,25 +139,35 @@ export const RENT = {
 // Only payments recorded as Rent. "Pet Rent", deposits, fees and uncategorised payments never count towards rent.
 const isRentPayment = (p) => String(p.category || "").trim().toLowerCase() === "rent";
 export function rentRows(ws, now = new Date()) {
-  const first = new Date(now.getFullYear(), now.getMonth(), 1);
   return ws.units.map((unit) => {
     const household = ws.tenants.filter((t) => t.unit_id === unit.id);
     if (!household.length) return null;
     const ids = new Set(household.map((t) => t.id));
     const when = (p) => parseDay(p.due_date || p.paid_at || p.created_at);
-    const mine = ws.payments.filter((p) => ids.has(p.tenant_id) && !p.voided_at && isRentPayment(p) && when(p) >= first)
+    const dueDay = household[0].rent_due_day || 1;
+    const rentDay = (offset) => {   // noon on the rent day, `offset` months from now (a short month uses its last day)
+      const y = now.getFullYear(), m = now.getMonth() + offset;
+      return new Date(y, m, Math.min(dueDay, new Date(y, m + 1, 0).getDate()), 12);
+    };
+    const opens = (offset) => { const d = rentDay(offset); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - EARLY_DAYS); };
+    const rentPayments = ws.payments.filter((p) => ids.has(p.tenant_id) && !p.voided_at && isRentPayment(p))
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+    const between = (from, to) => rentPayments.filter((p) => when(p) >= from && when(p) < to);
+    const counts = (list) => list.some((p) => !FAILED.includes(String(p.status || "").toLowerCase()));
+    const started = household.map((t) => parseDay(t.lease_start)).filter(Boolean).sort((a, b) => a - b)[0];
+    // Did last month's rent get nothing, although they already lived here? Then the early days belong to last month.
+    const owedBefore = started && started <= rentDay(-1) && !counts(between(opens(-1), opens(0)));
+    let mine = between(owedBefore ? rentDay(0).setHours(0, 0, 0, 0) : opens(0), opens(1));
+    if (!counts(mine)) mine = [...between(opens(1), Infinity), ...mine];   // nothing yet: rent this late is still this month's
     const total = (states) => mine.filter((p) => states.includes(String(p.status || "").toLowerCase())).reduce((s, p) => s + (Number(paymentCents(p)) || 0), 0);
     const rentCents = Math.round(Number(unit.rent_amount || 0) * 100), paidCents = total(["paid"]), processingCents = total(PROCESSING);
     const failure = mine.find((p) => FAILED.includes(String(p.status || "").toLowerCase())) || null;
-    const dueDay = Math.min(household[0].rent_due_day || 1, new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate());
-    const due = new Date(now.getFullYear(), now.getMonth(), dueDay, 12);
-    const start = household.map((t) => parseDay(t.lease_start)).filter(Boolean).sort((a, b) => a - b)[0];
+    const due = rentDay(0), start = started, full = rentCents - FULL_WITHIN_CENTS;
     const daysPast = -daysUntil(due, now);
     let status;
     if (rentCents <= 0) status = "no_rent";
-    else if (paidCents >= rentCents) status = "paid";
-    else if (paidCents + processingCents >= rentCents) status = "processing";
+    else if (paidCents >= full) status = "paid";
+    else if (paidCents + processingCents >= full) status = "processing";
     else if (failure) status = "failed";
     else if (paidCents + processingCents > 0) status = "partial";
     else if (daysPast > 0 && !(start && start > due)) status = "unrecorded";
@@ -160,13 +175,14 @@ export function rentRows(ws, now = new Date()) {
     return { unit, household, names: namesOf(household), status, rentCents, paidCents, processingCents, failure, due, daysPast, autopay: household.some((t) => t.autopay_enabled), exception: RENT[status].exception };
   }).filter(Boolean);
 }
+export const monthName = (d) => d.toLocaleDateString("en-US", { month: "long" });
 export function rentDetail(r) {
   if (r.status === "failed") return `${money(Number(paymentCents(r.failure)) || 0)} ${String(r.failure.status).toLowerCase()} ${fmtDay(r.failure.created_at)}${r.failure.failure_reason ? `: ${r.failure.failure_reason}` : ""}`;
-  if (r.status === "partial") return `${money(r.paidCents + r.processingCents)} recorded this month${r.processingCents ? ` (${money(r.processingCents)} still processing)` : ""}, rent on file is ${money(r.rentCents)}`;
+  if (r.status === "partial") return `${money(r.paidCents + r.processingCents)} recorded for ${monthName(r.due)}${r.processingCents ? ` (${money(r.processingCents)} still processing)` : ""}, rent on file is ${money(r.rentCents)}`;
   if (r.status === "processing") return `${money(r.processingCents)} on its way, not settled yet`;
-  if (r.status === "unrecorded") return `Nothing recorded this month, rent day was ${fmtDay(r.due)}`;
+  if (r.status === "unrecorded") return `Nothing recorded for ${monthName(r.due)}, rent day was ${fmtDay(r.due)}`;
   if (r.status === "upcoming") return `Rent day is ${fmtDay(r.due)}`;
-  if (r.status === "paid") return `${money(r.paidCents)} recorded this month`;
+  if (r.status === "paid") return `${money(r.paidCents)} recorded for ${monthName(r.due)}`;
   return "Ask the owner to add the rent amount";
 }
 
