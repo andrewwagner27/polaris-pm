@@ -191,11 +191,11 @@ export function rentDetail(r) {
 }
 
 // ── Insurance ──────────────────────────────────────────────────────────────
-// Modus records a document and an expiry date. No document means we don't know, not that there is no cover.
+// Optional for tenants, so having no document is information, not an exception. Modus records a document and an expiry date. No document means we don't know, not that there is no cover.
 export const INSURANCE = {
   expired:     { label: "Expired",             note: (t) => `Policy on file ended ${fmtDay(t.insurance_expires)}`, exception: true },
   expiring:    { label: "Expiring soon",       note: (t) => `Policy on file ends ${fmtDay(t.insurance_expires)}`, exception: true },
-  no_document: { label: "No document on file", note: () => "Coverage not confirmed either way: ask for proof", exception: true },
+  no_document: { label: "No document on file", note: () => "Coverage not confirmed either way", exception: false },
   no_expiry:   { label: "Expiry date missing", note: () => "Document on file without an end date", exception: true },
   current:     { label: "Current",             note: (t) => `Ends ${fmtDay(t.insurance_expires, { month: "short", day: "numeric", year: "numeric" })}`, exception: false },
 };
@@ -284,14 +284,11 @@ export function buildQueue(ws, { now = new Date(), errors = {} } = {}) {
   const leases = new Map();
   for (const t of ws.tenants) { const s = leaseStatus(t, now); if (s) { const k = `${t.unit_id}-${t.lease_end}`; leases.has(k) ? leases.get(k).people.push(t) : leases.set(k, { s, people: [t] }); } }
   for (const { s, people } of leases.values()) add("lease", s.severity, `lease-${people[0].id}`, `Lease ${s.label.toLowerCase()}: ${namesOf(people)}`, `${s.rolls ? "Set to continue month to month" : "Agree a renewal or move-out"} · ${placeOf(people[0].unit)}`, s.days < 0 ? "Lease ended" : fmtDay(people[0].lease_end), "Open tenant", `/manager/portfolio?tenant=${people[0].id}`, people[0].lease_end);
-  // Insurance: one line per dated policy, one line for all missing documents together.
-  const noDoc = [];
+  // Insurance is optional for tenants (owner decision, December 2026): only a policy already on file that ends is raised.
   for (const t of ws.tenants) {
     const s = insuranceStatus(t, now);
-    if (s === "no_document") noDoc.push(t);
-    else if (s === "expired" || s === "expiring") add("insurance", 2, `ins-${t.id}`, `Renters insurance ${s === "expired" ? "expired" : "expires soon"}: ${t.name}`, `${INSURANCE[s].note(t)} · ${placeOf(t.unit)}`, fmtDay(t.insurance_expires), "Request proof", `/manager/inbox?tenant=${t.id}`, t.insurance_expires);
+    if (s === "expired" || s === "expiring") add("insurance", 2, `ins-${t.id}`, `Renters insurance ${s === "expired" ? "expired" : "expires soon"}: ${t.name}`, `${INSURANCE[s].note(t)} · ${placeOf(t.unit)}`, fmtDay(t.insurance_expires), "Request proof", `/manager/inbox?tenant=${t.id}`, t.insurance_expires);
   }
-  if (noDoc.length) add("insurance", 2, "ins-missing", `${plural(noDoc.length, "tenant")} with no insurance document`, `${noDoc.slice(0, 3).map((t) => t.name).join(", ")}${noDoc.length > 3 ? ` and ${noDoc.length - 3} more` : ""} · coverage not confirmed`, "No document", "Review", "/manager/portfolio?tab=insurance", null);
 
   const kindRank = Object.keys(QUEUE_KINDS);
   return items.sort((a, b) => a.severity - b.severity || a.rank - b.rank || kindRank.indexOf(a.kind) - kindRank.indexOf(b.kind) || String(a.at || "9").localeCompare(String(b.at || "9")));

@@ -159,6 +159,13 @@ describe("insurance, leases, vacancies", () => {
     assert.equal(W.insuranceStatus({ insurance_url: "x", insurance_expires: "2026-12-13" }, now), "expiring");
     assert.match(W.INSURANCE.no_document.note(), /not confirmed either way/);
   });
+  test("insurance is optional: a tenant without a document is no task, an expiring policy on file still is", () => {
+    const tenants = base().tenants.map((t) => (t.id === "t1" ? { ...t, insurance_url: null, insurance_expires: null } : t));
+    assert.deepEqual(queue({ tenants }), []);
+    assert.equal(W.INSURANCE.no_document.exception, false);
+    const ending = base().tenants.map((t) => (t.id === "t1" ? { ...t, insurance_expires: "2026-12-20" } : t));
+    assert.deepEqual(queue({ tenants: ending }).map((i) => i.id), ["ins-t1"]);
+  });
   test("a fixed lease that ended needs action; month-to-month simply continues; one item per household", () => {
     assert.equal(W.leaseStatus({ lease_end: "2026-12-01" }, now).severity, 1);
     assert.equal(W.leaseStatus({ lease_end: "2026-12-01", lease_end_action: "month_to_month" }, now), null);
