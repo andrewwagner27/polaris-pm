@@ -143,7 +143,7 @@ describe("rent: payments on record, never a balance owed", () => {
     const tenants = [...base().tenants, { id: "t3", unit_id: "u1", name: "Cy" }];
     const rows = W.rentRows(ws({ tenants, payments: [pay("paid", 50000), { ...pay("paid", 50000), id: "z", tenant_id: "t3" }] }), now);
     assert.equal(rows.filter((r) => r.unit.id === "u1").length, 1);
-    assert.equal(rows[0].status, "paid");
+    assert.equal(rows.find((r) => r.unit.id === "u1").status, "paid");
   });
   test("not due yet is not an exception, and nothing is worded as owed or overdue", () => {
     const tenants = base().tenants.map((t) => ({ ...t, rent_due_day: 20 }));
