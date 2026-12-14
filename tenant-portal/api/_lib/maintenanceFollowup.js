@@ -25,8 +25,7 @@
 //   return visit → recorded; management is asked to confirm the new appointment date.
 //   unclear      → the tenant is asked to clarify; nothing changes.
 
-import { note, deliver, vendorEmailFor, NOTE_AUTHOR } from "./maintenanceNotify.js";
-import { managementRecipients } from "./recipients.js";
+import { note, deliver, deliverToManagement, ownerNeeded, vendorEmailFor, NOTE_AUTHOR } from "./maintenanceNotify.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import { contractorContacts } from "../../src/lib/vendorRouting.js";
 import * as T from "./notificationTemplates.js";
@@ -130,11 +129,9 @@ async function vendorRecord(db, t) {
 }
 
 async function tellManagement({ db, send, env, t, key, headline, detail, tenantWords = null, withContractor = false, draft = null, retryDelayMs }) {
-  const to = managementRecipients(env || {});
-  if (!to.ok) { await note(db, t.id, `Email FAILED — follow-up to management (${headline}): no management email is configured (LANDLORD_EMAIL).`); return { status: "failed" }; }
   let contractor = null;
   if (withContractor && t.vendor_name) { const v = await vendorRecord(db, t); contractor = { name: t.vendor_name, ...contractorContacts(v) }; }
-  return deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key, label: `follow-up to management (${headline})`, retryDelayMs,
+  return deliverToManagement({ db, send, env, ticketId: t.id, propertyId: t.units?.property_id, ownerToo: ownerNeeded(t, tenantWords || ""), key, label: `follow-up to management (${headline})`, retryDelayMs,
     email: T.followupManagementEmail({ ticket: view(t), headline, detail, tenantWords, contractor, draft }) });
 }
 

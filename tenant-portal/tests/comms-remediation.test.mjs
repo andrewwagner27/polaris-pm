@@ -685,7 +685,7 @@ describe("prepared Supabase Edge Function changes (not deployed)", () => {
   });
 });
 
-describe("the property's manager gets a copy of maintenance emails", () => {
+describe("who is emailed: the manager runs repairs, the owner hears about emergencies, big quotes and unpaid rent", () => {
   const PROP = "8376ebcd-9e68-4895-aeda-b7b8402868e8", MGR = "manager@example.com";
   let mdb;
   beforeEach(() => {
@@ -700,33 +700,67 @@ describe("the property's manager gets a copy of maintenance emails", () => {
   const toManager = () => resend.filter((r) => [].concat(r.body.to).includes(MGR));
   const toOwner = () => resend.filter((r) => ![].concat(r.body.to).includes(MGR));
 
-  test("new request: the owner's email is unchanged, and the manager gets a separate one with a link that opens for them", async () => {
+  const counts = () => [toManager().length, toOwner().length];
+  const ticket = () => db.maintenance_requests[0];
+
+  test("an ordinary request goes to the manager only, with a link that opens for them, and is marked as told", async () => {
     const r = await run(M.maintenanceCreated, { ticket_id: TK });
-    assert.equal(r.status, "sent");
-    assert.equal(toOwner().length, 1); assert.equal(toManager().length, 1);
-    assert.match(toOwner()[0].body.html, /\/landlord\/maintenance/);
+    assert.equal(r.status, "sent"); assert.deepEqual(counts(), [1, 0]);
     assert.match(toManager()[0].body.html, new RegExp(`/manager/maintenance/${TK}`));
     assert.doesNotMatch(toManager()[0].body.html + toManager()[0].body.text, /\/landlord\//);
-    assert.deepEqual([].concat(toManager()[0].body.to), [MGR], "not the other property's manager, not the owner");
+    assert.deepEqual([].concat(toManager()[0].body.to), [MGR], "not the other property's manager");
+    await run(M.maintenanceCreated, { ticket_id: TK });
+    assert.deepEqual(counts(), [1, 0], "repeating it sends nothing more");
   });
-  test("repeating the request sends the manager nothing more", async () => {
-    await run(M.maintenanceCreated, { ticket_id: TK }); await run(M.maintenanceCreated, { ticket_id: TK });
-    assert.equal(toManager().length, 1);
+  test("an emergency or an injury goes to both", async () => {
+    ticket().title = "Gas smell in the kitchen"; ticket().description = "Strong gas smell";
+    await run(M.maintenanceCreated, { ticket_id: TK });
+    assert.deepEqual(counts(), [1, 1]);
   });
-  test("tenant reply, quote and finished work are copied too; approving stays with the owner", async () => {
+  test("an ordinary reply goes to the manager; one that turns serious goes to both", async () => {
     await run(M.tenantComment, { ticket_id: TK, comment_id: C_TENANT });
-    await run(M.vendorQuoteSubmitted, null, { ticket: { id: TK } });
-    await run(M.vendorWorkCompleted, null, { ticket: { id: TK }, actionAt: "2026-11-12T13:00:00Z" });
-    assert.equal(toManager().length, 3); assert.equal(toOwner().length, 3);
-    for (const m of toManager()) assert.doesNotMatch(m.body.html, /approve →/);
-    assert.ok(toOwner().some((m) => /approve →/.test(m.body.html)));
+    assert.deepEqual(counts(), [1, 0]);
+    for (const words of ["I slipped on the stairs and got hurt", "I am calling my lawyer", "Now there is a fire"]) assert.equal(M.ownerNeeded(ticket(), words), true, words);
+    assert.equal(M.ownerNeeded(ticket(), "Tuesday works, thanks"), false);
   });
-  test("no manager, or a failed lookup, changes nothing for the owner", async () => {
+  test("a quote goes to the owner only above the property's limit, or when no limit is set", async () => {
+    const quote = async (amount, limit) => {
+      ticket().quote_amount = amount; ticket().units = { ...ticket().units, property_id: PROP, properties: { name: "Clifton Manor", approval_threshold: limit } };
+      resend.length = 0;
+      await run(M.vendorQuoteSubmitted, null, { ticket: { id: TK } });
+      return counts();
+    };
+    assert.deepEqual(await quote(500, 500), [1, 0]);
+    assert.deepEqual(await quote(501, 500), [1, 1]);
+    assert.ok(toOwner().every((m) => /approve →/.test(m.body.html)) && toManager().every((m) => !/approve →/.test(m.body.html)), "approving stays with the owner");
+    assert.deepEqual(await quote(200, null), [1, 1]);
+    assert.deepEqual(await quote(null, 500), [1, 1]);
+  });
+  test("with no manager, a failed lookup or a failed manager email, the owner is told", async () => {
     db.manager_property_assignments = [];
     assert.equal((await run(M.maintenanceCreated, { ticket_id: TK })).status, "sent");
-    assert.equal(toManager().length, 0); assert.equal(toOwner().length, 1);
-    mdb.auth.admin.getUserById = async () => { throw new Error("down"); };
+    assert.deepEqual(counts(), [0, 1]);
     db.manager_property_assignments = [{ manager_user_id: "mgr-1", property_id: PROP }];
+    const send = async (m) => ([].concat(m.to).includes(MGR) ? { ok: false, status: 422, error: "bad address" } : E.sendEmail(m));
+    assert.equal((await run(M.vendorWorkCompleted, null, { ticket: { id: TK }, actionAt: "2026-11-12T13:00:00Z", send })).toOwner, true);
+    assert.deepEqual(counts(), [0, 2]);
+    mdb.auth.admin.getUserById = async () => { throw new Error("down"); };
     assert.equal((await run(M.tenantComment, { ticket_id: TK, comment_id: C_TENANT })).status, "sent");
+    assert.deepEqual(counts(), [0, 3]);
+  });
+  test("unpaid rent goes to both, once per unit, and says nothing when everyone has paid", async () => {
+    const { sendUnpaidRentAlert } = await import("../api/_lib/unpaidRentAlert.js");
+    const unit = (n) => ({ unit_number: n, property_id: PROP, properties: { name: "Clifton Manor" } });
+    const tenants = [{ id: "a", name: "Ann", unit_id: "u2", units: unit("2") }, { id: "b", name: "Bo", unit_id: "u2", units: unit("2") }, { id: "c", name: "Cy", unit_id: "u10", units: unit("10") }];
+    let owed = { a: 134500, b: 134500, c: 0 };
+    const rdb = { ...mdb, from: (t) => (t === "tenants" ? { select: () => ({ eq: () => ({ eq: async () => ({ data: tenants, error: null }) }) }) } : mdb.from(t)),
+      rpc: async (_, { p_tenant }) => ({ data: { ledger_active: true, payable_cents: owed[p_tenant] }, error: null }) };
+    const go = () => sendUnpaidRentAlert({ db: rdb, send: E.sendEmail, env: ENV, month: "01/2027", retryDelayMs: 0 });
+    assert.equal((await go()).units, 1);
+    assert.deepEqual(counts(), [1, 1]);
+    assert.match(toOwner()[0].body.subject, /1 unit, \$1,345\.00/); assert.match(toOwner()[0].body.text, /Unit 2, Ann and Bo/);
+    owed = { a: 0, b: 0, c: 0 }; resend.length = 0;
+    await go();
+    assert.deepEqual(counts(), [0, 0]);
   });
 });
