@@ -70,14 +70,29 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "this invitation is for a different email address" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    // Role-safety guard: never downgrade a landlord or tenant to manager.
-    const { data: existing } = await admin
+    // Role-safety guard: never turn a landlord or an actual tenant into a manager.
+    // Every new login starts with profiles.role = 'tenant' (trigger handle_new_user), and revoking a manager sets it
+    // back to 'tenant', so that role alone doesn't mean the person rents here. A tenant is someone with a tenant
+    // record, linked to this login or filed under this email address. If the check fails, nothing is granted.
+    const { data: existing, error: existingErr } = await admin
       .from("profiles")
       .select("role")
       .eq("id", user.id)
       .maybeSingle();
+    if (existingErr) throw existingErr;
     const existingRole = existing?.role;
-    if (existingRole && existingRole !== "manager") {
+    let blocked = !!existingRole && existingRole !== "manager";
+    if (existingRole === "tenant") {
+      const email = user.email!.replace(/[\\%_]/g, "\\$&");   // ilike: match the address literally
+      const checks = await Promise.all([
+        admin.from("tenants").select("id").eq("user_id", user.id).limit(1),
+        admin.from("tenants").select("id").ilike("email", email).limit(1),
+        admin.from("tenants").select("id").ilike("invite_email", email).limit(1),
+      ]);
+      for (const c of checks) if (c.error) throw c.error;
+      blocked = checks.some((c) => (c.data ?? []).length > 0);
+    }
+    if (blocked) {
       return new Response(
         JSON.stringify({ error: `cannot accept: account already has role '${existingRole}'` }),
         { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
