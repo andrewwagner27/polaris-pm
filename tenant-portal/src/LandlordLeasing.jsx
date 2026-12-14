@@ -98,7 +98,7 @@ function ProspectCard({ lead, onMove, onEdit }) {
           </div>
           {lead.unit && (
             <div style={{ fontSize: 11, color: C.textMuted, marginTop: 1 }}>
-              {lead.unit.unit_number || lead.unit.address || "Unit"}
+              {lead.unit.unit_number || "Unit"}
             </div>
           )}
         </div>
@@ -447,7 +447,7 @@ export default function LandlordLeasing() {
     setLoading(true);
     const { data, error: err } = await supabase
       .from("leasing_pipeline")
-      .select("*, unit:units(id, unit_number, address)")
+      .select("*, unit:units(id, unit_number)")
       .order("created_at", { ascending: false });
     if (err) setError(err.message);
     else setLeads(data ?? []);
