@@ -18,6 +18,7 @@ import { readFileSync } from "node:fs";
 const fnFile = new URL("../supabase/functions/accept-manager-invitation/index.ts", import.meta.url);
 let src = readFileSync(fnFile, "utf8");
 src = src
+  .replace("user.email!", "user.email")
   .replace('import { createClient } from "https://esm.sh/@supabase/supabase-js@2";', "const { createClient } = globalThis.__supabaseStub;")
   .replace("Deno.serve(async (req) => {", "globalThis.__acceptHandler = async (req) => {")
   .replace(/Deno\.env\.get\("([^"]+)"\)!/g, (_, k) => `globalThis.__env["${k}"]`)
@@ -31,7 +32,7 @@ globalThis.__env = {
 };
 
 // State reset between tests
-let invitation, callerUser, existingProfile, profileUpserts, invitationUpdates, auditInserts;
+let invitation, callerUser, existingProfile, profileUpserts, invitationUpdates, auditInserts, tenantRows, tenantError;
 
 globalThis.__supabaseStub = {
   createClient: (_url, key, opts) => {
@@ -42,9 +43,12 @@ globalThis.__supabaseStub = {
     // Service-role client
     return {
       from: (table) => {
+        let match = null;   // the tenants lookup: [column, value, literal address]
         const q = {
           select: () => q,
-          eq: () => q,
+          eq: (col, val) => { match = (r) => r[col] === val; return q; },
+          ilike: (col, val) => { const want = val.replace(/\\(.)/g, "$1").toLowerCase(); match = (r) => (r[col] || "").toLowerCase() === want; return q; },
+          limit: async () => (tenantError ? { data: null, error: tenantError } : { data: tenantRows.filter(match), error: null }),
           maybeSingle: async () => {
             if (table === "manager_invitations") return { data: invitation, error: null };
             if (table === "profiles") return { data: existingProfile, error: null };
@@ -87,6 +91,8 @@ beforeEach(() => {
   invitation = { id: "inv-1", email: "manager@example.com", status: "pending", expires_at: FUTURE };
   callerUser = { id: "user-1", email: "manager@example.com" };
   existingProfile = null;
+  tenantRows = [];
+  tenantError = null;
   profileUpserts = [];
   invitationUpdates = [];
   auditInserts = [];
@@ -153,12 +159,33 @@ describe("accept-manager-invitation Edge Function", () => {
     assert.equal(profileUpserts.length, 0, "no profile upsert");
   });
 
-  test("ROLE-SAFETY: tenant account cannot be downgraded to manager → 409", async () => {
+  test("ROLE-SAFETY: a real tenant (linked login, e-mail or invite e-mail on file) cannot become a manager → 409", async () => {
+    for (const row of [{ user_id: "user-1" }, { email: "Manager@Example.com" }, { invite_email: "manager@example.com" }]) {
+      existingProfile = { role: "tenant" };
+      tenantRows = [row];
+      const r = await post({ token: "tok" });
+      assert.equal(r.status, 409);
+      assert.match((await r.json()).error, /tenant/i);
+      assert.equal(profileUpserts.length, 0, "no profile upsert");
+      assert.equal(invitationUpdates.length, 0, "invitation stays pending");
+    }
+  });
+
+  test("REGRESSION: a new login (default role 'tenant', no tenant record) can accept, and so can a revoked manager", async () => {
     existingProfile = { role: "tenant" };
+    tenantRows = [{ user_id: "someone-else", email: "other@example.com" }];
     const r = await post({ token: "tok" });
-    assert.equal(r.status, 409);
-    assert.match((await r.json()).error, /tenant/i);
-    assert.equal(profileUpserts.length, 0, "no profile upsert");
+    assert.equal(r.status, 200);
+    assert.deepEqual(profileUpserts, [{ id: "user-1", role: "manager" }]);
+    assert.equal(invitationUpdates[0].status, "accepted");
+  });
+
+  test("if tenant records can't be checked, nothing is granted → 500", async () => {
+    existingProfile = { role: "tenant" };
+    tenantError = new Error("db down");
+    const r = await post({ token: "tok" });
+    assert.equal(r.status, 500);
+    assert.equal(profileUpserts.length, 0);
   });
 
   test("ROLE-SAFETY: existing manager account is allowed through", async () => {
