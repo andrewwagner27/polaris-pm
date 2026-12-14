@@ -10,13 +10,17 @@ import { fetchTenantLedger } from "./lib/tenantFinancials";
 import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
 
 // Manager workspace
-import ProtectedManagerRoute  from "./ProtectedManagerRoute";
-import ManagerDashboard       from "./ManagerDashboard";
-import ManagerMaintenance     from "./ManagerMaintenance";
-import ManagerMessages        from "./ManagerMessages";
-import ManagerTenants         from "./ManagerTenants";
-import ManagerApprovals       from "./ManagerApprovals";
-import { ManagerProperties, ManagerRent, ManagerInsurance, ManagerLeasing, ManagerInspections, ManagerTasks } from "./ManagerStubs";
+import ProtectedManagerRoute    from "./ProtectedManagerRoute";
+import ManagerDashboard         from "./ManagerDashboard";
+import ManagerMaintenance       from "./ManagerMaintenance";
+import ManagerMessages          from "./ManagerMessages";
+import ManagerInbox             from "./ManagerInbox";
+import ManagerTenants           from "./ManagerTenants";
+import ManagerApprovals         from "./ManagerApprovals";
+import ManagerPortfolio         from "./ManagerPortfolio";
+import ManagerRentView          from "./ManagerRentView";
+import ManagerTasksApprovals    from "./ManagerTasksApprovals";
+import { ManagerLeasing } from "./ManagerStubs";
 
 // Landlord
 import LandlordLogin          from "./LandlordLogin";
@@ -183,18 +187,22 @@ export default function App() {
         <Route path="/manager/login" element={<LandlordLogin managerMode/>}/>
         <Route element={<ProtectedManagerRoute/>}>
           <Route element={<PropertyScopeProvider><Outlet/></PropertyScopeProvider>}>
+            {/* Core 7-destination nav */}
             <Route path="/manager"                  element={<ManagerDashboard/>}/>
+            <Route path="/manager/inbox"            element={<ManagerInbox/>}/>
             <Route path="/manager/maintenance"      element={<ManagerMaintenance/>}/>
             <Route path="/manager/maintenance/:id"  element={<ManagerMaintenance/>}/>
-            <Route path="/manager/messages"         element={<ManagerMessages/>}/>
-            <Route path="/manager/tenants"          element={<ManagerTenants/>}/>
-            <Route path="/manager/properties"       element={<ManagerProperties/>}/>
-            <Route path="/manager/rent"             element={<ManagerRent/>}/>
-            <Route path="/manager/insurance"        element={<ManagerInsurance/>}/>
             <Route path="/manager/leasing"          element={<ManagerLeasing/>}/>
-            <Route path="/manager/inspections"      element={<ManagerInspections/>}/>
-            <Route path="/manager/tasks"            element={<ManagerTasks/>}/>
-            <Route path="/manager/approvals"        element={<ManagerApprovals/>}/>
+            <Route path="/manager/portfolio"        element={<ManagerPortfolio/>}/>
+            <Route path="/manager/rent"             element={<ManagerRentView/>}/>
+            <Route path="/manager/tasks"            element={<ManagerTasksApprovals/>}/>
+            {/* Legacy redirects — preserve old deep links */}
+            <Route path="/manager/messages"         element={<Navigate to="/manager/inbox" replace/>}/>
+            <Route path="/manager/tenants"          element={<Navigate to="/manager/portfolio" replace/>}/>
+            <Route path="/manager/properties"       element={<Navigate to="/manager/portfolio" replace/>}/>
+            <Route path="/manager/insurance"        element={<Navigate to="/manager/portfolio" replace/>}/>
+            <Route path="/manager/inspections"      element={<Navigate to="/manager/maintenance" replace/>}/>
+            <Route path="/manager/approvals"        element={<Navigate to="/manager/tasks" replace/>}/>
           </Route>
         </Route>
 

@@ -33,6 +33,18 @@ export default function ManagerMaintenance() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { selectedPropertyId } = usePropertyScope();
+  const [mainTab, setMainTab] = useState("maintenance");
+  const [inspections, setInspections] = useState([]);
+  const [inspLoading, setInspLoading] = useState(false);
+
+  useEffect(() => {
+    if (mainTab !== "inspections") return;
+    setInspLoading(true);
+    supabase.from("inspections")
+      .select("id, type, scheduled_date, completed_at, notes, tenant_id, tenants(name, units(unit_number, properties(name)))")
+      .order("scheduled_date", { ascending: false })
+      .then(({ data }) => { setInspections(data || []); setInspLoading(false); });
+  }, [mainTab]);
 
   const [items, setItems]           = useState([]);
   const [selected, setSelected]     = useState(null);
@@ -181,18 +193,57 @@ export default function ManagerMaintenance() {
     <ManagerLayout>
       <div style={{ padding: "20px 24px 80px", maxWidth: 860, margin: "0 auto" }}>
         <div style={{ marginBottom: 18 }}>
-          <h1 style={{ fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, margin: "0 0 12px" }}>Maintenance</h1>
-          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-            {FILTERS.map(f => (
-              <button key={f.key} onClick={() => setFilter(f.key)}
-                style={{ background: filterStatus === f.key ? C.goldDim : C.raised, border: `1px solid ${filterStatus === f.key ? C.action : C.border}`, color: filterStatus === f.key ? C.action : C.textSub, borderRadius: 20, padding: "5px 14px", fontSize: 12, fontWeight: filterStatus === f.key ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)" }}>
-                {f.label}
-              </button>
-            ))}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 12 }}>
+            <h1 style={{ fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text, margin: 0 }}>Maintenance</h1>
+            <div style={{ display: "flex", gap: 2, background: C.raised, borderRadius: 8, padding: 3, border: `1px solid ${C.border}` }}>
+              {["maintenance","inspections"].map(t => (
+                <button key={t} onClick={() => setMainTab(t)}
+                  style={{ background: mainTab === t ? C.surface : "transparent", border: `1px solid ${mainTab === t ? C.border : "transparent"}`, color: mainTab === t ? C.text : C.textSub, borderRadius: 6, padding: "5px 14px", fontSize: 12, fontWeight: mainTab === t ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)", transition: "all 0.1s", textTransform: "capitalize" }}>
+                  {t}
+                </button>
+              ))}
+            </div>
           </div>
+          {mainTab === "maintenance" && (
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+              {FILTERS.map(f => (
+                <button key={f.key} onClick={() => setFilter(f.key)}
+                  style={{ background: filterStatus === f.key ? C.goldDim : C.raised, border: `1px solid ${filterStatus === f.key ? C.action : C.border}`, color: filterStatus === f.key ? C.action : C.textSub, borderRadius: 20, padding: "5px 14px", fontSize: 12, fontWeight: filterStatus === f.key ? 600 : 400, cursor: "pointer", fontFamily: "var(--m-font)" }}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {loading ? (
+        {mainTab === "inspections" ? (
+          inspLoading ? (
+            <div style={{ color: C.textSub, fontSize: 13, padding: 20 }}>Loading…</div>
+          ) : inspections.length === 0 ? (
+            <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 32, textAlign: "center", color: C.textSub, fontSize: 13 }}>No inspections on record</div>
+          ) : (
+            <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
+              {inspections.map((item, i) => (
+                <div key={item.id}
+                  style={{ display: "flex", alignItems: "center", gap: 12, padding: "13px 16px", borderBottom: i < inspections.length - 1 ? `1px solid ${C.border}` : "none" }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{item.type?.replace(/_/g, " ") || "Inspection"}</div>
+                    <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>
+                      {[item.tenants?.units?.properties?.name, item.tenants?.units?.unit_number && `Unit ${item.tenants.units.unit_number}`, item.tenants?.name].filter(Boolean).join(" · ")}
+                    </div>
+                  </div>
+                  <div style={{ fontSize: 12, color: C.textSub }}>
+                    {item.scheduled_date ? new Date(item.scheduled_date).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—"}
+                  </div>
+                  {item.completed_at
+                    ? <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${C.green}18`, color: C.green }}>Done</span>
+                    : <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${C.amber}18`, color: C.amber }}>Scheduled</span>
+                  }
+                </div>
+              ))}
+            </div>
+          )
+        ) : loading ? (
           <div style={{ color: C.textSub, fontSize: 13, padding: 20 }}>Loading…</div>
         ) : items.length === 0 ? (
           <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: 32, textAlign: "center", color: C.textSub, fontSize: 13 }}>
