@@ -27,6 +27,12 @@ test("the AI gives the plumber for a flood and the gas line for a gas smell, aft
   assert.match(gas, /Enbridge Gas Ohio\): 1-877-542-2630/);
   assert.ok(gas.indexOf("leave the building now") < gas.indexOf("1-877-542-2630"));
 });
+test("who pays is shown with the plumber on the tenant page, and the AI never states it", () => {
+  const plumber = emergencyNumbersFor(CLIFTON).find((n) => n.service === "plumbing");
+  assert.match(plumber.cost, /Management pays when the building’s plumbing fails\. You pay if you, your household or a guest caused/);
+  assert.deepEqual(emergencyNumbersFor(CLIFTON).filter((n) => n.cost).length, 1);
+  assert.doesNotMatch(reply("Water is pouring through my ceiling", CLIFTON), /pays|you pay|caused/i);
+});
 test("a fire gets 911 only, and a slow drip gets no emergency number", () => {
   assert.match(reply("There is a fire in my kitchen", CLIFTON), /911/);
   assert.doesNotMatch(reply("There is a fire in my kitchen", CLIFTON), /216-|877-/);

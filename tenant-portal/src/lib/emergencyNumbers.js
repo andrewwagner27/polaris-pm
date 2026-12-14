@@ -14,7 +14,9 @@ const NUMBERS = {
       title: "Gas smell", when: "Leave first. Call 911 and the gas company from outside." },
     // https://www.rotorooter.com/lakewoodoh/
     { service: "plumbing", name: "Roto-Rooter Lakewood", phone: "216-912-0251", hours: "24/7", verified_on: "2026-12-14",
-      title: "Burst pipe, flooding or sewage", when: "For water you can’t stop. Shut off the water first if it’s safe. For a slow drip, send a request instead." },
+      title: "Burst pipe, flooding or sewage", when: "For water you can’t stop. Shut off the water first if it’s safe. For a slow drip, send a request instead.",
+      // Owner's rule (December 2026). Shown to tenants only; the AI never says who pays or who is at fault.
+      cost: "Management pays when the building’s plumbing fails. You pay if you, your household or a guest caused the damage. Keep the receipt and take photos; management reviews what happened." },
     // https://lakewoodoh.gov/electricity-and-power-outages/
     { service: "power_outage", name: "The Illuminating Company", phone: "1-888-544-4877", hours: "", verified_on: "2026-12-14",
       title: "Power outage", when: "If the whole building or street is dark. For a downed wire, stay away and call 911." },
