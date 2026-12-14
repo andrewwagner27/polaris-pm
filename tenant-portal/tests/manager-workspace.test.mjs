@@ -12,7 +12,7 @@ const base = (over = {}) => ({
   units: [{ id: "u1", property_id: "p1", unit_number: "1", rent_amount: 1000 }, { id: "u2", property_id: "p2", unit_number: "A", rent_amount: 2000 }],
   tenants: [{ id: "t1", user_id: "login1", unit_id: "u1", name: "Ann", lease_end: "2027-11-30", insurance_url: "x", insurance_expires: "2027-11-30", rent_due_day: 1 },
     { id: "t2", user_id: "login2", unit_id: "u2", name: "Bo", lease_end: "2027-11-30", insurance_url: "x", insurance_expires: "2027-11-30", rent_due_day: 1 }],
-  payments: [{ id: "a", tenant_id: "t1", amount_cents: 100000, status: "paid", created_at: ago(11) }, { id: "b", tenant_id: "t2", amount_cents: 200000, status: "paid", created_at: ago(11) }],
+  payments: [{ id: "a", tenant_id: "t1", category: "Rent", amount_cents: 100000, status: "paid", created_at: ago(11) }, { id: "b", tenant_id: "t2", category: "Rent", amount_cents: 200000, status: "paid", created_at: ago(11) }],
   tickets: [], messages: [], inspections: [], approvals: [], prospects: [], ...over,
 });
 const ws = (over, ids) => W.buildWorkspace(base(over), ids);
@@ -68,7 +68,7 @@ describe("maintenance", () => {
 
 describe("rent: payments on record, never a balance owed", () => {
   const status = (payments, x = {}) => W.rentRows(ws({ payments, ...x }), now).find((r) => r.unit.id === "u1").status;
-  const pay = (s, cents = 100000, x = {}) => ({ id: s + cents, tenant_id: "t1", amount_cents: cents, status: s, created_at: ago(5), ...x });
+  const pay = (s, cents = 100000, x = {}) => ({ id: s + cents, tenant_id: "t1", category: "Rent", amount_cents: cents, status: s, created_at: ago(5), ...x });
   test("each state", () => {
     assert.equal(status([pay("paid")]), "paid");
     assert.equal(status([pay("Paid")]), "paid");
@@ -82,6 +82,22 @@ describe("rent: payments on record, never a balance owed", () => {
     assert.equal(status([pay("failed"), pay("paid")]), "paid");
     assert.equal(status([pay("paid", 100000, { voided_at: ago(1) })]), "unrecorded");
     assert.equal(status([pay("paid", 100000, { created_at: ago(40) })]), "unrecorded");
+  });
+  test("only payments recorded as Rent count: pet rent, deposits and uncategorised money never complete the rent", () => {
+    for (const category of ["Pet Rent", "Security Deposit", "Late Fee", null]) assert.equal(status([pay("paid", 100000, { category })]), "unrecorded", String(category));
+    assert.equal(status([pay("paid", 95000), pay("paid", 5000, { category: "Pet Rent" })]), "partial");
+  });
+  test("100% only when every household's full rent is recorded; units without rent on file are reported as left out", () => {
+    const sum = (cents, units) => W.buildSummary(ws({ payments: [pay("paid", cents), { ...pay("paid", 200000), tenant_id: "t2" }], ...(units ? { units } : {}) }), { now });
+    assert.equal(sum(100000).collectedPct, 100);
+    assert.equal(sum(99999).collectedPct, 99);
+    assert.equal(sum(500000).collected, 300000, "an overpayment never covers someone else");
+    assert.equal(sum(100000, base().units.map((u) => (u.id === "u1" ? { ...u, rent_amount: null } : u))).noRentOnFile, 1);
+  });
+  test("no rent item states a remaining or outstanding amount", () => {
+    const items = [...queue({ payments: [pay("paid", 40000)] }), ...queue({ payments: [pay("failed")] }), ...queue({ payments: [] })].filter((i) => i.kind === "rent");
+    assert.ok(items.length >= 4);
+    for (const i of items) { assert.doesNotMatch(i.tag, /\$/); assert.doesNotMatch(`${i.title} ${i.detail}`, /\$600\b|outstanding|remaining|unpaid|was due|owe|balance/i); }
   });
   test("roommates pay as one household", () => {
     const tenants = [...base().tenants, { id: "t3", unit_id: "u1", name: "Cy" }];
@@ -120,7 +136,7 @@ describe("insurance, leases, vacancies", () => {
 test("order: emergencies, then urgent repairs and messages about them, other tenants, rent, routine work", () => {
   const items = queue({
     tickets: [ticket({ id: "e", is_emergency: true }), ticket({ id: "r", vendor_name: "V", status: "pending_review", unit_id: "u2", tenant_id: "t2" })],
-    messages: [msg("login1", 1), { ...msg("login2", 30), tenant_id: "t2" }], payments: [{ id: "b", tenant_id: "t2", amount_cents: 200000, status: "paid", created_at: ago(11) }],
+    messages: [msg("login1", 1), { ...msg("login2", 30), tenant_id: "t2" }], payments: [{ id: "b", tenant_id: "t2", category: "Rent", amount_cents: 200000, status: "paid", created_at: ago(11) }],
   });
   assert.deepEqual(items.map((i) => i.id), ["ticket-e", "msg-t1", "msg-t2", "rent-u1", "ticket-r"]);
 });

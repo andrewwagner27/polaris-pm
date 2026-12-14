@@ -37,7 +37,7 @@ function Summary({ s, errors, openCount, go }) {
         <span>Rent received this month</span>
         <b>{rentOk ? money(s.collected) : "—"}</b>
         {rentOk && s.expected > 0 && <div className="mw-meter" aria-hidden="true"><i style={{ width: `${s.collectedPct}%` }}/><i style={{ width: `${(s.processing / s.expected) * 100}%` }}/></div>}
-        <small>{!rentOk ? "Payments didn’t load" : s.expected > 0 ? `${s.collectedPct}% of ${money(s.expected)} rent on file${s.processing ? `, ${money(s.processing)} processing` : ""}` : "No rent on file"}</small>
+        <small>{!rentOk ? "Payments didn’t load" : s.expected > 0 ? `${s.collectedPct}% of ${money(s.expected)} rent on file${s.processing ? `, ${money(s.processing)} processing` : ""}${s.noRentOnFile ? `, ${s.noRentOnFile} without rent on file` : ""}` : "No rent on file"}</small>
       </button>
       <button type="button" onClick={() => document.getElementById("attention")?.scrollIntoView({ behavior: "smooth" })}>
         <span>Open exceptions</span><b>{openCount}</b><small>{s.rentExceptions > 0 ? `${s.rentExceptions} about rent` : "across your properties"}</small>
@@ -106,7 +106,7 @@ function WithOwner({ approvals, now, go }) {
   );
 }
 
-function Leasing({ ws, now, go }) {
+function Leasing({ ws, errors, now, go }) {
   const empty = vacancies(ws), live = ws.prospects.filter((p) => !["vacancy", "move_in"].includes(p.stage));
   const next = live.filter((p) => p.stage === "showing_scheduled" && new Date(p.showing_at) >= now).sort((a, b) => new Date(a.showing_at) - new Date(b.showing_at))[0];
   const stalled = live.filter((p) => prospectStep(p, now).stalled).length;
@@ -115,7 +115,7 @@ function Leasing({ ws, now, go }) {
     <Card title="Leasing" link="Open leasing" onLink={() => go("/manager/leasing")}>
       {stages.length > 0 && <div className="mw-funnel">{stages.map(([label, n]) => <Tag key={label}>{label} {n}</Tag>)}{stalled > 0 && <Tag color={C.amber}>{stalled} stalled</Tag>}</div>}
       {next && <Row onClick={() => go(`/manager/leasing?lead=${next.id}`)} title={`Next showing: ${next.prospect_name}`} sub={`${fmtDay(next.showing_at, { weekday: "short", month: "short", day: "numeric" })} at ${fmtTime(next.showing_at)}${next.unit ? ` · ${placeOf(next.unit)}` : ""}`}/>}
-      {empty.slice(0, 4).map((v) => <Row key={v.unit.id} onClick={() => go(`/manager/leasing?unit=${v.unit.id}`)} title={placeOf(v.unit)} sub={v.prospects.length ? `${v.prospects.length} active ${v.prospects.length === 1 ? "prospect" : "prospects"}` : "No active prospects"} tag="Vacant" tagColor={v.prospects.length ? C.textSub : C.amber}/>)}
+      {empty.slice(0, 4).map((v) => <Row key={v.unit.id} onClick={() => go(`/manager/leasing?unit=${v.unit.id}`)} title={placeOf(v.unit)} sub={errors.prospects ? "Prospects didn’t load" : v.prospects.length ? `${v.prospects.length} active ${v.prospects.length === 1 ? "prospect" : "prospects"}` : "No active prospects"} tag="Vacant" tagColor={v.prospects.length ? C.textSub : C.amber}/>)}
     </Card>
   );
 }
@@ -155,7 +155,7 @@ export default function ManagerDashboard() {
         <div className="mw-rail">
           {agenda.length > 0 && <ComingUp agenda={agenda} go={go}/>}
           {withOwner.length > 0 && <WithOwner approvals={withOwner} now={now} go={go}/>}
-          {hasLeasing && <Leasing ws={ws} now={now} go={go}/>}
+          {hasLeasing && <Leasing ws={ws} errors={errors} now={now} go={go}/>}
           {quiet && <p className="mw-clear"><Icon name="check" size={16} color={C.green}/><span>{quiet[0].toUpperCase() + quiet.slice(1)}.</span></p>}
         </div>
       </div>

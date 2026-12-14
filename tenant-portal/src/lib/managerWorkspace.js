@@ -125,12 +125,14 @@ const PROCESSING = ["pending", "processing"], FAILED = ["failed", "returned"];
 export const RENT = {
   failed:     { label: "Payment failed",      exception: true },
   unrecorded: { label: "No payment recorded", exception: true },
-  partial:    { label: "Partly paid",         exception: true },
+  partial:    { label: "Part received",         exception: true },
   processing: { label: "Processing",          exception: false },
   upcoming:   { label: "Not due yet",         exception: false },
-  paid:       { label: "Paid",                exception: false },
+  paid:       { label: "Rent received",         exception: false },
   no_rent:    { label: "No rent on file",     exception: false },
 };
+// Only payments recorded as Rent. "Pet Rent", deposits, fees and uncategorised payments never count towards rent.
+const isRentPayment = (p) => String(p.category || "").trim().toLowerCase() === "rent";
 export function rentRows(ws, now = new Date()) {
   const first = new Date(now.getFullYear(), now.getMonth(), 1);
   return ws.units.map((unit) => {
@@ -138,7 +140,7 @@ export function rentRows(ws, now = new Date()) {
     if (!household.length) return null;
     const ids = new Set(household.map((t) => t.id));
     const when = (p) => parseDay(p.due_date || p.paid_at || p.created_at);
-    const mine = ws.payments.filter((p) => ids.has(p.tenant_id) && !p.voided_at && (!p.category || /rent/i.test(p.category)) && when(p) >= first)
+    const mine = ws.payments.filter((p) => ids.has(p.tenant_id) && !p.voided_at && isRentPayment(p) && when(p) >= first)
       .sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     const total = (states) => mine.filter((p) => states.includes(String(p.status || "").toLowerCase())).reduce((s, p) => s + (Number(paymentCents(p)) || 0), 0);
     const rentCents = Math.round(Number(unit.rent_amount || 0) * 100), paidCents = total(["paid"]), processingCents = total(PROCESSING);
@@ -160,11 +162,11 @@ export function rentRows(ws, now = new Date()) {
 }
 export function rentDetail(r) {
   if (r.status === "failed") return `${money(Number(paymentCents(r.failure)) || 0)} ${String(r.failure.status).toLowerCase()} ${fmtDay(r.failure.created_at)}${r.failure.failure_reason ? `: ${r.failure.failure_reason}` : ""}`;
-  if (r.status === "partial") return `${money(r.paidCents + r.processingCents)} of ${money(r.rentCents)} recorded${r.processingCents ? ` (${money(r.processingCents)} processing)` : ""}`;
+  if (r.status === "partial") return `${money(r.paidCents + r.processingCents)} recorded this month${r.processingCents ? ` (${money(r.processingCents)} still processing)` : ""}, rent on file is ${money(r.rentCents)}`;
   if (r.status === "processing") return `${money(r.processingCents)} on its way, not settled yet`;
-  if (r.status === "unrecorded") return `${money(r.rentCents)} rent was due ${fmtDay(r.due)}`;
-  if (r.status === "upcoming") return `${money(r.rentCents)} due ${fmtDay(r.due)}`;
-  if (r.status === "paid") return `${money(r.paidCents)} received`;
+  if (r.status === "unrecorded") return `Nothing recorded this month, rent day was ${fmtDay(r.due)}`;
+  if (r.status === "upcoming") return `Rent day is ${fmtDay(r.due)}`;
+  if (r.status === "paid") return `${money(r.paidCents)} recorded this month`;
   return "Ask the owner to add the rent amount";
 }
 
@@ -244,7 +246,7 @@ export function buildQueue(ws, { now = new Date(), errors = {} } = {}) {
   }
   for (const r of rentRows(ws, now)) {
     if (!r.exception) continue;
-    add("rent", r.status === "failed" || (r.status === "unrecorded" && r.daysPast > 5) ? 1 : 2, `rent-${r.unit.id}`, `${RENT[r.status].label}: ${r.names}`, `${rentDetail(r)} · ${placeOf(r.unit)}`, r.status === "unrecorded" ? `Due ${fmtDay(r.due)}` : money(r.rentCents - r.paidCents - r.processingCents), "Follow up", `/manager/inbox?tenant=${r.household[0].id}`, r.due.toISOString(), 3);
+    add("rent", r.status === "failed" || (r.status === "unrecorded" && r.daysPast > 5) ? 1 : 2, `rent-${r.unit.id}`, `${RENT[r.status].label}: ${r.names}`, `${rentDetail(r)} · ${placeOf(r.unit)}`, { failed: "Failed", unrecorded: "Not recorded", partial: "Part received" }[r.status], "Follow up", `/manager/inbox?tenant=${r.household[0].id}`, r.due.toISOString(), 3);
   }
   for (const a of ws.approvals) {
     const to = `/manager/tasks?tab=approvals&request=${a.id}`, turn = approvalTurn(a), due = daysUntil(a.due_date, now);
@@ -288,13 +290,15 @@ export function buildAgenda(ws, { now = new Date(), days = 14 } = {}) {
 
 // ── Portfolio summary ──────────────────────────────────────────────────────
 export function buildSummary(ws, { now = new Date() } = {}) {
-  const vacant = vacancies(ws), rent = rentRows(ws, now).filter((r) => r.rentCents > 0);
+  const vacant = vacancies(ws), all = rentRows(ws, now), rent = all.filter((r) => r.rentCents > 0);
   const expected = rent.reduce((s, r) => s + r.rentCents, 0), collected = rent.reduce((s, r) => s + Math.min(r.paidCents, r.rentCents), 0);
   return {
     units: ws.units.length, occupied: ws.units.length - vacant.length, vacant: vacant.length,
     occupancyPct: ws.units.length ? Math.round(((ws.units.length - vacant.length) / ws.units.length) * 100) : null,
     expected, collected, processing: rent.reduce((s, r) => s + Math.min(r.processingCents, Math.max(0, r.rentCents - r.paidCents)), 0),
-    collectedPct: expected ? Math.round((collected / expected) * 100) : null, rentExceptions: rent.filter((r) => r.exception).length,
+    // Rounded down, so 100% only ever means every household's full rent is recorded.
+    collectedPct: expected ? Math.floor((collected / expected) * 100) : null, rentExceptions: rent.filter((r) => r.exception).length,
+    noRentOnFile: all.length - rent.length,   // left out of the totals: say so wherever the totals are shown
   };
 }
 // Open exceptions for one property or unit set (Portfolio): how many queue items point at it.
