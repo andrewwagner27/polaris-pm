@@ -10,6 +10,7 @@ import { INSURANCE, RENT, exceptionsFor, fmtDay, insuranceStatus, isClosed, leas
 import { Avatar, Card, Empty, Facts, Page, Row, SEVERITY, Skeleton, Tabs } from "./ui/manager";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
 import ManagerDocuments from "./ManagerDocuments";
+import { getSignedStorageUrl } from "./storageUtils";
 
 const LONG = { month: "short", day: "numeric", year: "numeric" };
 const ACCENT = { expired: C.red, expiring: C.amber, no_document: C.textSub, no_expiry: C.textSub, current: C.green };
@@ -21,6 +22,12 @@ function Tenant({ tenant, onBack }) {
   const rent = errors.payments ? null : rentRows(ws, now).find((r) => r.unit.id === tenant.unit_id);
   const ins = insuranceStatus(tenant, now), lease = leaseStatus(tenant, now);
   const tickets = ws.tickets.filter((t) => t.tenant_id === tenant.id && !isClosed(t));
+  const [leaseError, setLeaseError] = useState("");
+  async function openLease() {
+    setLeaseError("");
+    const url = await getSignedStorageUrl("lease-documents", tenant.lease_document_url);
+    if (url) window.open(url, "_blank", "noopener"); else setLeaseError("Couldn’t open the lease. Try again, or ask the owner for a copy.");
+  }
   return (
     <Page title={tenant.name} sub={placeOf(tenant.unit)} actions={<>
       <GhostBtn small onClick={onBack}>All tenants</GhostBtn>
@@ -28,7 +35,8 @@ function Tenant({ tenant, onBack }) {
     </>}>
       <div className="mw-split">
         <div>
-          <Card title="Lease">
+          <Card title="Lease" link={tenant.lease_document_url ? "Open signed lease" : null} onLink={openLease}>
+            {leaseError && <p className="mw-error" role="alert" style={{ padding: "0 16px 10px" }}>{leaseError}</p>}
             <Facts items={[
               ["Starts", tenant.lease_start && fmtDay(tenant.lease_start, LONG)], ["Ends", tenant.lease_end && fmtDay(tenant.lease_end, LONG)],
               ["After it ends", tenant.lease_end && (tenant.lease_end_action === "month_to_month" ? "Continues month to month" : "Fixed term")],

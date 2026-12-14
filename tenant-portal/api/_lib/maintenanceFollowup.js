@@ -134,7 +134,7 @@ async function tellManagement({ db, send, env, t, key, headline, detail, tenantW
   if (!to.ok) { await note(db, t.id, `Email FAILED — follow-up to management (${headline}): no management email is configured (LANDLORD_EMAIL).`); return { status: "failed" }; }
   let contractor = null;
   if (withContractor && t.vendor_name) { const v = await vendorRecord(db, t); contractor = { name: t.vendor_name, ...contractorContacts(v) }; }
-  return deliver({ db, send, ticketId: t.id, to: to.recipients, key, label: `follow-up to management (${headline})`, retryDelayMs,
+  return deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key, label: `follow-up to management (${headline})`, retryDelayMs,
     email: T.followupManagementEmail({ ticket: view(t), headline, detail, tenantWords, contractor, draft }) });
 }
 

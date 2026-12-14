@@ -18,6 +18,7 @@
 import { assessSeverity } from "./aiSafety.js";
 import { contactsFromEnv, formatContacts } from "./emergencyContacts.js";
 import { managementRecipients } from "./recipients.js";
+import { propertyManagerEmails } from "./escalationAudience.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
 import { sendSms, sendTenantSms, normalizePhone } from "./sms.js";
@@ -92,10 +93,33 @@ export async function note(db, ticketId, body) {
   } catch (e) { console.error("[notify] could not record ticket note:", e?.message || e); }
 }
 
+// The property's manager(s) get their own copy of a maintenance email sent to the owner: same news, a link they can
+// open, and no "approve" button (approving spend is the owner's). Separate from the owner's email, so neither one can
+// hold up or change the other. Never throws; a failure is noted on the ticket.
+export async function copyToManagers({ db, send, ticket, ownerRecipients = [], email, key, label, retryDelayMs }) {
+  try {
+    const owner = new Set(ownerRecipients.map((a) => a.toLowerCase()));
+    const to = (await propertyManagerEmails(db, ticket?.units?.property_id)).filter((a) => !owner.has(a));
+    if (!to.length) return { status: "skipped" };
+    const forManager = (s) => String(s ?? "").split("/landlord/maintenance").join(`/manager/maintenance/${ticket.id}`).replace(/(?:✓ )?Review (?:&amp;|&) approve →/g, "View ticket →");
+    return await deliver({ db, send, ticketId: ticket.id, to, key: `${key}:manager`, label: `${label} (property manager)`, retryDelayMs,
+      email: { subject: email.subject, html: forManager(email.html), text: forManager(email.text) } });
+  } catch (e) {
+    console.error("[notify] manager copy failed:", e?.message || e);
+    return { status: "failed" };
+  }
+}
+
 // Sends one email and returns { status: "sent" | "failed" | "unconfirmed" | "duplicate", ... }.
 // key is a base ("maintenance-created:<id>"); the payload hash is appended here, so a changed payload can
 // never reuse a key. Records a ticket note unless sent (and on success when successNote is given).
-export async function deliver({ db, send, ticketId, to, email, key, label, successNote = null, retryDelayMs }) {
+// managersOf: the ticket, when the property's manager(s) should get a copy of this owner email.
+export async function deliver({ managersOf = null, ...mail }) {
+  const result = await deliverOne(mail);
+  if (managersOf && result.status !== "duplicate") await copyToManagers({ ...mail, ticket: managersOf, ownerRecipients: mail.to });
+  return result;
+}
+async function deliverOne({ db, send, ticketId, to, email, key, label, successNote = null, retryDelayMs }) {
   const args = { to, subject: email.subject, html: email.html, text: email.text };
   const r = await sendEmailReliably({ ...args, idempotencyKey: payloadKey(key, args) }, { send, retryDelayMs });
   if (r.ok) {
@@ -157,7 +181,7 @@ export async function maintenanceCreated({ db, send, sms = sendEmergencySms, env
     const label = emergency ? "emergency maintenance alert" : topic ? `${topic.topic} maintenance request` : priority ? "priority maintenance request" : "new maintenance request";
     const to = await toManagement({ db, env, ticketId: t.id, label });
     result = to.ok
-      ? await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `maintenance-created:${t.id}`, label, retryDelayMs,
+      ? await deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key: `maintenance-created:${t.id}`, label, retryDelayMs,
           email: T.maintenanceCreatedEmail({ ticket: ticketView(t), emergency, priority, topic, specialist, noProvider }), successNote: `${CREATED_NOTE} (${to.recipients.length} recipient${to.recipients.length === 1 ? "" : "s"}).` })
       : { status: "failed", error: to.code };
 
@@ -206,7 +230,7 @@ export async function tenantComment({ db, send, env, caller, body, retryDelayMs 
   const label = "tenant reply";
   const to = await toManagement({ db, env, ticketId: t.id, label });
   if (!to.ok) return { status: "failed", error: to.code };
-  const result = await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `tenant-comment:${c.id}`, label, retryDelayMs,
+  const result = await deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key: `tenant-comment:${c.id}`, label, retryDelayMs,
     email: T.tenantReplyEmail({ ticket: ticketView(t), tenantName: t.tenants?.name, commentBody: c.body }) });
   // SMS only for urgent/emergency tickets — routine back-and-forth is email only.
   const pr = String(t.priority || "").toLowerCase();
@@ -333,7 +357,7 @@ export async function vendorQuoteSubmitted({ db, send, env, ticket, retryDelayMs
   const label = "vendor quote";
   const to = await toManagement({ db, env, ticketId: t.id, label });
   if (!to.ok) return { status: "failed", error: to.code };
-  return deliver({ db, send, ticketId: t.id, to: to.recipients, key: `vendor-quote:${t.id}:${t.quote_submitted_at || ""}`, label, retryDelayMs,
+  return deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key: `vendor-quote:${t.id}:${t.quote_submitted_at || ""}`, label, retryDelayMs,
     email: T.vendorQuoteEmail({ ticket: ticketView(t), vendorName: t.vendor_name, quoteAmount: t.quote_amount, quoteNotes: t.quote_notes }) });
 }
 
@@ -344,7 +368,7 @@ export async function vendorWorkCompleted({ db, send, env, ticket, actionAt, ret
   const label = "vendor work complete";
   const to = await toManagement({ db, env, ticketId: t.id, label });
   if (!to.ok) return { status: "failed", error: to.code };
-  return deliver({ db, send, ticketId: t.id, to: to.recipients, key: `vendor-complete:${t.id}:${actionAt || t.updated_at || ""}`, label, retryDelayMs,
+  return deliver({ db, send, managersOf: t, ticketId: t.id, to: to.recipients, key: `vendor-complete:${t.id}:${actionAt || t.updated_at || ""}`, label, retryDelayMs,
     email: T.vendorCompleteEmail({ ticket: ticketView(t), vendorName: t.vendor_name, hasInvoice: !!t.invoice_url, invoiceNotes: t.invoice_notes }) });
 }
 

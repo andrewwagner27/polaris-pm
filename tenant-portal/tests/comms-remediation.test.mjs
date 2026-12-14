@@ -684,3 +684,49 @@ describe("prepared Supabase Edge Function changes (not deployed)", () => {
     assert.doesNotMatch(code, /\$\{(tenant_name|property_name|landlord_name|unit_number)\}/);
   });
 });
+
+describe("the property's manager gets a copy of maintenance emails", () => {
+  const PROP = "8376ebcd-9e68-4895-aeda-b7b8402868e8", MGR = "manager@example.com";
+  let mdb;
+  beforeEach(() => {
+    seed();
+    db.maintenance_requests[0].title = "Toilet keeps running"; db.maintenance_requests[0].description = "Runs all night.";
+    db.manager_property_assignments = [{ manager_user_id: "mgr-1", property_id: PROP }, { manager_user_id: "mgr-2", property_id: "another" }];
+    db.profiles.push({ id: "mgr-1", role: "manager" }, { id: "mgr-2", role: "manager" });
+    mdb = { from: (t) => { const b = from(t); b.in = () => b; return b; },
+      auth: { admin: { getUserById: async (id) => ({ data: { user: { id, email: id === "mgr-1" ? MGR : "other@example.com" } }, error: null }) } } };
+  });
+  const run = (fn, body, extra = {}) => fn({ db: mdb, send: E.sendEmail, env: ENV, caller: callers.tenant, body, retryDelayMs: 0, ...extra });
+  const toManager = () => resend.filter((r) => [].concat(r.body.to).includes(MGR));
+  const toOwner = () => resend.filter((r) => ![].concat(r.body.to).includes(MGR));
+
+  test("new request: the owner's email is unchanged, and the manager gets a separate one with a link that opens for them", async () => {
+    const r = await run(M.maintenanceCreated, { ticket_id: TK });
+    assert.equal(r.status, "sent");
+    assert.equal(toOwner().length, 1); assert.equal(toManager().length, 1);
+    assert.match(toOwner()[0].body.html, /\/landlord\/maintenance/);
+    assert.match(toManager()[0].body.html, new RegExp(`/manager/maintenance/${TK}`));
+    assert.doesNotMatch(toManager()[0].body.html + toManager()[0].body.text, /\/landlord\//);
+    assert.deepEqual([].concat(toManager()[0].body.to), [MGR], "not the other property's manager, not the owner");
+  });
+  test("repeating the request sends the manager nothing more", async () => {
+    await run(M.maintenanceCreated, { ticket_id: TK }); await run(M.maintenanceCreated, { ticket_id: TK });
+    assert.equal(toManager().length, 1);
+  });
+  test("tenant reply, quote and finished work are copied too; approving stays with the owner", async () => {
+    await run(M.tenantComment, { ticket_id: TK, comment_id: C_TENANT });
+    await run(M.vendorQuoteSubmitted, null, { ticket: { id: TK } });
+    await run(M.vendorWorkCompleted, null, { ticket: { id: TK }, actionAt: "2026-11-12T13:00:00Z" });
+    assert.equal(toManager().length, 3); assert.equal(toOwner().length, 3);
+    for (const m of toManager()) assert.doesNotMatch(m.body.html, /approve →/);
+    assert.ok(toOwner().some((m) => /approve →/.test(m.body.html)));
+  });
+  test("no manager, or a failed lookup, changes nothing for the owner", async () => {
+    db.manager_property_assignments = [];
+    assert.equal((await run(M.maintenanceCreated, { ticket_id: TK })).status, "sent");
+    assert.equal(toManager().length, 0); assert.equal(toOwner().length, 1);
+    mdb.auth.admin.getUserById = async () => { throw new Error("down"); };
+    db.manager_property_assignments = [{ manager_user_id: "mgr-1", property_id: PROP }];
+    assert.equal((await run(M.tenantComment, { ticket_id: TK, comment_id: C_TENANT })).status, "sent");
+  });
+});
