@@ -18,7 +18,7 @@ const since = (days) => new Date(Date.now() - days * DAY).toISOString();
 const SOURCES = {
   properties:  () => supabase.from("properties").select("id, name, address, city, state, zip, property_code, approval_threshold").order("name"),
   units:       () => supabase.from("units").select("id, property_id, unit_number, bedrooms, bathrooms, rent_amount").order("unit_number"),
-  tenants:     () => supabase.from("tenants").select("id, user_id, unit_id, name, email, phone, status, archived, lease_start, lease_end, lease_end_action, rent_due_day, autopay_enabled, insurance_url, insurance_expires, notes, emergency_contact_name, emergency_contact_phone").order("name"),
+  tenants:     () => supabase.from("tenants").select("id, user_id, unit_id, name, email, phone, status, archived, lease_start, lease_end, lease_end_action, rent_due_day, autopay_enabled, insurance_url, insurance_expires, notes, emergency_contact_name, emergency_contact_phone, lease_document_url").order("name"),
   // Vendor phone/e-mail and links are server-only columns, so the shared safe column list is used.
   tickets:     () => supabase.from("maintenance_requests").select(TICKET_COLUMNS).order("created_at", { ascending: false }).limit(500),
   messages:    () => supabase.from("messages").select("id, sender_id, recipient_id, tenant_id, body, created_at, agent_name, source").gte("created_at", since(180)).order("created_at", { ascending: false }).limit(1000),
