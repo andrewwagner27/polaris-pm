@@ -3,13 +3,16 @@
 // only: the list is chosen by the tenant's OWN property, so a tenant never sees another building's contractors.
 // Pure, no I/O.
 //
-// Configuration: Vercel env EMERGENCY_CONTACTS (JSON), keyed by property id. Empty / unset = nothing is shown.
+// Source: src/lib/emergencyNumbers.js, the verified list tenants also see on their Maintenance page. For a property
+// listed in the Vercel env EMERGENCY_CONTACTS (JSON, keyed by property id), that entry is used instead.
 //   { "<property uuid>": [
 //       { "service": "plumbing", "name": "…", "phone": "…", "hours": "24/7",
 //         "verified_on": "YYYY-MM-DD", "tenant_may_call": true } ] }
 // A contact is published ONLY when it has a valid phone, a verified_on date (the day management confirmed the
 // number) and tenant_may_call: true (the contractor or utility agreed to take calls directly from tenants).
 // Nothing here implies dispatch or billing terms; the tenant is told management has been alerted either way.
+
+import { emergencyNumbersFor } from "../../src/lib/emergencyNumbers.js";
 
 const SERVICES = {
   plumbing: "Emergency plumber",
@@ -69,7 +72,11 @@ export function contactsFor({ propertyId, kind }, config) {
 }
 
 export function contactsFromEnv({ propertyId, kind }, env = {}) {
-  return contactsFor({ propertyId, kind }, parseEmergencyContacts(env.EMERGENCY_CONTACTS));
+  const configured = parseEmergencyContacts(env.EMERGENCY_CONTACTS);
+  const key = String(propertyId || "").toLowerCase();
+  if (configured[key]) return contactsFor({ propertyId, kind }, configured);
+  const listed = emergencyNumbersFor(key).map((n) => valid({ ...n, tenant_may_call: true })).filter(Boolean);
+  return contactsFor({ propertyId, kind }, { [key]: listed });
 }
 
 // One line for the tenant, after the safety guidance. Empty when nothing is configured.
