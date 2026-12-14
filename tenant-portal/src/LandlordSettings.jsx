@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
@@ -49,6 +49,7 @@ const SETTING_SECTIONS = [
   { id: "notifications", label: "Notifications" },
   { id: "team",          label: "Team & Access" },
   { id: "integrations",  label: "Integrations" },
+  { id: "showmojo",      label: "ShowMojo" },
   { id: "billing",       label: "Billing & Plan" },
 ];
 
@@ -687,6 +688,51 @@ export default function LandlordSettings() {
   // Live integration status (fetched from /api/integrations-status)
   const [integStatus, setIntegStatus] = useState({ twilio: false, resend: true, stripe: false, plaid: false, quickbooks: false });
 
+  // ShowMojo integration state — key lives in Supabase secret, never in the browser
+  const [smConnected, setSmConnected] = useState(false);
+  const [smVerifying, setSmVerifying] = useState(false);
+  const [smKeyConfigured, setSmKeyConfigured] = useState(false);
+  const SUPABASE_PROJECT_REF = (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL)
+    ? new URL(import.meta.env.VITE_SUPABASE_URL).hostname.split(".")[0]
+    : "your-project-ref";
+  const smWebhookUrl = `https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/showmojo-webhook`;
+
+  // Issue 10: verify connection status by calling the server-side liveness probe
+  const verifySmConnection = useCallback(async () => {
+    setSmVerifying(true);
+    try {
+      const { data, error } = await supabase.functions.invoke("showmojo-verify", {
+        method: "POST",
+      });
+      setSmConnected(!error && data?.connected === true);
+    } catch {
+      setSmConnected(false);
+    }
+    setSmVerifying(false);
+  }, []);
+
+  useEffect(() => {
+    // Check if the SHOWMOJO_API_KEY secret is configured by calling the verify endpoint.
+    // The key is stored server-side only — never read back to the client.
+    async function checkSmKey() {
+      setSmVerifying(true);
+      try {
+        const { data, error } = await supabase.functions.invoke("showmojo-verify", {
+          method: "POST",
+        });
+        const connected = !error && data?.connected === true;
+        setSmConnected(connected);
+        // If the endpoint returned a real response (not "API key not configured"),
+        // the secret exists in the environment.
+        setSmKeyConfigured(connected || (data && data.error !== "API key not configured"));
+      } catch {
+        setSmConnected(false);
+      }
+      setSmVerifying(false);
+    }
+    checkSmKey().catch(() => {});
+  }, []);
+
   // Load landlord Stripe status + integration status on mount
   useEffect(() => {
     async function loadStripeStatus() {
@@ -987,6 +1033,88 @@ export default function LandlordSettings() {
                       }
                     </div>
                   ))}
+                </Card>
+              </>
+            )}
+
+            {activeSection === "showmojo" && (
+              <>
+                <Card>
+                  <CardHeader title="ShowMojo — Leasing pipeline" sub="Connect ShowMojo to automatically track prospects through your leasing pipeline" />
+                  <div style={{ padding: "20px" }}>
+                    {/* Connection status badge — reflects a live API test via server-side key */}
+                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, padding: "12px 16px", borderRadius: 10, background: smConnected ? "rgba(93,187,99,0.07)" : C.raised, border: `1px solid ${smConnected ? "rgba(93,187,99,0.2)" : C.border}` }}>
+                      <div style={{ width: 10, height: 10, borderRadius: "50%", background: smVerifying ? C.amber : smConnected ? C.green : C.textMuted, flexShrink: 0 }} />
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: smVerifying ? C.amber : smConnected ? C.green : C.textSub }}>
+                          {smVerifying ? "Checking…" : smConnected ? "Connected" : "Not connected"}
+                        </div>
+                        <div style={{ fontSize: 11, color: C.textMuted, marginTop: 1 }}>
+                          {smVerifying
+                            ? "Verifying API key with ShowMojo…"
+                            : smConnected
+                            ? "API key verified — ShowMojo events will flow into your leasing pipeline."
+                            : smKeyConfigured
+                            ? "API key is set but could not connect to ShowMojo. Check the key in Supabase secrets."
+                            : "Set SHOWMOJO_API_KEY in Supabase Edge Function secrets to connect."}
+                        </div>
+                      </div>
+                      {!smVerifying && (
+                        <button type="button" onClick={verifySmConnection}
+                          style={{ padding: "5px 12px", borderRadius: 7, border: `1px solid ${C.border}`, background: "transparent", color: C.textSub, fontSize: 11, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                          Re-check
+                        </button>
+                      )}
+                    </div>
+
+                    {/* API key management — key lives in Supabase secrets, never client-side */}
+                    <div style={{ marginBottom: 18, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: C.textSub, marginBottom: 4 }}>API Key</div>
+                      <div style={{ fontSize: 12, color: C.textMuted, lineHeight: 1.6 }}>
+                        {smKeyConfigured
+                          ? "••••••••••••••••••••••••  (stored in Supabase secrets)"
+                          : "Not configured — see setup instructions below."}
+                      </div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginTop: 6 }}>
+                        Find your API key in ShowMojo → Account Settings → API. Set it via:
+                        <br />
+                        <code style={{ fontFamily: "monospace", color: C.text }}>supabase secrets set SHOWMOJO_API_KEY=&lt;key&gt;</code>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 4, borderTop: `1px solid ${C.border}`, paddingTop: 20 }}>
+                      <div style={{ fontSize: 12, fontWeight: 600, color: C.textSub, marginBottom: 10 }}>Webhook URL</div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginBottom: 8 }}>
+                        Register this URL in ShowMojo → Export Settings → Leads Webhook
+                      </div>
+                      <div style={{ display: "flex", gap: 8 }}>
+                        <input readOnly value={smWebhookUrl}
+                          style={{ flex: 1, padding: "9px 12px", fontSize: 12, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.textSub, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", fontVariantNumeric: "tabular-nums" }}
+                        />
+                        <button type="button"
+                          onClick={() => { navigator.clipboard.writeText(smWebhookUrl).catch(() => {}); }}
+                          style={{ padding: "0 14px", borderRadius: 7, border: `1px solid ${C.border}`, background: "transparent", color: C.action, fontSize: 12, cursor: "pointer", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{ marginTop: 20, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
+                      <div style={{ fontSize: 11, fontWeight: 600, color: C.textSub, marginBottom: 6 }}>Setup checklist</div>
+                      {[
+                        "supabase secrets set SHOWMOJO_API_KEY=<your_key>",
+                        "supabase secrets set SHOWMOJO_WEBHOOK_SECRET=<signing_secret>",
+                        "supabase secrets set MODUS_LANDLORD_ID=<your_landlord_uuid>",
+                        "Copy the webhook URL above → ShowMojo → Export Settings → Leads Webhook",
+                        "Apply the leasing_pipeline migration: supabase db push",
+                      ].map((step, i) => (
+                        <div key={i} style={{ display: "flex", gap: 8, marginBottom: 4 }}>
+                          <span style={{ color: C.textMuted, fontSize: 11 }}>{i + 1}.</span>
+                          <code style={{ fontSize: 11, color: C.textMuted, fontFamily: "monospace" }}>{step}</code>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </Card>
               </>
             )}

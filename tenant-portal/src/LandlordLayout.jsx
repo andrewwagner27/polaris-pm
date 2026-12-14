@@ -29,6 +29,7 @@ const NAV = [
     { label: "Properties",   path: "/landlord/properties"   },
     { label: "Tenants",      path: "/landlord/tenants"      },
     { label: "Applications", path: "/landlord/applications" },
+    { label: "Leasing",      path: "/landlord/leasing"      },
   ]},
   { section: "FINANCE", items: [
     { label: "Financials",         path: "/landlord/financials" },
@@ -56,7 +57,7 @@ const BOTTOM = [
   { label: "Maintenance", path: "/landlord/maintenance", icon: ICON.maint, badgeKey: "maint" },
   { label: "Financials",  path: "/landlord/financials",  icon: ICON.fin   },
 ];
-const SECONDARY = ["/landlord/tenants", "/landlord/messages", "/landlord/agent", "/landlord/applications", "/landlord/inspections",
+const SECONDARY = ["/landlord/tenants", "/landlord/messages", "/landlord/agent", "/landlord/applications", "/landlord/leasing", "/landlord/inspections",
   "/landlord/snapshot", "/landlord/budgets", "/landlord/reports", "/landlord/settings"];
 
 function Icon({ d, size = 22 }) {

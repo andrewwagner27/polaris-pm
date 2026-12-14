@@ -30,6 +30,7 @@ import LandlordMessages       from "./LandlordMessages";
 import LandlordReports        from "./LandlordReports";
 import LandlordSettings       from "./LandlordSettings";
 import LandlordApplications   from "./LandlordApplications";
+import LandlordLeasing         from "./LandlordLeasing";
 import ProtectedLandlordRoute from "./ProtectedLandlordRoute";
 import LandlordAgentCenter    from "./LandlordAgentCenter";
 import EvictionWatch          from "./EvictionWatch";
@@ -162,6 +163,7 @@ export default function App() {
             <Route path="/landlord/tenants"         element={<LandlordTenants/>}/>
             <Route path="/landlord/tenants/:id"     element={<LandlordTenantDetail/>}/>
             <Route path="/landlord/applications"    element={<LandlordApplications/>}/>
+            <Route path="/landlord/leasing"         element={<LandlordLeasing/>}/>
             <Route path="/landlord/maintenance"     element={<LandlordMaintenance/>}/>
             <Route path="/landlord/maintenance/:id" element={<LandlordMaintenance/>}/>
             <Route path="/landlord/financials"              element={<LandlordFinancials/>}/>
