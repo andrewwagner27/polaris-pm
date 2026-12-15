@@ -18,7 +18,6 @@
 import { assessSeverity } from "./aiSafety.js";
 import { contactsFromEnv, formatContacts } from "./emergencyContacts.js";
 import { managementRecipients } from "./recipients.js";
-import { isDrastic, propertyManagerEmails } from "./escalationAudience.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
 import { sendSms, sendTenantSms, normalizePhone } from "./sms.js";
@@ -72,7 +71,7 @@ export async function trustedNotes(db, ticketId) {
 async function loadTicket(db, ticketId) {
   ticketId = requireUuid(ticketId, "ticket_id");
   const { data, error } = await db.from("maintenance_requests")
-    .select("*, tenants(id, name, email, phone, user_id), units(unit_number, property_id, properties(name, approval_threshold))")
+    .select("*, tenants(id, name, email, phone, user_id), units(unit_number, property_id, properties(name))")
     .eq("id", ticketId).maybeSingle();
   if (error) throw new NotifyError(500, "Could not load the ticket");
   if (!data) throw new NotifyError(404, "Ticket not found");
@@ -91,42 +90,6 @@ export async function note(db, ticketId, body) {
     });
     if (error) console.error("[notify] could not record ticket note:", error.message || error);
   } catch (e) { console.error("[notify] could not record ticket note:", e?.message || e); }
-}
-
-// Who hears about a ticket (owner's rule, December 2026): the property's manager runs repairs, and the owner is
-// emailed only for an emergency, an incident or injury, a legal threat, or a quote above the property's limit
-// (only the owner can approve that one). `text` is anything the tenant has just added.
-export function ownerNeeded(t, text = "") {
-  const words = [t?.title, t?.description, text].filter(Boolean).join("\n");
-  return !!t?.is_emergency || String(t?.priority || "").toLowerCase() === "emergency" || assessSeverity(words)?.level === "emergency"
-    || ownerTopic(words)?.topic === "incident" || isDrastic(null, words);
-}
-
-// Whether the manager may go ahead at this price without the owner.
-const withinLimit = (t, amount) => Number(amount) > 0 && Number(amount) <= (Number(t?.units?.properties?.approval_threshold) || 0);
-
-// The manager's version: a link they can open, and no "approve" button (approving spend is the owner's).
-const forManager = (s, id) => String(s ?? "").split("/landlord/maintenance").join(`/manager/maintenance/${id}`)
-  .split("/landlord/inspections").join("/manager/maintenance?tab=inspections").replace(/(?:✓ )?Review (?:&amp;|&) approve →/g, "View ticket →");
-
-// Sends one management email to the right people: manager(s), plus the owner when ownerToo. Two separate emails, so
-// neither can hold up the other. The news always reaches somebody: with no manager, or when the manager's email isn't
-// confirmed sent, it goes to the owner. Returns deliver()'s result plus toOwner.
-export async function deliverToManagement({ db, send, env, ticketId = null, linkId = ticketId, propertyId, ownerToo = false, key, label, email, successNote = null, retryDelayMs }) {
-  const owner = managementRecipients(env || {});
-  const shared = new Set(ownerToo && owner.ok ? owner.recipients.map((x) => x.toLowerCase()) : []);
-  const managers = (await propertyManagerEmails(db, propertyId)).filter((x) => !shared.has(x.toLowerCase()));
-  if (managers.length) {
-    const sent = await deliver({ db, send, ticketId, to: managers, key: `${key}:manager`, label: `${label} (property manager)`, retryDelayMs, successNote: ownerToo ? null : successNote,
-      email: { subject: email.subject, html: forManager(email.html, linkId), text: forManager(email.text, linkId) } });
-    if (!ownerToo && ["sent", "duplicate"].includes(sent.status)) return { ...sent, toOwner: false };
-  }
-  if (!owner.ok) {
-    console.error("[notify]", owner.error);
-    if (ticketId) await note(db, ticketId, `Email FAILED — ${label}: no management email is configured (LANDLORD_EMAIL).`);
-    return { status: "failed", error: owner.code, toOwner: false };
-  }
-  return { ...(await deliver({ db, send, ticketId, to: owner.recipients, key, label, retryDelayMs, successNote, email })), toOwner: true };
 }
 
 // Sends one email and returns { status: "sent" | "failed" | "unconfirmed" | "duplicate", ... }.
@@ -149,6 +112,15 @@ export async function deliver({ db, send, ticketId, to, email, key, label, succe
   console.error(`[notify] ${label} email failed:`, error);
   if (ticketId) await note(db, ticketId, `Email FAILED — ${label}: ${error}. Follow up directly.`);
   return { status: "failed", error, attempts: r.attempts };
+}
+
+async function toManagement({ db, env, ticketId, label }) {
+  const to = managementRecipients(env);
+  if (!to.ok) {
+    console.error("[notify]", to.error);
+    if (ticketId) await note(db, ticketId, `Email FAILED — ${label}: no management email is configured (LANDLORD_EMAIL).`);
+  }
+  return to;
 }
 
 // ── Tenant events ────────────────────────────────────────────
@@ -183,11 +155,14 @@ export async function maintenanceCreated({ db, send, sms = sendEmergencySms, env
   let result = { status: "duplicate" };
   if (!emailed) {
     const label = emergency ? "emergency maintenance alert" : topic ? `${topic.topic} maintenance request` : priority ? "priority maintenance request" : "new maintenance request";
-    result = await deliverToManagement({ db, send, env, ticketId: t.id, propertyId: t.units?.property_id, ownerToo: !!emergency || ownerNeeded(t), key: `maintenance-created:${t.id}`, label, retryDelayMs,
-      email: T.maintenanceCreatedEmail({ ticket: ticketView(t), emergency, priority, topic, specialist, noProvider }), successNote: `${CREATED_NOTE}.` });
+    const to = await toManagement({ db, env, ticketId: t.id, label });
+    result = to.ok
+      ? await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `maintenance-created:${t.id}`, label, retryDelayMs,
+          email: T.maintenanceCreatedEmail({ ticket: ticketView(t), emergency, priority, topic, specialist, noProvider }), successNote: `${CREATED_NOTE} (${to.recipients.length} recipient${to.recipients.length === 1 ? "" : "s"}).` })
+      : { status: "failed", error: to.code };
 
-    // Non-emergency tickets the owner was emailed about: text them too. Emergencies use the emergency SMS path below.
-    if (!emergency && result.toOwner && result.status !== "duplicate") {
+    // Non-emergency tickets: SMS landlord. Emergencies already use the emergency SMS path below.
+    if (!emergency && result.status !== "duplicate") {
       const v = ticketView(t);
       const where = [v.propertyName, v.unitNumber && `Unit ${v.unitNumber}`].filter(Boolean).join(" ");
       const prefix = priority ? "[Modus] Priority ticket" : "[Modus] New ticket";
@@ -229,11 +204,13 @@ export async function tenantComment({ db, send, env, caller, body, retryDelayMs 
   const c = await loadComment(db, body?.comment_id, t.id);
   if (c.author_id !== uid(caller) || c.visible_to_tenant !== true || (c.author_type ?? "tenant") !== "tenant") throw new NotifyError(403, "Not your comment");
   const label = "tenant reply";
-  const result = await deliverToManagement({ db, send, env, ticketId: t.id, propertyId: t.units?.property_id, ownerToo: ownerNeeded(t, c.body), key: `tenant-comment:${c.id}`, label, retryDelayMs,
+  const to = await toManagement({ db, env, ticketId: t.id, label });
+  if (!to.ok) return { status: "failed", error: to.code };
+  const result = await deliver({ db, send, ticketId: t.id, to: to.recipients, key: `tenant-comment:${c.id}`, label, retryDelayMs,
     email: T.tenantReplyEmail({ ticket: ticketView(t), tenantName: t.tenants?.name, commentBody: c.body }) });
   // SMS only for urgent/emergency tickets — routine back-and-forth is email only.
   const pr = String(t.priority || "").toLowerCase();
-  if (result.toOwner && result.status !== "duplicate" && (t.is_emergency || pr === "urgent" || pr === "emergency")) {
+  if (result.status !== "duplicate" && (t.is_emergency || pr === "urgent" || pr === "emergency")) {
     const v = ticketView(t);
     await landlordSms(`[Modus] Reply on ${pr === "urgent" || pr === "emergency" ? "urgent" : "emergency"} ticket: ${v.title} — ${v.tenantName || "Tenant"}. View: ${APP_URL}/landlord/maintenance`, env);
   }
@@ -244,14 +221,16 @@ export async function tenantComment({ db, send, env, caller, body, retryDelayMs 
 export async function inspectionCompleted({ db, send, env, caller, body, retryDelayMs }) {
   const id = requireUuid(body?.inspection_id, "inspection_id");
   const { data: i, error } = await db.from("inspections")
-    .select("id, status, tenant_signature, tenant_signed_at, tenant_photos, tenants(id, name, user_id, units(unit_number, property_id, properties(name)))")
+    .select("id, status, tenant_signature, tenant_signed_at, tenant_photos, tenants(id, name, user_id, units(unit_number, properties(name)))")
     .eq("id", id).maybeSingle();
   if (error) throw new NotifyError(500, "Could not load the inspection");
   if (!i) throw new NotifyError(404, "Inspection not found");
   if (!isLandlord(caller) && i.tenants?.user_id !== uid(caller)) throw new NotifyError(403, "Not your inspection");
   if (i.status !== "tenant_complete") throw new NotifyError(409, "Inspection is not complete");
+  const to = managementRecipients(env);
+  if (!to.ok) { console.error("[notify]", to.error); return { status: "failed", error: to.code }; }
   const signedAt = i.tenant_signed_at ? new Date(i.tenant_signed_at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" }) : "";
-  return deliverToManagement({ db, send, env, propertyId: i.tenants?.units?.property_id, key: `inspection-complete:${i.id}`, label: "walkthrough complete", retryDelayMs,
+  return deliver({ db, send, ticketId: null, to: to.recipients, key: `inspection-complete:${i.id}`, label: "walkthrough complete", retryDelayMs,
     email: T.inspectionCompleteEmail({ tenantName: i.tenants?.name, signature: i.tenant_signature, signedAt, photoCount: Array.isArray(i.tenant_photos) ? i.tenant_photos.length : 0,
       propertyName: i.tenants?.units?.properties?.name, unitNumber: i.tenants?.units?.unit_number }) });
 }
@@ -352,9 +331,9 @@ export async function vendorMoreWork({ db, send, caller, body, retryDelayMs }) {
 export async function vendorQuoteSubmitted({ db, send, env, ticket, retryDelayMs }) {
   const t = await loadTicket(db, ticket.id);
   const label = "vendor quote";
-  // A quote above the property's limit is the owner's decision; with no limit set, every quote is.
-  const ownerToo = !withinLimit(t, t.quote_amount) || ownerNeeded(t);
-  return deliverToManagement({ db, send, env, ticketId: t.id, propertyId: t.units?.property_id, ownerToo, key: `vendor-quote:${t.id}:${t.quote_submitted_at || ""}`, label, retryDelayMs,
+  const to = await toManagement({ db, env, ticketId: t.id, label });
+  if (!to.ok) return { status: "failed", error: to.code };
+  return deliver({ db, send, ticketId: t.id, to: to.recipients, key: `vendor-quote:${t.id}:${t.quote_submitted_at || ""}`, label, retryDelayMs,
     email: T.vendorQuoteEmail({ ticket: ticketView(t), vendorName: t.vendor_name, quoteAmount: t.quote_amount, quoteNotes: t.quote_notes }) });
 }
 
@@ -363,7 +342,9 @@ export async function vendorQuoteSubmitted({ db, send, env, ticket, retryDelayMs
 export async function vendorWorkCompleted({ db, send, env, ticket, actionAt, retryDelayMs }) {
   const t = await loadTicket(db, ticket.id);
   const label = "vendor work complete";
-  return deliverToManagement({ db, send, env, ticketId: t.id, propertyId: t.units?.property_id, ownerToo: ownerNeeded(t) || (!!t.invoice_url && !withinLimit(t, t.invoice_amount)), key: `vendor-complete:${t.id}:${actionAt || t.updated_at || ""}`, label, retryDelayMs,
+  const to = await toManagement({ db, env, ticketId: t.id, label });
+  if (!to.ok) return { status: "failed", error: to.code };
+  return deliver({ db, send, ticketId: t.id, to: to.recipients, key: `vendor-complete:${t.id}:${actionAt || t.updated_at || ""}`, label, retryDelayMs,
     email: T.vendorCompleteEmail({ ticket: ticketView(t), vendorName: t.vendor_name, hasInvoice: !!t.invoice_url, invoiceNotes: t.invoice_notes }) });
 }
 

@@ -20,6 +20,7 @@ const SOURCES = {
   units:       () => supabase.from("units").select("id, property_id, unit_number, bedrooms, bathrooms, rent_amount").order("unit_number"),
   tenants:     () => supabase.from("tenants").select("id, user_id, unit_id, name, email, phone, status, archived, lease_start, lease_end, lease_end_action, rent_due_day, autopay_enabled, insurance_url, insurance_expires, notes, emergency_contact_name, emergency_contact_phone, lease_document_url").order("name"),
   // Vendor phone/e-mail and links are server-only columns, so the shared safe column list is used.
+  insurance:   () => supabase.from("latest_renters_insurance_reports").select("*"),
   tickets:     () => supabase.from("maintenance_requests").select(TICKET_COLUMNS).order("created_at", { ascending: false }).limit(500),
   messages:    () => supabase.from("messages").select("id, sender_id, recipient_id, tenant_id, body, created_at, agent_name, source").gte("created_at", since(180)).order("created_at", { ascending: false }).limit(1000),
   payments:    () => supabase.from("payments").select("id, tenant_id, unit_id, amount, amount_cents, status, category, due_date, paid_at, created_at, failure_reason, voided_at").gte("created_at", since(120)).order("created_at", { ascending: false }).limit(1000),
@@ -27,7 +28,7 @@ const SOURCES = {
   approvals:   () => supabase.from("manager_approval_requests").select("id, property_id, title, kind, status, created_at, updated_at, due_date, amount_cents, description, recommendation, resolution_note, resolved_at, manager_response, manager_responded_at, maintenance_request_id, tenant_id").order("created_at", { ascending: false }).limit(300),
   prospects:   () => supabase.from("leasing_pipeline").select("id, prospect_name, email, phone, unit_id, stage, showing_at, applied_at, approved_at, notes, needs_review, created_at, updated_at").order("created_at", { ascending: false }).limit(500),
 };
-export const SOURCE_LABEL = { properties: "properties", units: "units", tenants: "tenants", tickets: "maintenance", messages: "messages", payments: "payments", inspections: "inspections", approvals: "owner approvals", prospects: "the leasing pipeline" };
+export const SOURCE_LABEL = { properties: "properties", units: "units", tenants: "tenants", insurance: "renters insurance submissions", tickets: "maintenance", messages: "messages", payments: "payments", inspections: "inspections", approvals: "owner approvals", prospects: "the leasing pipeline" };
 
 const readScope = (uid) => { try { const v = JSON.parse(localStorage.getItem(STORAGE_PREFIX + uid)); return Array.isArray(v) ? v : []; } catch { return []; } };
 const writeScope = (uid, ids) => { try { localStorage.setItem(STORAGE_PREFIX + uid, JSON.stringify(ids)); } catch { /* private mode: the choice just isn't remembered */ } };

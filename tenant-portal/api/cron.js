@@ -19,7 +19,6 @@ import { managementRecipients } from "./_lib/recipients.js";
 import { sendEmailReliably, payloadKey, sendEmail } from "./_lib/email.js";
 import { sendSms, smsBody } from "./_lib/sms.js";
 import { runSafetySweeps } from "./_lib/safetySweep.js";
-import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
 
@@ -184,10 +183,6 @@ async function handleLateRentReminder(req, res) {
       console.error("[late-rent-reminder] SMS failed:", smsResult.reason, smsResult.error || "");
     }
   }
-
-  // The owner and the property manager are told who is still unpaid.
-  const alert = await sendUnpaidRentAlert({ db: supabase, send: sendEmail, env: process.env, month });
-  results.unpaid_units = alert.units;
 
   console.log("[late-rent-reminder]", results);
   return res.status(200).json({ ok: true, ...results });

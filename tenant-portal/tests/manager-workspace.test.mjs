@@ -211,3 +211,14 @@ describe("manager screens", () => {
     assert.match(all, /if \(form\.vendor_phone\.trim\(\)\) patch\.vendor_phone/);
   });
 });
+
+test("insurance submissions remain unverified until reviewed", () => {
+  const report = (fields) => ({ tenant_id: "t1", answer: "yes", ...fields });
+  const tenant = (fields) => ws({ insurance: [report(fields)] }).tenants.find((row) => row.id === "t1");
+  assert.equal(W.insuranceStatus(tenant({}), now), "proof_needed");
+  assert.equal(W.insuranceStatus(tenant({ proof_path: "t1/proof" }), now), "pending");
+  assert.equal(W.insuranceStatus(tenant({ answer: "unsure", prior_provider: "hemlane" }), now), "follow_up");
+  assert.equal(W.insuranceStatus(tenant({ answer: "no" }), now), "no_coverage");
+  assert.equal(W.insuranceStatus(tenant({ proof_path: "t1/proof", verified_expires_on: "2026-12-20" }), now), "expiring");
+  assert.equal(W.insuranceStatus(tenant({ proof_path: "t1/proof", verified_expires_on: "2027-07-01" }), now), "current");
+});

@@ -1,3 +1,4 @@
+import RentersInsuranceForm from "./RentersInsuranceForm";
 import { normalizeTenantPhone, passwordIssue, savedSetupStep } from "./lib/tenantSetup";
 import { useState, useEffect, useId, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
@@ -150,8 +151,8 @@ export default function TenantOnboarding() {
   const isInvited = !!invitedTenantId;
 
   const STEPS = isInvited
-    ? ["Your info", "Set password", "Your unit", "Emergency contact", "Link bank", "All set"]
-    : ["Your info", "Find your unit", "Emergency contact", "Link bank", "All set"];
+    ? ["Your info", "Set password", "Your unit", "Emergency contact", "Link bank", "Renters insurance", "All set"]
+    : ["Your info", "Find your unit", "Emergency contact", "Link bank", "Renters insurance", "All set"];
 
   const [step,           setStep]           = useState(0);
   const [linkedTenantId, setLinkedTenantId] = useState(null);
@@ -667,6 +668,10 @@ export default function TenantOnboarding() {
         )}
 
         {/* ── All set ── */}
+        {stepName==="Renters insurance"&&(
+          <RentersInsuranceForm key={linkedTenantId} tenantId={linkedTenantId} onContinue={advance} advancing={loading} />
+        )}
+
         {stepName==="All set"&&(
           <>
             <div style={{ width:72,height:72,borderRadius:"50%",background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 20px",fontSize:28,color:C.green,animation:"popIn 0.4s cubic-bezier(0.34,1.56,0.64,1)" }}>✓</div>

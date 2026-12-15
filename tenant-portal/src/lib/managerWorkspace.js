@@ -52,7 +52,8 @@ export function buildWorkspace(raw, propertyIds = []) {
     .map((u) => ({ ...u, property: propertyById.get(u.property_id) })).sort(byUnit);
   const unitById = new Map(units.map((u) => [u.id, u]));
   // Archived tenants no longer live in the unit, but their records (messages, tickets) still resolve to a name.
-  const everyone = (raw.tenants || []).filter((t) => unitById.has(t.unit_id)).map((t) => ({ ...t, unit: unitById.get(t.unit_id) }));
+  const insuranceByTenant = new Map((raw.insurance || []).map((report) => [report.tenant_id, report]));
+  const everyone = (raw.tenants || []).filter((t) => unitById.has(t.unit_id)).map((t) => ({ ...t, unit: unitById.get(t.unit_id), insuranceReport: insuranceByTenant.get(t.id) }));
   const tenantById = new Map(everyone.map((t) => [t.id, t]));
   const tenants = everyone.filter((t) => !t.archived && t.status !== "inactive");
   const byTenant = (rows) => (rows || []).filter((r) => tenantById.has(r.tenant_id)).map((r) => ({ ...r, tenant: tenantById.get(r.tenant_id) }));
@@ -192,16 +193,25 @@ export function rentDetail(r) {
 // ── Insurance ──────────────────────────────────────────────────────────────
 // Optional for tenants, so having no document is information, not an exception. Modus records a document and an expiry date. No document means we don't know, not that there is no cover.
 export const INSURANCE = {
-  expired:     { label: "Expired",             note: (t) => `Policy on file ended ${fmtDay(t.insurance_expires)}`, exception: true },
-  expiring:    { label: "Expiring soon",       note: (t) => `Policy on file ends ${fmtDay(t.insurance_expires)}`, exception: true },
+  proof_needed: { label: "Proof needed", note: () => "Resident reported coverage without uploading proof", exception: true },
+  pending: { label: "Pending review", note: () => "Resident uploaded proof for review", exception: true },
+  follow_up: { label: "Needs follow-up", note: (t) => t.insuranceReport.prior_provider === "hemlane" ? "Possible coverage through Hemlane" : "Resident is unsure about coverage", exception: true },
+  no_coverage: { label: "No coverage reported", note: () => "Resident reported having no policy", exception: false },
+  expired:     { label: "Expired",             note: (t) => `Policy on file ended ${fmtDay(t.insuranceReport?.verified_expires_on || t.insurance_expires)}`, exception: true },
+  expiring:    { label: "Expiring soon",       note: (t) => `Policy on file ends ${fmtDay(t.insuranceReport?.verified_expires_on || t.insurance_expires)}`, exception: true },
   no_document: { label: "No document on file", note: () => "Coverage not confirmed either way", exception: false },
   no_expiry:   { label: "Expiry date missing", note: () => "Document on file without an end date", exception: true },
-  current:     { label: "Current",             note: (t) => `Ends ${fmtDay(t.insurance_expires, { month: "short", day: "numeric", year: "numeric" })}`, exception: false },
+  current:     { label: "Current",             note: (t) => `Ends ${fmtDay(t.insuranceReport?.verified_expires_on || t.insurance_expires, { month: "short", day: "numeric", year: "numeric" })}`, exception: false },
 };
 export function insuranceStatus(t, now = new Date()) {
-  const days = daysUntil(t.insurance_expires, now);
+  const report = t.insuranceReport;
+  if (report && !report.verified_expires_on) {
+    if (report.proof_path) return "pending";
+    return { yes: "proof_needed", no: "no_coverage", unsure: "follow_up" }[report.answer];
+  }
+  const days = daysUntil(report?.verified_expires_on || t.insurance_expires, now);
   if (days != null && days < 0) return "expired";
-  if (!t.insurance_url) return "no_document";
+  if (!report && !t.insurance_url) return "no_document";
   if (days == null) return "no_expiry";
   return days <= 30 ? "expiring" : "current";
 }
@@ -283,10 +293,12 @@ export function buildQueue(ws, { now = new Date(), errors = {} } = {}) {
   const leases = new Map();
   for (const t of ws.tenants) { const s = leaseStatus(t, now); if (s) { const k = `${t.unit_id}-${t.lease_end}`; leases.has(k) ? leases.get(k).people.push(t) : leases.set(k, { s, people: [t] }); } }
   for (const { s, people } of leases.values()) add("lease", s.severity, `lease-${people[0].id}`, `Lease ${s.label.toLowerCase()}: ${namesOf(people)}`, `${s.rolls ? "Set to continue month to month" : "Agree a renewal or move-out"} · ${placeOf(people[0].unit)}`, s.days < 0 ? "Lease ended" : fmtDay(people[0].lease_end), "Open tenant", `/manager/portfolio?tenant=${people[0].id}`, people[0].lease_end);
-  // Insurance is optional for tenants (owner decision, December 2026): only a policy already on file that ends is raised.
+  // Raise expiring policies and resident submissions that need staff review.
   for (const t of ws.tenants) {
     const s = insuranceStatus(t, now);
-    if (s === "expired" || s === "expiring") add("insurance", 2, `ins-${t.id}`, `Renters insurance ${s === "expired" ? "expired" : "expires soon"}: ${t.name}`, `${INSURANCE[s].note(t)} · ${placeOf(t.unit)}`, fmtDay(t.insurance_expires), "Request proof", `/manager/inbox?tenant=${t.id}`, t.insurance_expires);
+    const expiresOn = t.insuranceReport?.verified_expires_on || t.insurance_expires;
+    if (s === "expired" || s === "expiring") add("insurance", 2, `ins-${t.id}`, `Renters insurance ${s === "expired" ? "expired" : "expires soon"}: ${t.name}`, `${INSURANCE[s].note(t)} · ${placeOf(t.unit)}`, fmtDay(expiresOn), "Request proof", `/manager/inbox?tenant=${t.id}`, expiresOn);
+    if (s === "pending" || s === "follow_up") add("insurance", 2, `ins-${t.id}`, INSURANCE[s].label + ": " + t.name, `${INSURANCE[s].note(t)} · ${placeOf(t.unit)}`, INSURANCE[s].label, s === "pending" ? "Review proof" : "Open tenant", `/manager/portfolio?tenant=${t.id}`, t.insuranceReport.created_at);
   }
 
   const kindRank = Object.keys(QUEUE_KINDS);

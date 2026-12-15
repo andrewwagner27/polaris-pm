@@ -1,3 +1,4 @@
+import RentersInsuranceForm from "./RentersInsuranceForm";
 import { useSearchParams } from 'react-router-dom';
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
@@ -127,6 +128,11 @@ export default function DocumentsScreen() {
               <h2 style={{ fontSize:16, marginBottom:8 }}>Documents unavailable right now</h2>
               <p style={{ fontSize:13, color:C.textSub }}>Refresh the page to try again, or contact your property manager for a copy.</p>
             </div>
+          ) : filter === "insurance" ? (
+            <div style={{ background: C.surface, border: "1px solid " + C.border, borderRadius: 12, padding: 18 }}>
+              <h2 style={{ fontSize: 16, marginBottom: 12 }}>Renters Insurance</h2>
+              <RentersInsuranceForm key={tenant.id} tenantId={tenant.id} />
+            </div>
           ) : visible.length > 0 ? (
             <div style={{ display:"grid", gap:10 }}>
               {visible.map(doc => (
@@ -155,14 +161,6 @@ export default function DocumentsScreen() {
           )}
         </div>
 
-        {/* Coming soon notice */}
-        <div style={{ margin: "20px 20px 0", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "16px", display: "flex", alignItems: "center", gap: 12 }}>
-          <div style={{ width: 8, height: 8, borderRadius: "50%", background: C.blue, flexShrink: 0 }} />
-          <div>
-            <div style={{ fontSize: 13, fontWeight: 500, color: C.text, marginBottom: 2 }}>Document uploads coming soon</div>
-            <div style={{ fontSize: 11, color: C.textSub }}>You'll be able to upload renters insurance, IDs, and other files directly here.</div>
-          </div>
-        </div>
 
       </div>
     </TenantLayout>
