@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { portalStatus, lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
@@ -284,7 +284,7 @@ function TenantDrawer({ t, balancesMode, onClose }) {
           {row("Lease start", fmt(t.lease_start))}
           {row("Lease end", t.lease_end ? `${fmt(t.lease_end)}${t.daysLeft != null ? (t.daysLeft >= 0 ? ` · ${t.daysLeft} d left` : " · ended") : ""}` : "No end date")}
           {row("Rent due day", t.rent_due_day ? `Day ${t.rent_due_day}` : "—")}
-          {row("Portal", t.isRegistered ? "Registered" : t.isUnfinished ? "Setup not finished" : t.isInvited ? "Invitation sent" : "Not invited")}
+          {row("Portal", t.isRegistered ? "Registered" : t.isUnfinished ? t.setupLabel || "Setup not finished" : t.isInvited ? "Invitation sent" : "Not invited")}
           {row("Autopay", "Autopay not available yet")}
 
           <H>Contact</H>
@@ -389,6 +389,7 @@ export default function LandlordTenants() {
       property_id: property?.id,
       rent:        unit?.rent_amount || 0,
       isRegistered, isUnfinished, isInvited,
+      setupLabel: isUnfinished ? unfinishedSetupLabel(unfinished, t.id) : null,
       daysLeft, isEndingSoon, isNewMoveIn,
       payStatus: standing.status, isLate, hasPaidThisMonth,
       lastPaid:  latestPay?.paid_at ? new Date(latestPay.paid_at).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—",
@@ -479,7 +480,7 @@ export default function LandlordTenants() {
   const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance, pendingCents:t.pendingCents }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
   const portalBadge = (t) => t.isRegistered
     ? <span className="t-badge" style={{ color:C.green, borderColor:"rgba(93,187,99,0.35)" }}>Registered</span>
-    : t.isUnfinished ? <span className="t-badge" style={{ color:C.amber, borderColor:"rgba(240,164,48,0.35)" }}>Setup not finished</span>
+    : t.isUnfinished ? <span className="t-badge" style={{ color:C.amber, borderColor:"rgba(240,164,48,0.35)" }}>{t.setupLabel || "Setup not finished"}</span>
     : t.isInvited ? <span className="t-badge" style={{ color:C.blue, borderColor:"rgba(106,174,240,0.35)" }}>Invite sent</span>
     : <span className="t-badge">Not invited</span>;
   const openTenantRow = enriched.find(t => t.id === openId) ?? null;

@@ -271,7 +271,7 @@ export default function TenantOnboarding() {
     const next = step + 1;
     const result = await supabase.auth.updateUser({
       ...(newPassword ? { password: newPassword } : {}),
-      data: { ...data, tenant_setup: { tenantId: invitedTenantId, step: next } },
+      data: { ...data, tenant_setup: { tenantId: invitedTenantId, step: next, nextStage: STEPS[next] } },
     });
     if (!result.error) setStep(next);
     return result.error;

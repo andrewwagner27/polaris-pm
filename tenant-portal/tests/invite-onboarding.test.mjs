@@ -115,10 +115,21 @@ describe("invite-tenant Edge Function", () => {
     accounts.stuck = { email: "s@example.com", user_metadata: { invited: true } };
     const r = await post({ action: "setup_status" });
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"] });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"], stages: {} });
     caller = { role: "tenant", user: { id: "u" } };
     assert.equal((await post({ action: "setup_status" })).status, 403);
     assert.equal(links.length + sent.length, 0);
+  });
+  test("only the property owner receives the saved onboarding stage", async () => {
+    caller.user.email = "owner@example.com";
+    linkedRows = [
+      { id: "t-stuck", user_id: "stuck", units: { properties: { owner_email: "OWNER@example.com" } } },
+      { id: "t-other", user_id: "other", units: { properties: { owner_email: "other@example.com" } } },
+    ];
+    accounts.stuck = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-stuck", step: 5, nextStage: "Renters insurance" } } };
+    accounts.other = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-other", step: 1 } } };
+    const r = await post({ action: "setup_status" });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck", "t-other"], stages: { "t-stuck": "Renters insurance" } });
   });
   test("unknown tenant or invalid address → 400, nothing sent", async () => {
     tenantRow = null;

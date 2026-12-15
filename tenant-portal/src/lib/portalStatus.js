@@ -9,14 +9,20 @@ export function portalStatus(tenant, unfinishedIds) {
 }
 
 const KEY = "portal.unfinished";
-export const lastUnfinished = () => peekPageState(KEY) || new Set();
+export const lastUnfinished = () => peekPageState(KEY) || new Map();
 
 // Ids of tenants who opened their invitation but never finished. If it can't be read, the last known answer is kept.
 export async function fetchUnfinished(client) {
   const born = pageEpoch();
   const { data, error } = await client.functions.invoke("invite-tenant", { body: { action: "setup_status" } });
   if (error || !Array.isArray(data?.unfinished)) return lastUnfinished();
-  const ids = new Set(data.unfinished);
+  const ids = new Map(data.unfinished.map(id => [id, data.stages?.[id] || null]));
   writePageState(KEY, ids, born);
   return ids;
+}
+
+export function unfinishedSetupLabel(unfinished, tenantId) {
+  const stage = unfinished?.get?.(tenantId);
+  if (!stage) return "Setup not finished";
+  return "Next step: " + (stage === "All set" ? "Finish setup" : stage);
 }

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
-import { portalStatus, lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel } from "./lib/portalStatus";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
@@ -904,7 +904,7 @@ function TenantDetail({ id }) {
               {portal==="registered"
                 ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
                 : portal==="unfinished"
-                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>Setup not finished</span>
+                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>{unfinishedSetupLabel(unfinished, tenant.id)}</span>
                 : portal==="invited"
                   ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite Sent</span>
                   : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
@@ -980,7 +980,7 @@ function TenantDetail({ id }) {
                         {ctPortal==="registered"
                           ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
                           : ctPortal==="unfinished"
-                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>Setup not finished</span>
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>{unfinishedSetupLabel(unfinished, ct.id)}</span>
                           : ctPortal==="invited"
                             ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite sent</span>
                             : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>Not invited</span>
