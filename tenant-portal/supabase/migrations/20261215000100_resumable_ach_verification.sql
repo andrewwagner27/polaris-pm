@@ -1,5 +1,9 @@
 BEGIN;
 
+-- Required by the ON CONFLICT target when verification is retried.
+CREATE UNIQUE INDEX IF NOT EXISTS tenant_payment_methods_stripe_method_uidx
+  ON public.tenant_payment_methods (stripe_payment_method_id);
+
 CREATE TABLE public.tenant_bank_setup_attempts (
   stripe_setup_intent_id text PRIMARY KEY,
   tenant_id uuid NOT NULL REFERENCES public.tenants(id) ON DELETE CASCADE,
