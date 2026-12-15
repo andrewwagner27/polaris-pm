@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
@@ -411,19 +411,9 @@ export default function LandlordTenants() {
     }
     return Array.from(map.values()).map(members => {
       const rep   = members[0];
-      const names = members.map(m => m.name).filter(Boolean);
-      const displayName = names.length <= 2
-        ? names.join(", ")
-        : `${names[0]}, ${names[1]} + ${names.length - 2} other${names.length - 2 > 1 ? "s" : ""}`;
-      const allRegistered = members.every(m => m.isRegistered);
-      const anyInvitedOrReg = members.some(m => m.isInvited || m.isUnfinished || m.isRegistered);
       return {
         ...rep,
         _members: members,
-        name:         displayName,
-        isRegistered: allRegistered,
-        isUnfinished: members.some(m => m.isUnfinished),
-        isInvited:    !allRegistered && anyInvitedOrReg,
         isEndingSoon: members.some(m => m.isEndingSoon),
         isNewMoveIn:  members.some(m => m.isNewMoveIn),
         isLate:       members.some(m => m.isLate),
@@ -450,7 +440,9 @@ export default function LandlordTenants() {
   else                            tabPool = activeGroups;
 
   const q = search.trim().toLowerCase();
-  const filtered = tabPool.filter(t => !q || [t.name, t.unit, t.email, t.phone, t.property].some(v => String(v||"").toLowerCase().includes(q)));
+  const matches = v => String(v || "").toLowerCase().includes(q);
+  const filtered = tabPool.filter(t => !q || [t.unit, t.property].some(matches) ||
+    t._members.some(m => [m.name, m.email, m.phone].some(matches)));
 
   function handleSort(col) {
     if (sortCol===col) setSortDir(d=>d==="asc"?"desc":"asc");
@@ -485,6 +477,17 @@ export default function LandlordTenants() {
     : t.isUnfinished ? <span className="t-badge" style={{ color:C.amber, borderColor:"rgba(240,164,48,0.35)" }}>{t.setupLabel || "Setup not finished"}</span>
     : t.isInvited ? <span className="t-badge" style={{ color:C.blue, borderColor:"rgba(106,174,240,0.35)" }}>Invite sent</span>
     : <span className="t-badge">Not invited</span>;
+  const memberRows = members => (
+    <span className="t-members">
+      {members.map(member => (
+        <Link key={member.id} className="t-member" to={`/landlord/tenants/${member.id}`}
+          state={{ prefetch: member }} onClick={event => event.stopPropagation()}>
+          <span style={{ overflowWrap:"anywhere" }}>{member.name}</span>
+          {portalBadge(member)}
+        </Link>
+      ))}
+    </span>
+  );
   const openTenantRow = enriched.find(t => t.id === openId) ?? null;
 
   return (
@@ -494,6 +497,12 @@ export default function LandlordTenants() {
         .t-badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid ${C.border};color:${C.textSub};white-space:nowrap;}
         .t-card{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:${C.surface};border:1px solid ${C.border};border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;}
         .t-card:hover{border-color:#3C4350;}
+        .t-members{display:grid;min-width:0;gap:2px;}
+        .t-members a{text-decoration:none;}
+        .t-member{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;background:transparent;border:0;padding:4px 0;text-align:left;font:inherit;font-weight:600;color:inherit;cursor:pointer;}
+        .t-member:hover>span:first-child,.t-member:focus-visible>span:first-child{text-decoration:underline;}
+        .t-member .t-badge{white-space:normal;overflow-wrap:anywhere;}
+        .t-card .t-member{min-height:44px;}
         .t-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid ${C.border};background:${C.raised};color:${C.text};font:inherit;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer;}
         .t-chip:hover{border-color:${C.gold};}
         .t-related{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;min-height:44px;padding:0 12px;margin-bottom:6px;background:${C.raised};border:1px solid ${C.border};border-radius:10px;color:${C.text};font:inherit;font-size:13px;cursor:pointer;text-align:left;}
@@ -563,22 +572,24 @@ export default function LandlordTenants() {
           {/* Phones: readable record cards */}
           {!loading && isMobile && sorted.map(t => {
             const b = balanceText(t);
+            const shared = t._members.length > 1;
+            const Card = shared ? "div" : "button";
             return (
-              <button key={t.id} type="button" className="t-card" onClick={()=>openTenant(t.id)} aria-haspopup="dialog">
+              <Card key={t.id} className="t-card" {...(shared ? {style:{cursor:"default"}} : {type:"button",onClick:()=>openTenant(t.id),"aria-haspopup":"dialog"})}>
                 <span style={{ display:"flex",justifyContent:"space-between",gap:12,alignItems:"flex-start" }}>
                   <span style={{ minWidth:0 }}>
-                    <span style={{ display:"block",fontSize:15,fontWeight:600,overflowWrap:"anywhere" }}>{t.name}</span>
+                    <span style={{ display:"block",fontSize:15,fontWeight:600,overflowWrap:"anywhere" }}>{shared ? memberRows(t._members) : t.name}</span>
                     <span style={{ display:"block",fontSize:12,color:C.textSub,marginTop:2 }}>{isAll?`${t.property} · `:""}Unit {t.unit}{t.rent?` · $${Number(t.rent).toLocaleString("en-US")}/mo`:""}</span>
                   </span>
                   <span style={{ fontSize:13,fontWeight:600,whiteSpace:"nowrap",color:b.v.tone==="red"?C.red:b.v.tone==="green"?C.green:C.textSub }}>{b.text}</span>
                 </span>
                 <span style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:10,alignItems:"center" }}>
-                  {portalBadge(t)}
+                  {!shared && portalBadge(t)}
                   {t.isLate&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Balance due</span>}
                   {t.eviction_watch&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Eviction watch</span>}
                   <span style={{ fontSize:12,color:t.daysLeft!=null&&t.daysLeft<=90?C.amber:C.textSub }}>{t.daysLeft==null?"No lease end date":t.daysLeft<=0?"Lease ended":`Lease ends in ${t.daysLeft} d`}</span>
                 </span>
-              </button>
+              </Card>
             );
           })}
 
@@ -611,9 +622,9 @@ export default function LandlordTenants() {
                           <div style={{ display:"flex",alignItems:"center",gap:12 }}>
                             <div aria-hidden="true" style={{ width:36,height:36,borderRadius:"50%",background:`${t.accentColor}22`,border:`1px solid ${t.accentColor}55`,color:t.accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:600,flexShrink:0 }}>{t.initials}</div>
                             <div style={{ minWidth:0 }}>
-                              <span style={{ fontSize:14,fontWeight:600 }}>{t.name}</span>
+                              <span style={{ fontSize:14,fontWeight:600 }}>{t._members.length > 1 ? memberRows(t._members) : t.name}</span>
                               <div style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:4 }}>
-                                {portalBadge(t)}
+                                {t._members.length === 1 && portalBadge(t)}
                                 {t.isLate&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Balance due</span>}
                                 {t.eviction_watch&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Eviction watch</span>}
                               </div>
