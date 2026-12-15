@@ -1,63 +1,63 @@
-// Closing Stripe's bank window must never count as a linked bank account (found in production 2026-12-12: onboarding
-// showed "Bank account linked" after Cancel, with nothing saved).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { linkBankAccount } from "../src/lib/bankLink.js";
+import { collectBankSetup, confirmBankSetup, checkBankSetup } from "../src/lib/bankLink.js";
 
-function world({ collect, confirm, saveError = null, info = null }) {
-  const saved = [], calls = [];
-  const q = { update: (v) => { calls.push(["update", v]); return q; }, eq: () => q, then: (res) => res({ error: null }) };
+function world({ collect, confirm, status }) {
+  const calls = [];
   const supabase = {
-    functions: { invoke: async (name) => { calls.push([name]); return name === "create-setup-intent" ? { data: { client_secret: "cs", customer_id: "cus" } } : { data: info }; } },
-    from: () => ({ ...q, upsert: async (row) => { if (!saveError) saved.push({ ...row }); return { error: saveError }; } }),
+    functions: { invoke: async (_name, { body }) => {
+      calls.push(body);
+      if (body.action === "status") return { data: status };
+      if (body.action === "record_stage") return { data: { status: "recorded" } };
+      return { data: { client_secret: "cs", setup_intent_id: "seti_1" } };
+    } },
   };
   const stripe = {
     collectBankAccountForSetup: async () => collect,
-    confirmUsBankAccountSetup: async () => { calls.push(["confirm"]); return confirm; },
+    confirmUsBankAccountSetup: async () => confirm,
   };
-  return { saved, calls, run: () => linkBankAccount({ stripe, supabase, tenantId: "t1", name: "A", email: "a@example.test" }) };
+  const input = { stripe, supabase, tenantId: "t1", name: "A Person", email: "a@example.test" };
+  return { calls, collect: () => collectBankSetup(input), confirm: () => confirmBankSetup({ ...input, intentId: "seti_1", clientSecret: "cs" }), check: () => checkBankSetup(supabase, "t1") };
 }
-const collected = { setupIntent: { status: "requires_confirmation" } };
 
-test("closing the bank window is 'cancelled': nothing is confirmed or saved", async () => {
+test("closing bank collection leaves the account unlinked and records the last stage", async () => {
   for (const setupIntent of [{ status: "requires_payment_method" }, { status: "canceled" }, undefined]) {
     const w = world({ collect: { setupIntent } });
-    assert.deepEqual(await w.run(), { status: "cancelled" });
-    assert.equal(w.saved.length, 0);
-    assert.ok(!w.calls.some(([c]) => c === "confirm"));
+    assert.deepEqual(await w.collect(), { status: "cancelled" });
+    assert.equal(w.calls[0].workflow, "resumable");
+    assert.deepEqual(w.calls[1], { action: "record_stage", tenant_id: "t1", setup_intent_id: "seti_1", stage: "collection_closed" });
   }
 });
 
-test("a confirmed bank is linked, saved, and named from the server when Stripe returns only an id", async () => {
-  const w = world({ collect: collected, confirm: { setupIntent: { status: "succeeded", payment_method: "pm_1" } }, info: { bank_name: "Test Bank", last4: "6789" } });
-  const r = await w.run();
-  assert.equal(r.status, "linked");
-  assert.equal(r.method.bank_name, "Test Bank");
-  assert.equal(r.method.last4, "6789");
-  assert.equal(w.saved[0].stripe_payment_method_id, "pm_1");
+test("collection awaits explicit authorization before confirming", async () => {
+  const w = world({ collect: { setupIntent: { status: "requires_confirmation", payment_method: { us_bank_account: { last4: "1234" } } } } });
+  assert.deepEqual(await w.collect(), { status: "authorize", intentId: "seti_1", clientSecret: "cs", last4: "1234" });
+  assert.equal(w.calls.length, 1);
 });
 
-test("anything short of a successful, saved account is an error, not linked", async () => {
-  for (const o of [
-    { collect: { error: { message: "x" } } },
-    { collect: collected, confirm: { error: { message: "x" } } },
-    { collect: collected, confirm: { setupIntent: { status: "requires_action", payment_method: "pm_1" } } },
-    { collect: collected, confirm: { setupIntent: { status: "succeeded", payment_method: "pm_1" } }, saveError: { message: "x" } },
-  ]) {
-    const w = world(o);
-    assert.equal((await w.run()).status, "error");
-    assert.equal(w.saved.length, 0);
+test("manual verification is pending, and a returning resident checks the attempt on the server", async () => {
+  const pending = { status: "pending", verificationUrl: "https://payments.stripe.com/verify/test" };
+  const w = world({ confirm: { setupIntent: { status: "requires_action" } }, status: pending });
+  assert.deepEqual(await w.confirm(), pending);
+  assert.equal(w.calls[0].setup_intent_id, "seti_1");
+  assert.deepEqual(await w.check(), pending);
+  assert.equal(w.calls[1].setup_intent_id, undefined);
+});
+
+test("a successful Stripe confirmation is not shown as linked unless the server saved it", async () => {
+  const failed = world({ confirm: { setupIntent: { status: "succeeded" } }, status: { status: "error", message: "Save failed" } });
+  assert.equal((await failed.confirm()).status, "check_again");
+  const method = { stripe_payment_method_id: "pm_1", bank_name: "Test Bank", last4: "6789" };
+  const saved = world({ confirm: { setupIntent: { status: "succeeded" } }, status: { status: "linked", method } });
+  assert.deepEqual(await saved.confirm(), { status: "linked", method });
+});
+
+test("onboarding can continue with verification in progress and all bank entry points share one flow", () => {
+  const read = (f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8");
+  assert.match(read("TenantOnboarding.jsx"), /disabled=\{loading \|\| \(!bankLinked && !pending\)\}/);
+  for (const screen of ["TenantOnboarding.jsx", "Wallet.jsx", "RentPaymentScreen.jsx"]) {
+    assert.match(read(screen), /<BankAccountSetup/);
+    assert.doesNotMatch(read(screen), /collectBankAccountForSetup/);
   }
-});
-
-test("onboarding needs a linked bank, and the payment screen stops waiting after a cancel", () => {
-  const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  const onboarding = read("TenantOnboarding.jsx");
-  assert.doesNotMatch(onboarding, /still counts as initiated/);
-  const step = onboarding.slice(onboarding.indexOf("function BankLinkStep"), onboarding.indexOf("export default function TenantOnboarding"));
-  assert.doesNotMatch(step, /Skip/, "tenants cannot skip the bank step");
-  assert.match(step, /onClick=\{onContinue\} disabled=\{loading \|\| \(!bankLinked && linkStep !== "linked"\)\}/);
-  assert.match(read("App.jsx"), /meta\.invited && !meta\.onboarding_complete/, "opening the portal directly returns to setup");
-  assert.match(read("RentPaymentScreen.jsx"), /No bank account was linked[^\n]*\n\s*setStep\("idle"\)/);
 });

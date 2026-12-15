@@ -1,56 +1,61 @@
-// Linking a bank account with Stripe. A bank counts as linked only when Stripe says the SetupIntent succeeded and
-// the account was saved. Closing Stripe's window is not an error: collectBankAccountForSetup resolves normally and
-// leaves the SetupIntent at "requires_payment_method", which must never be read as "linked".
+const SETUP_ERROR = "We couldn't check your bank setup. Please try again.";
 
-const NOT_LINKED = "That bank account wasn't linked. Please try again.";
+async function setupRequest(supabase, body) {
+  const { data, error } = await supabase.functions.invoke("create-setup-intent", { body });
+  if (error || !data || data.error) return { status: "error", message: SETUP_ERROR };
+  return data;
+}
 
-// → { status: "linked", method } | { status: "cancelled" } | { status: "error", message }
-export async function linkBankAccount({ stripe, supabase, tenantId, name = "", email = "" }) {
-  const { data, error: fnError } = await supabase.functions.invoke("create-setup-intent", {
-    body: { tenant_id: tenantId, customer_email: email, customer_name: name },
+export function checkBankSetup(supabase, tenantId, intentId) {
+  return setupRequest(supabase, { action: "status", tenant_id: tenantId, setup_intent_id: intentId });
+}
+
+export async function collectBankSetup({ stripe, supabase, tenantId, name, email }) {
+  const setup = await setupRequest(supabase, {
+    tenant_id: tenantId, customer_name: name, workflow: "resumable",
   });
-  if (fnError || data?.error || !data?.client_secret) {
-    return { status: "error", message: data?.error || fnError?.message || "Could not start bank linking. Please try again." };
+  if (!setup.client_secret || !setup.setup_intent_id) return { status: "error", message: SETUP_ERROR };
+  if (!email) {
+    const { data } = await supabase.auth.getSession();
+    email = data?.session?.user?.email;
   }
-
   const collected = await stripe.collectBankAccountForSetup({
-    clientSecret: data.client_secret,
+    clientSecret: setup.client_secret,
     params: {
       payment_method_type: "us_bank_account",
       payment_method_data: { billing_details: { name, email } },
     },
   });
-  if (collected.error) return { status: "error", message: collected.error.message };
-  if (collected.setupIntent?.status !== "requires_confirmation") return { status: "cancelled" };
-
-  const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
-  if (confirmError) return { status: "error", message: confirmError.message };
-  const pm = confirmed?.payment_method;
-  const pmId = typeof pm === "string" ? pm : pm?.id;
-  if (confirmed?.status !== "succeeded" || !pmId) return { status: "error", message: NOT_LINKED };
-
-  const details = typeof pm === "object" ? pm.us_bank_account : null;
-  const method = {
-    tenant_id: tenantId,
-    stripe_customer_id: data.customer_id,
-    stripe_payment_method_id: pmId,
-    bank_name: details?.bank_name || "Bank account",
-    last4: details?.last4 || "****",
-    status: "active",
-  };
-  const { error: saveError } = await supabase.from("tenant_payment_methods")
-    .upsert(method, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
-  if (saveError) return { status: "error", message: "We couldn't save your bank account. Please try again." };
-
-  // Stripe often returns only the payment method's id: ask the server for the real bank name and last four digits.
-  if (!details) {
-    const { data: info } = await supabase.functions.invoke("get-payment-method-info", { body: { tenant_id: tenantId, payment_method_id: pmId } });
-    if (info?.bank_name) {
-      method.bank_name = info.bank_name;
-      method.last4 = info.last4 || method.last4;
-      await supabase.from("tenant_payment_methods").update({ bank_name: method.bank_name, last4: method.last4 })
-        .eq("stripe_payment_method_id", pmId).eq("tenant_id", tenantId);
-    }
+  const intent = collected.setupIntent;
+  if (!collected.error && intent?.status === "requires_confirmation") {
+    return {
+      status: "authorize", intentId: setup.setup_intent_id, clientSecret: setup.client_secret,
+      last4: intent.payment_method?.us_bank_account?.last4,
+    };
   }
-  return { status: "linked", method };
+  await recordStage(supabase, tenantId, setup.setup_intent_id, collected.error ? "collection_failed" : "collection_closed");
+  return collected.error
+    ? { status: "error", message: collected.error.message || SETUP_ERROR }
+    : { status: "cancelled" };
+}
+
+export async function confirmBankSetup({ stripe, supabase, tenantId, intentId, clientSecret }) {
+  const { error } = await stripe.confirmUsBankAccountSetup(clientSecret);
+  if (error) {
+    await recordStage(supabase, tenantId, intentId, "confirmation_failed");
+    return { status: "error", message: error.message || SETUP_ERROR };
+  }
+  const result = await checkBankSetup(supabase, tenantId, intentId);
+  if (result.status === "error") return { ...result, status: "check_again", intentId };
+  return result.status === "idle" ? { status: "error", message: SETUP_ERROR } : result;
+}
+
+async function recordStage(supabase, tenantId, intentId, stage) {
+  try {
+    await setupRequest(supabase, {
+      action: "record_stage", tenant_id: tenantId, setup_intent_id: intentId, stage,
+    });
+  } catch {
+    // A diagnostic failure should not replace the original outcome.
+  }
 }

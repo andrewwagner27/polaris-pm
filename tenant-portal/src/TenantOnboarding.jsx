@@ -5,8 +5,8 @@ import { supabase } from "./supabase";
 import { inviteLinkState, LINK_MESSAGES } from "./lib/onboardingLink";
 import { claimTenantRecord, CLAIM_MESSAGES } from "./lib/tenantClaim";
 import { stripePromise } from "./lib/stripeClient";
-import { linkBankAccount } from "./lib/bankLink";
-import { Elements, useStripe } from "@stripe/react-stripe-js";
+import BankAccountSetup from "./BankAccountSetup";
+import { Elements } from "@stripe/react-stripe-js";
 
 const C = {
   bg:       "#F5F3EE",
@@ -73,11 +73,7 @@ function InputField({ id: fieldId, label, value, onChange, type="text", placehol
   );
 }
 
-function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinked, onContinue, loading }) {
-  const stripe = useStripe();
-  const [linkStep,  setLinkStep]  = useState("idle"); // idle | linking | linked
-  const [linkError, setLinkError] = useState("");
-  const [notice,    setNotice]    = useState("");
+function BankLinkStep({ linkedTenantId, name, bankLinked, bankName, bankLast4, onLinked, onContinue, loading, pending, onPendingChange }) {
 
   // Coming back after the bank was saved (a refresh, or signing in again): don't ask for it twice.
   useEffect(() => {
@@ -88,36 +84,14 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
     return () => { live = false; };
   }, [linkedTenantId, bankLinked]); // eslint-disable-line react-hooks/exhaustive-deps -- onLinked is a new function each render
 
-  async function linkBank() {
-    if (!stripe || !linkedTenantId) return;
-    setLinkStep("linking"); setLinkError(""); setNotice("");
-
-    const { data: sessionData } = await supabase.auth.getSession();
-    const user = sessionData?.session?.user;
-
-    const result = await linkBankAccount({ stripe, supabase, tenantId: linkedTenantId, name: user?.user_metadata?.full_name || "", email: user?.email || "" });
-    if (result.status === "linked") {
-      onLinked(result.method.bank_name, result.method.last4);
-      setLinkStep("linked");
-      return;
-    }
-    setLinkStep("idle");
-    if (result.status === "error") setLinkError(result.message);
-    else setNotice("No bank account was linked. You need to link one to finish setting up.");
-  }
-
   const C2 = { green:"#15803D", gold:"#7A5C12", goldDim:"#C9A96E", text:"#18181B", textSub:"#52525B", textMuted:"#6B6B73", border:"#EAE6DE", raised:"#F8F7F4", red:"#B91C1C" };
 
   return (
     <>
       <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-section)",fontWeight:600,color:C2.text,marginBottom:6 }}>Link your bank account</div>
-      <div style={{ fontSize:14,color:C2.textSub,lineHeight:1.6,marginBottom:24 }}>Connect the bank account you'll pay rent from. You need one to finish setting up. It takes about a minute and uses bank-level security.</div>
+      <div style={{ fontSize:14,color:C2.textSub,lineHeight:1.6,marginBottom:24 }}>Connect the bank account you'll pay rent from. If Stripe needs a test deposit, you can finish setup while it arrives.</div>
 
-      {linkError && <div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:"1px solid rgba(224,85,85,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C2.red }}>{linkError}</div>}
-
-      {notice && <div role="status" style={{ background:C2.raised,border:`1px solid ${C2.border}`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C2.textSub }}>{notice}</div>}
-
-      {(bankLinked || linkStep === "linked") ? (
+      {bankLinked ? (
         <div style={{ background:`${C2.green}0F`,border:`1px solid ${C2.green}33`,borderRadius:10,padding:"16px 20px",marginBottom:24,display:"flex",alignItems:"center",gap:12 }}>
           <div style={{ width:40,height:40,borderRadius:9,background:`${C2.green}18`,display:"flex",alignItems:"center",justifyContent:"center",flexShrink:0,fontSize:18,color:C2.green }}>✓</div>
           <div>
@@ -126,18 +100,13 @@ function BankLinkStep({ linkedTenantId, bankLinked, bankName, bankLast4, onLinke
           </div>
         </div>
       ) : (
-        <div style={{ background:"#F8F7F4",border:"1px solid #EAE6DE",borderRadius:10,padding:"16px 20px",marginBottom:24 }}>
-          <div style={{ fontSize:13,color:C2.textSub,marginBottom:14,lineHeight:1.5 }}>You'll be guided through securely connecting your bank. Most banks connect instantly via Plaid.</div>
-          <button onClick={linkBank} disabled={linkStep === "linking" || !stripe}
-            style={{ width:"100%",padding:"11px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:linkStep==="linking"?"not-allowed":"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:linkStep==="linking"?0.7:1 }}>
-            {linkStep === "linking" ? <><span style={{ width:14,height:14,border:"2px solid rgba(201,169,110,0.3)",borderTopColor:C2.gold,borderRadius:"50%",display:"inline-block",animation:"spin 0.7s linear infinite" }}/> Connecting…</> : "Connect bank account →"}
-          </button>
-        </div>
+        <BankAccountSetup key={linkedTenantId} tenantId={linkedTenantId} name={name}
+          onLinked={(method) => onLinked(method.bank_name, method.last4)} onPendingChange={onPendingChange}/>
       )}
 
-      <button onClick={onContinue} disabled={loading || (!bankLinked && linkStep !== "linked")}
-        style={{ width:"100%",padding:"12px",border:`1px solid ${C2.goldDim}`,borderRadius:8,fontSize:14,fontWeight:500,background:"transparent",color:C2.gold,cursor:(!bankLinked && linkStep !== "linked")?"not-allowed":"pointer",fontFamily:"var(--m-font)",display:"flex",alignItems:"center",justifyContent:"center",gap:8,opacity:(loading||(!bankLinked&&linkStep!=="linked"))?0.5:1 }}>
-        Continue →
+      <button type="button" onClick={onContinue} disabled={loading || (!bankLinked && !pending)}
+        style={{ width:"100%",padding:"12px",marginTop:12,border:"1px solid " + C2.goldDim,borderRadius:8,fontSize:14,background:"transparent",color:C2.gold }}>
+        {pending && !bankLinked ? "Continue while verification is pending" : "Continue"}
       </button>
     </>
   );
@@ -423,6 +392,7 @@ export default function TenantOnboarding() {
   }
 
   // Bank linking state (lifted here so it survives re-renders of the inner component)
+  const [bankPending, setBankPending] = useState(false);
   const [bankLinked, setBankLinked]   = useState(false);
   const [bankName,   setBankName2]    = useState("");
   const [bankLast4,  setBankLast4]    = useState("");
@@ -656,6 +626,9 @@ export default function TenantOnboarding() {
           <Elements stripe={stripePromise}>
             <BankLinkStep
               linkedTenantId={linkedTenantId}
+              name={fullName}
+              pending={bankPending}
+              onPendingChange={setBankPending}
               bankLinked={bankLinked}
               bankName={bankName}
               bankLast4={bankLast4}
@@ -680,7 +653,7 @@ export default function TenantOnboarding() {
                 ["Property",          foundProperty?.property||"Not linked yet"],
                 ["Unit",              foundProperty?.unit||"—"],
                 ["Emergency contact", ecName||"Not provided"],
-                ["Bank account",      bankLinked ? `${bankName} ····${bankLast4}` : "Not linked"],
+                ["Bank account",      bankLinked ? `${bankName} ····${bankLast4}` : bankPending ? "Verification pending. Finish in Wallet or Pay Rent." : "Check Wallet for your verification status."],
               ].map(([k,v],i,arr)=>(
                 <div key={k} style={{ display:"flex",justifyContent:"space-between",padding:"8px 0",borderBottom:i<arr.length-1?`1px solid ${C.border}`:"none" }}>
                   <span style={{ fontSize:13,color:C.textSub }}>{k}</span>

@@ -1,8 +1,8 @@
 import { useState, useEffect } from "react";
 import { stripePromise } from "./lib/stripeClient";
-import { Elements, useStripe } from "@stripe/react-stripe-js";
+import { Elements } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
-import { linkBankAccount } from "./lib/bankLink";
+import BankAccountSetup from "./BankAccountSetup";
 import { usePageState, usePageLoading, writePageState } from "./lib/pageState";
 import TenantLayout from "./TenantLayout";
 import { useTenant } from "./useTenant";
@@ -29,51 +29,6 @@ function Spinner() {
   return <span style={{ width:16,height:16,border:"2px solid rgba(201,169,110,0.3)",borderTopColor:C.gold,borderRadius:"50%",display:"inline-block",animation:"spin 0.7s linear infinite" }}/>;
 }
 
-function LinkBankForm({ tenant, user, onLinked }) {
-  const stripe = useStripe();
-  const [step, setStep]   = useState("idle");
-  const [error, setError] = useState("");
-
-  async function linkBank() {
-    if (!stripe) return;
-    setStep("linking"); setError("");
-
-    const result = await linkBankAccount({ stripe, supabase, tenantId: tenant.id, name: tenant.name, email: user.email });
-    setStep("idle");
-    if (result.status === "error") { setError(result.message); return; }
-    if (result.status === "cancelled") { setError("No bank account was linked. You can try again whenever you're ready."); return; }
-
-    // The new account is saved: make it the default by turning off the others.
-    await supabase.from("tenant_payment_methods")
-      .update({ status: "inactive" })
-      .eq("tenant_id", tenant.id).eq("status", "active")
-      .neq("stripe_payment_method_id", result.method.stripe_payment_method_id);
-    onLinked(result.method);
-  }
-
-  return (
-    <div>
-      {error && (
-        <div style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:14,fontSize:13,color:C.red }}>
-          {error}
-        </div>
-      )}
-      {step === "linking" ? (
-        <div style={{ display:"flex",alignItems:"center",gap:10,padding:"12px 0",color:C.textSub,fontSize:13 }}>
-          <Spinner/> Connecting to your bank…
-        </div>
-      ) : (
-        <button
-          onClick={linkBank}
-          style={{ width:"100%",padding:"12px",background:"rgba(139,105,20,0.10)",border:`1px solid ${C.gold}`,borderRadius:8,fontSize:13,fontWeight:500,color:C.gold,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em" }}
-        >
-          + Link new bank account
-        </button>
-      )}
-    </div>
-  );
-}
-
 // Pay Rent remembers the active accounts: after a change here it must ask again.
 const forgetPayMethods = () => writePageState("t.pay.methods", undefined);
 
@@ -81,7 +36,6 @@ function WalletContent({ tenant, user }) {
   const [methods,        setMethods]        = usePageState("t.wallet.methods", []);
   const [loading,        setLoading]        = usePageLoading("t.wallet");
   const [removing,       setRemoving]       = useState(null);
-  const [showLink,       setShowLink]       = useState(false);
   const [successMsg,     setSuccessMsg]     = useState("");
   // Linking a bank is offered only when online rent payment is actually available for this tenant (same rule as the
   // Pay Rent screen: active ledger and a property set up with the payment processor). Unknown → not offered.
@@ -129,13 +83,13 @@ function WalletContent({ tenant, user }) {
     setTimeout(() => setSuccessMsg(""), 3000);
   }
 
-  function handleLinked(newMethod) {
+  async function handleLinked(newMethod) {
+    // Save was confirmed on the server before replacing the wallet's default.
+    await supabase.from("tenant_payment_methods").update({ status: "inactive" })
+      .eq("tenant_id", tenant.id).eq("status", "active")
+      .neq("stripe_payment_method_id", newMethod.stripe_payment_method_id);
     forgetPayMethods();
-    setMethods(prev => {
-      const updated = prev.map(m => m.status === "active" ? { ...m, status: "inactive" } : m);
-      return [newMethod, ...updated];
-    });
-    setShowLink(false);
+    await loadData();
     setSuccessMsg("Bank account linked successfully.");
     setTimeout(() => setSuccessMsg(""), 3000);
   }
@@ -238,7 +192,7 @@ function WalletContent({ tenant, user }) {
       )}
 
       {/* Empty state */}
-      {methods.length === 0 && !showLink && (
+      {methods.length === 0 && (
         <div style={{ textAlign:"center",padding:"32px 0",marginBottom:16 }}>
           <div style={{ width:56,height:56,borderRadius:"50%",background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px",fontSize:24 }}>🏦</div>
           <div style={{ fontSize:14,fontWeight:500,color:C.text,marginBottom:6 }}>No bank accounts saved</div>
@@ -251,26 +205,11 @@ function WalletContent({ tenant, user }) {
       {/* Link new account (only when online payment is available) */}
       {!onlinePay ? null : !stripePromise ? (
         <div role="status" style={{ fontSize:13,color:C.textSub }}>Bank linking is unavailable in this environment. Please contact your property manager.</div>
-      ) : showLink ? (
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"16px 18px",marginBottom:12 }}>
-          <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:12 }}>Link bank account</div>
-          <Elements stripe={stripePromise}>
-            <LinkBankForm tenant={tenant} user={user} onLinked={handleLinked}/>
-          </Elements>
-          <button
-            onClick={() => setShowLink(false)}
-            style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)",marginTop:10 }}
-          >
-            Cancel
-          </button>
-        </div>
       ) : (
-        <button
-          onClick={() => setShowLink(true)}
-          style={{ width:"100%",padding:"12px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}
-        >
-          + Link new bank account
-        </button>
+        <Elements stripe={stripePromise}>
+          <BankAccountSetup key={tenant.id} tenantId={tenant.id} name={tenant.name} email={user.email}
+            buttonLabel="Link new bank account" onLinked={handleLinked}/>
+        </Elements>
       )}
 
       <div style={{ fontSize:11,color:C.textMuted,textAlign:"center",marginTop:20,lineHeight:1.7 }}>

@@ -1,7 +1,8 @@
+import BankAccountSetup from "./BankAccountSetup";
 import { useNavigate } from 'react-router-dom';
 import { useState, useEffect, useRef } from "react";
 import { stripePromise } from "./lib/stripeClient";
-import { Elements, useStripe } from "@stripe/react-stripe-js";
+import { Elements } from "@stripe/react-stripe-js";
 import { supabase } from "./supabase";
 import TenantLayout from "./TenantLayout";
 import { Link } from "react-router-dom";
@@ -155,13 +156,11 @@ registerPreload("tenant", ({ tenantId }) => loadMethods(tenantId));
 const onlyMethodId = (methods) => (methods.length === 1 ? methods[0].stripe_payment_method_id : null);
 
 function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) {
-  const stripe   = useStripe();
+
   const navigate = useNavigate();
 
   const [step,             setStep]             = useState("idle");
   const [error,            setError]            = useState("");
-  const [customerId,       setCustomerId]       = useState("");
-  const [newPmId,          setNewPmId]          = useState("");
   const [newBankName,      setNewBankName]      = useState("");
   const [newLast4,         setNewLast4]         = useState("");
   // All active saved PMs; selectedMethodId is the one the user picks.
@@ -199,104 +198,15 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
     checkSaved();
   }, [tenant?.id]);
 
-  async function linkBank() {
-    if (!stripe) return;
+  function handleBankLinked(method) {
     choosingRef.current = true;
-    setStep("linking"); setError("");
-
-    const { data, error: fnError } = await supabase.functions.invoke("create-setup-intent", {
-      body: { tenant_id: tenant.id, customer_email: user.email, customer_name: tenant.name }
-    });
-
-    if (fnError || data?.error) { setError(fnError?.message || data?.error); setStep("idle"); return; }
-
-    setCustomerId(data.customer_id);
-
-    const { setupIntent, error: stripeError } = await stripe.collectBankAccountForSetup({
-      clientSecret: data.client_secret,
-      params: {
-        payment_method_type: "us_bank_account",
-        payment_method_data: { billing_details: { name: tenant.name, email: user.email } },
-      },
-    });
-
-    if (stripeError) { setError(stripeError.message); setStep("idle"); return; }
-
-    if (setupIntent?.status === "requires_confirmation") {
-      const { setupIntent: confirmed, error: confirmError } = await stripe.confirmUsBankAccountSetup(data.client_secret);
-      if (confirmError) { setError(confirmError.message); setStep("idle"); return; }
-
-      const pm = confirmed?.payment_method;
-      if (pm) {
-        const pmId   = typeof pm === "string" ? pm : pm.id;
-        const pmData = typeof pm === "object" ? pm : null;
-
-        // Stripe often returns payment_method as a string ID after confirmation.
-        // Always try to retrieve full details from the backend so bank_name and
-        // last4 are stored accurately instead of falling back to placeholders.
-        let bankName = pmData?.us_bank_account?.bank_name || null;
-        let last4    = pmData?.us_bank_account?.last4     || null;
-
-        setNewPmId(pmId);
-
-        // Save with what we have, then enrich with real values from Stripe.
-        const upsertPayload = {
-          tenant_id:                tenant.id,
-          stripe_customer_id:       data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name: bankName || "Bank",
-          last4:     last4    || "****",
-          status:    "active",
-        };
-        const { error: upsertError } = await supabase.from("tenant_payment_methods")
-          .upsert(upsertPayload, { onConflict: "stripe_payment_method_id", ignoreDuplicates: false });
-
-        if (upsertError) { setError("Failed to save your bank account. Please try again."); setStep("idle"); return; }
-
-        // Fetch real bank_name and last4 from Stripe via the backend.
-        const { data: pmInfo } = await supabase.functions.invoke("get-payment-method-info", {
-          body: { tenant_id: tenant.id, payment_method_id: pmId }
-        });
-        if (pmInfo?.bank_name) {
-          bankName = pmInfo.bank_name;
-          last4    = pmInfo.last4 || last4;
-          await supabase.from("tenant_payment_methods")
-            .update({ bank_name: bankName, last4: last4 || "****" })
-            .eq("stripe_payment_method_id", pmId)
-            .eq("tenant_id", tenant.id);
-        }
-
-        const resolvedBankName = bankName || "Bank account";
-        const resolvedLast4    = last4    || "****";
-
-        setNewBankName(resolvedBankName);
-        setNewLast4(resolvedLast4);
-
-        // Add the new PM to the list and select it without deactivating existing PMs.
-        // Deactivation on add was a root cause of "wrong bank auto-selected":
-        // adding a second bank silently removed the first, leaving only one choice.
-        const newMethod = {
-          tenant_id:                tenant.id,
-          stripe_customer_id:       data.customer_id,
-          stripe_payment_method_id: pmId,
-          bank_name:                resolvedBankName,
-          last4:                    resolvedLast4,
-          status:                   "active",
-        };
-        setSavedMethods(prev => {
-          const existing = prev.find(m => m.stripe_payment_method_id === pmId);
-          if (existing) return prev.map(m => m.stripe_payment_method_id === pmId ? newMethod : m);
-          return [newMethod, ...prev];
-        });
-        writePageState(METHODS, [newMethod, ...(peekPageState(METHODS) || []).filter(m => m.stripe_payment_method_id !== pmId)]);
-        setSelectedMethodId(pmId);
-        setStep("linked");
-        return;
-      }
-    }
-    // Stripe's window was closed, or it gave no account back: nothing is linked. Without this the screen spun forever.
-    setError("No bank account was linked. You can try again whenever you're ready.");
-    setStep("idle");
+    const pmId = method.stripe_payment_method_id;
+    setNewBankName(method.bank_name);
+    setNewLast4(method.last4);
+    setSavedMethods(prev => [method, ...prev.filter(m => m.stripe_payment_method_id !== pmId)]);
+    writePageState(METHODS, [method, ...(peekPageState(METHODS) || []).filter(m => m.stripe_payment_method_id !== pmId)]);
+    setSelectedMethodId(pmId);
+    setStep("linked");
   }
 
   async function payNow() {
@@ -424,8 +334,13 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         <div style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C.red }}>{error}</div>
       )}
 
+      {step !== "paying" && (
+        <BankAccountSetup key={tenant.id} tenantId={tenant.id} name={tenant.name} email={user.email}
+          onLinked={handleBankLinked} buttonLabel={savedMethods.length ? "Add another bank account" : "Connect bank account"}/>
+      )}
+
       {/* Multiple saved methods — require explicit selection */}
-      {savedMethods.length > 1 && step !== "linking" && step !== "paying" && (()=>{
+      {savedMethods.length > 1 && step !== "paying" && (()=>{
         const selectedPm   = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId);
         const pmTrusted    = isTrustedPm(selectedPm);
         const payEnabled   = !!(selectedMethodId && amountValid && pmTrusted);
@@ -468,15 +383,12 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
           >
             Pay {money(amountCents || payableCents)} →
           </button>
-          <button onClick={linkBank} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
-            + Add another bank account
-          </button>
         </>
         );
       })()}
 
       {/* Single saved method */}
-      {savedMethods.length === 1 && step !== "linking" && step !== "paying" && (()=>{
+      {savedMethods.length === 1 && step !== "paying" && (()=>{
         const pm1       = savedMethods[0];
         const { name, last } = displayBank(pm1);
         const pmTrusted = isTrustedPm(pm1);
@@ -544,26 +456,6 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         </>
         );
       })()}
-
-      {/* No saved methods */}
-      {savedMethods.length === 0 && step === "idle" && (
-        <div style={{ textAlign:"center",padding:"16px 0" }}>
-          <div style={{ width:52,height:52,borderRadius:"50%",background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",margin:"0 auto 16px",fontSize:22 }}>🏦</div>
-          <div style={{ fontSize:14,fontWeight:500,color:C.text,marginBottom:8 }}>Link your bank account</div>
-          <div style={{ fontSize:13,color:C.textSub,lineHeight:1.6,marginBottom:24 }}>
-            Connect your bank via ACH for free transfers.<br/>No fees — funds arrive in 2–3 business days.
-          </div>
-          <button onClick={linkBank} style={{ width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)",letterSpacing:"0.02em" }}>
-            Link bank account →
-          </button>
-        </div>
-      )}
-
-      {step === "linking" && (
-        <div style={{ textAlign:"center",padding:"32px 0",color:C.textSub,fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:12 }}>
-          <Spinner/><div>Connecting to your bank…</div>
-        </div>
-      )}
 
       {step === "paying" && (
         <div style={{ textAlign:"center",padding:"32px 0",color:C.textSub,fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:12 }}>
