@@ -39,13 +39,26 @@ serve(async (req) => {
 
     // For the landlord's tenant screens: which linked tenants never finished setting up (ids only).
     if (action === "setup_status") {
-      const { data: rows, error: rowsError } = await supabaseAdmin.from("tenants").select("id, user_id").not("user_id", "is", null);
+      const { data: rows, error: rowsError } = await supabaseAdmin.from("tenants").select("id, user_id, units(properties(owner_email))").not("user_id", "is", null);
       if (rowsError) throw new Error(rowsError.message);
       const accounts = await Promise.all((rows || []).map(async (t: any) => {
         const { data } = await supabaseAdmin.auth.admin.getUserById(t.user_id);
-        return unfinished(data?.user) ? t.id : null;
+        if (!unfinished(data?.user)) return null;
+        const ownsProperty = caller?.serviceRole || (
+          !!caller?.user?.email && t.units?.properties?.owner_email?.toLowerCase() === caller.user.email.toLowerCase()
+        );
+        const setup = data?.user?.user_metadata?.tenant_setup;
+        const stage = setup?.tenantId === t.id ? setup?.nextStage : null;
+        const knownStages = ["Your info", "Set password", "Your unit", "Emergency contact", "Link bank", "Renters insurance", "All set"];
+        const legacy = ["Your info", "Set password", "Your unit", "Emergency contact", null, null];
+        const nextStage = !setup ? "Your info" : knownStages.includes(stage) ? stage : setup.tenantId === t.id ? legacy[setup.step] ?? null : null;
+        return { id: t.id, stage: ownsProperty ? nextStage : null };
       }));
-      return new Response(JSON.stringify({ unfinished: accounts.filter(Boolean) }), {
+      const incomplete = accounts.filter((account) => account !== null);
+      return new Response(JSON.stringify({
+        unfinished: incomplete.map(({ id }) => id),
+        stages: Object.fromEntries(incomplete.filter(({ stage }) => stage).map(({ id, stage }) => [id, stage])),
+      }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
