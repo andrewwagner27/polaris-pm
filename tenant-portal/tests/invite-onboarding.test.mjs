@@ -29,10 +29,10 @@ globalThis.__inviteStub = {
   getCaller: async () => caller,
   isLandlord: (c) => !!c && (c.serviceRole || c.role === "landlord"),
   adminClient: () => ({
-    from: () => {
+    from: (table) => {
       const q = {
-        select: () => q, eq: () => q, not: async () => ({ data: linkedRows, error: null }),
-        maybeSingle: async () => ({ data: tenantRow, error: null }),
+        select: () => q, eq: () => q, order: () => q, limit: () => q, not: async () => ({ data: linkedRows, error: null }),
+        maybeSingle: async () => ({ data: table === "tenant_bank_setup_attempts" ? { stage: "verification_pending" } : tenantRow, error: null }),
         update: (v) => { updates.push(v); return { eq: async () => ({ error: null }) }; },
       };
       return q;
@@ -115,7 +115,7 @@ describe("invite-tenant Edge Function", () => {
     accounts.stuck = { email: "s@example.com", user_metadata: { invited: true } };
     const r = await post({ action: "setup_status" });
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"], stages: {} });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"], stages: {}, bankStages: {} });
     caller = { role: "tenant", user: { id: "u" } };
     assert.equal((await post({ action: "setup_status" })).status, 403);
     assert.equal(links.length + sent.length, 0);
@@ -129,7 +129,7 @@ describe("invite-tenant Edge Function", () => {
     accounts.stuck = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-stuck", step: 5, nextStage: "Renters insurance" } } };
     accounts.other = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-other", step: 1 } } };
     const r = await post({ action: "setup_status" });
-    assert.deepEqual(await r.json(), { unfinished: ["t-stuck", "t-other"], stages: { "t-stuck": "Renters insurance" } });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck", "t-other"], stages: { "t-stuck": "Renters insurance" }, bankStages: { "t-stuck": "verification_pending" } });
   });
   test("unknown tenant or invalid address → 400, nothing sent", async () => {
     tenantRow = null;

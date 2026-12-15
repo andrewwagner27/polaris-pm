@@ -43,7 +43,7 @@ serve(async (req) => {
       if (rowsError) throw new Error(rowsError.message);
       const accounts = await Promise.all((rows || []).map(async (t: any) => {
         const { data } = await supabaseAdmin.auth.admin.getUserById(t.user_id);
-        if (!unfinished(data?.user)) return null;
+        const incomplete = unfinished(data?.user);
         const ownsProperty = caller?.serviceRole || (
           !!caller?.user?.email && t.units?.properties?.owner_email?.toLowerCase() === caller.user.email.toLowerCase()
         );
@@ -52,12 +52,20 @@ serve(async (req) => {
         const knownStages = ["Your info", "Set password", "Your unit", "Emergency contact", "Link bank", "Renters insurance", "All set"];
         const legacy = ["Your info", "Set password", "Your unit", "Emergency contact", null, null];
         const nextStage = !setup ? "Your info" : knownStages.includes(stage) ? stage : setup.tenantId === t.id ? legacy[setup.step] ?? null : null;
-        return { id: t.id, stage: ownsProperty ? nextStage : null };
+        let bankStage = null;
+        if (ownsProperty) {
+          const { data: attempt, error } = await supabaseAdmin.from("tenant_bank_setup_attempts")
+            .select("stage").eq("tenant_id", t.id).eq("user_id", t.user_id)
+            .order("created_at", { ascending: false }).limit(1).maybeSingle();
+          if (!error) bankStage = attempt?.stage || null;
+        }
+        return { id: t.id, incomplete, stage: ownsProperty && incomplete ? nextStage : null, bankStage };
       }));
-      const incomplete = accounts.filter((account) => account !== null);
+      const incomplete = accounts.filter((account) => account.incomplete);
       return new Response(JSON.stringify({
         unfinished: incomplete.map(({ id }) => id),
         stages: Object.fromEntries(incomplete.filter(({ stage }) => stage).map(({ id, stage }) => [id, stage])),
+        bankStages: Object.fromEntries(accounts.filter(({ bankStage }) => bankStage).map(({ id, bankStage }) => [id, bankStage])),
       }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });

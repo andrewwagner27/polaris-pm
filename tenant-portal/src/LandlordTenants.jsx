@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
 import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
@@ -284,6 +284,7 @@ function TenantDrawer({ t, balancesMode, onClose }) {
           {row("Lease start", fmt(t.lease_start))}
           {row("Lease end", t.lease_end ? `${fmt(t.lease_end)}${t.daysLeft != null ? (t.daysLeft >= 0 ? ` · ${t.daysLeft} d left` : " · ended") : ""}` : "No end date")}
           {row("Rent due day", t.rent_due_day ? `Day ${t.rent_due_day}` : "—")}
+          {t.bankSetupLabel && row("Bank setup", t.bankSetupLabel)}
           {row("Portal", t.isRegistered ? "Registered" : t.isUnfinished ? t.setupLabel || "Setup not finished" : t.isInvited ? "Invitation sent" : "Not invited")}
           {row("Autopay", "Autopay not available yet")}
 
@@ -389,6 +390,7 @@ export default function LandlordTenants() {
       property_id: property?.id,
       rent:        unit?.rent_amount || 0,
       isRegistered, isUnfinished, isInvited,
+      bankSetupLabel: bankSetupLabel(unfinished, t.id),
       setupLabel: isUnfinished ? unfinishedSetupLabel(unfinished, t.id) : null,
       daysLeft, isEndingSoon, isNewMoveIn,
       payStatus: standing.status, isLate, hasPaidThisMonth,

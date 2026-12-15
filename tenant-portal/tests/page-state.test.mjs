@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { clearPageState, pageEpoch, peekPageState, writePageState } from "../src/lib/pageState.js";
-import { portalStatus, fetchUnfinished, lastUnfinished, unfinishedSetupLabel } from "../src/lib/portalStatus.js";
+import { portalStatus, fetchUnfinished, lastUnfinished, unfinishedSetupLabel, bankSetupLabel } from "../src/lib/portalStatus.js";
 
 const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -82,12 +82,15 @@ test("opening an invitation isn't 'registered' until setup is finished", async (
   assert.equal(portalStatus(t, new Set()), "registered");
   assert.equal(portalStatus({ id: "t2", invite_sent_at: "x" }, new Set()), "invited");
   assert.equal(portalStatus({ id: "t3" }), "none");
-  await fetchUnfinished({ functions: { invoke: async () => ({ data: { unfinished: ["t1"], stages: { t1: "All set" } } }) } });
-  assert.deepEqual([...lastUnfinished().keys()], ["t1"]);
+  await fetchUnfinished({ functions: { invoke: async () => ({ data: { unfinished: ["t1"], stages: { t1: "All set" }, bankStages: { t1: "collection_failed", t2: "verification_pending" } } }) } });
+  assert.deepEqual([...lastUnfinished().keys()], ["t1","t2"]);
   assert.equal(unfinishedSetupLabel(lastUnfinished(), "t1"), "Next step: Finish setup");
+  assert.equal(bankSetupLabel(lastUnfinished(), "t1"), "Bank connection failed");
+  assert.equal(bankSetupLabel(lastUnfinished(), "t2"), "Bank verification pending at last check");
+  assert.equal(portalStatus({ id: "t2", user_id: "u2" }, lastUnfinished()), "registered");
   assert.equal(unfinishedSetupLabel(lastUnfinished(), "another-id"), "Setup not finished");
   await fetchUnfinished({ functions: { invoke: async () => ({ error: { message: "down" } }) } });
-  assert.deepEqual([...lastUnfinished().keys()], ["t1"], "a failed read keeps the last known answer");
+  assert.deepEqual([...lastUnfinished().keys()], ["t1","t2"], "a failed read keeps the last known answer");
 });
 
 test("dialogs opened from a ticket or tenant panel appear in front of it", () => {

@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
-import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel } from "./lib/portalStatus";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
@@ -909,6 +909,7 @@ function TenantDetail({ id }) {
                   ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite Sent</span>
                   : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
               }
+              {bankSetupLabel(unfinished, tenant.id) && <span style={{ fontSize: 10, color: C.amber }}>{bankSetupLabel(unfinished, tenant.id)}</span>}
               {tenant.stripe_customer_id
                 ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>Bank linked</span>
                 : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>No bank linked</span>
