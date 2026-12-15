@@ -2,6 +2,29 @@
 
 Authenticated browser tests for the Modus tenant portal using Playwright.
 
+## Bank linking in Stripe test mode
+
+Run `npm run test:bank` from `tenant-portal` with Node 24, Chromium installed
+(`npx playwright install chromium`), port 5173 free, and a migrated local Supabase
+instance on port 54321. This standalone test creates its own residents. It does
+not use the saved QA sessions or the tenant credentials below.
+
+Supply these environment variables in the test process only.
+
+- `LOCAL_ANON` and `LOCAL_SERVICE` are the local Supabase anon and service role keys.
+- `BANK_TEST_PUBLIC` and `BANK_TEST_SECRET` are a matching Stripe test key pair.
+  The secret needs customer and SetupIntent access plus read access to charges
+  and PaymentIntents. Keep credentials out of Git.
+
+The browser runs instant linking, hosted microdeposit verification, and recovery
+after an injected save failure. It uses the local Edge Function source in Node,
+checks the resident can read the saved bank after reload, retries concurrently,
+and checks for zero charges, zero PaymentIntents, and disabled autopay.
+Local fixtures are removed. Stripe retains test-mode records.
+
+The standard `npm test` suite checks the migration SQL without credentials.
+Run the browser suite separately before releasing bank setup changes.
+
 ## Prerequisites
 
 1. Local Supabase running: `npx supabase start` (from the repo root)

@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "test": "node --test \"tests/**/*.test.mjs\"",
     "test:e2e": "playwright test",
+    "test:bank": "node e2e/bank-sandbox.mjs --all",
     "test:e2e:ui": "playwright test --ui",
     "qa": "node scripts/qa.js",
     "qa:seed": "node e2e/seed-qa.js",

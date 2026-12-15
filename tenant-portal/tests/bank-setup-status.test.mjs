@@ -7,6 +7,15 @@ const source = stripTypeScriptTypes(readFileSync(new URL("../supabase/functions/
   .replace(/^import .+\r?\n/gm, ""));
 const owned = { id: "t1", user_id: "resident" };
 const attempt = { stripe_setup_intent_id: "seti_1", stripe_customer_id: "cus_1" };
+
+test("upgraded databases get the unique index required by the verified bank save", () => {
+  const migration = (name) => readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), "utf8")
+    .replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
+  const save = migration("20261215000100_resumable_ach_verification");
+  const upgrade = migration("20261215000200_ensure_bank_method_unique");
+  assert.match(save, /ON CONFLICT \(stripe_payment_method_id\) DO NOTHING/i);
+  assert.match(upgrade, /CREATE UNIQUE INDEX IF NOT EXISTS \w+ ON public\.tenant_payment_methods \(stripe_payment_method_id\);/i);
+});
 function world({ tenant = owned, intent, attempts = [attempt], saveError = null }) {
   const calls = [];
   const admin = {
