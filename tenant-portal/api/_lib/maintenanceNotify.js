@@ -21,7 +21,7 @@ import { managementRecipients } from "./recipients.js";
 import { isDrastic, propertyManagerEmails } from "./escalationAudience.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
-import { sendSms, sendTenantSms, normalizePhone } from "./sms.js";
+import { sendSms, sendTenantSms } from "./sms.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
 import { ownerTopic, specialistFor } from "./ownerRouting.js";
@@ -33,11 +33,8 @@ async function landlordSms(body, env) {
   if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview") console.error("[notify] landlord SMS failed:", r.reason, r.error || "");
 }
 
-// Fire-and-forget tenant SMS to a normalised phone from tenants.phone.
-async function tenantSms(rawPhone, body, env) {
-  const phone = normalizePhone(rawPhone);
-  if (!phone) return;
-  const r = await sendTenantSms({ to: phone, body: smsBody([body]), env });
+async function tenantSms(db, tenantId, body, env) {
+  const r = await sendTenantSms({ db, tenantId, body: smsBody([body]), env });
   if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview" && r.reason !== "invalid_phone") console.error("[notify] tenant SMS failed:", r.reason, r.error || "");
 }
 
@@ -296,7 +293,7 @@ export async function ticketStatus({ db, send, env, caller, body, retryDelayMs }
   const s = String(t.status || "").toLowerCase();
   if (result.status !== "duplicate" && (s === "in_progress" || s === "resolved")) {
     const label = s === "in_progress" ? "In Progress" : "Resolved";
-    await tenantSms(t.tenants?.phone, `[Modus] Your ticket "${t.title}" is now ${label}. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
+    await tenantSms(db, t.tenant_id, `[Modus] Your maintenance request is now ${label}. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
   }
   return result;
 }
@@ -310,7 +307,7 @@ export async function landlordComment({ db, send, env, caller, body, retryDelayM
     build: (r) => T.landlordCommentEmail({ tenantName: r.name, ticketTitle: t.title, commentBody: c.body, ticketId: t.id }) });
   if (result.status === "skipped") return result;
   if (result.status !== "duplicate") {
-    await tenantSms(t.tenants?.phone, `[Modus] New message on your ticket "${t.title}". View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
+    await tenantSms(db, t.tenant_id, `[Modus] New maintenance message. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
   }
   return result;
 }

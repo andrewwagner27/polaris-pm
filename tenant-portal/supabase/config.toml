@@ -1,0 +1,6 @@
+# Twilio posts signed form requests without a Supabase user session.
+[functions.twilio-webhook]
+verify_jwt = false
+
+[functions.send-sms]
+verify_jwt = true

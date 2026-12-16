@@ -141,6 +141,9 @@ export default function LandlordMessages() {
   // Household mode (STAGED_20261208 applied): one conversation per lease. Otherwise one per tenant, as before.
   const [leaseRows, setLeaseRows]       = usePageState("l.messages.leaseRows", []);
   const threads = useMemo(() => buildHouseholdThreads(tenants, leaseRows), [tenants, leaseRows]);
+  const [smsThread, setSmsThread] = useState(null);
+  const canText = thread => import.meta.env.VITE_TENANT_SMS_ENABLED === "true" &&
+    thread?.memberIds.length === 1 && thread.user_id && thread.phone_e164 && thread.sms_consent === true;
   const [properties, setProperties]     = usePageState("l.messages.properties", []);
   const [messages, setMessages]         = usePageState("l.messages.messages", []);
   const [activeId, setActiveId]         = usePageState("l.messages.activeId", null);
@@ -158,7 +161,7 @@ export default function LandlordMessages() {
   const [lastMessages, setLastMessages] = usePageState("l.messages.lastMessages", {});
   // Phones show one pane at a time: the conversation list, or the open conversation with a back button.
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
-  const openThread = (id) => { setActiveId(id); setMobileThreadOpen(true); };
+  const openThread = (id) => { setSmsThread(null); setActiveId(id); setMobileThreadOpen(true); };
   const showList = !isMobile || !mobileThreadOpen;
   const showChat = !isMobile || mobileThreadOpen;
 
@@ -231,7 +234,7 @@ export default function LandlordMessages() {
     setLandlordId(user?.id);
     landlordIdRef.current = user?.id;
     const [{ data: tenantsData }, { data: propsData }, household] = await Promise.all([
-      supabase.from("tenants").select("*, phone_e164, sms_consent, units(unit_number, property_id, properties(id, name))"),
+      supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
       supabase.from("properties").select("*"),
       supabase.rpc("my_unread_message_count"),
     ]);
@@ -286,6 +289,11 @@ export default function LandlordMessages() {
           if (hasOptimistic) return prev.map(m => m.id?.toString().startsWith("temp-") && m.body === msg.body ? msg : m);
           return [...prev, msg];
         });
+      })
+      .on("postgres_changes", { event:"UPDATE", schema:"public", table:"messages" }, ({new: updated}) => {
+        if (!updated.sms_delivery_status) return;
+        setMessages(prev => prev.map(m => m.id === updated.id
+          ? {...m, sms_delivery_status:updated.sms_delivery_status} : m));
       }).subscribe();
     return () => supabase.removeChannel(channel);
   }, [activeId, landlordId]);
@@ -319,26 +327,26 @@ export default function LandlordMessages() {
     setInput("");
     markOwnSend();
 
-    // If the tenant has an SMS number and has consented, route through the send-sms Edge Function.
-    // The EF persists the message and handles Twilio; fall through to direct insert otherwise.
-    if (at.phone_e164 && at.sms_consent) {
+    // A text is an explicit one-message choice. Never retry an ambiguous send as a second insert.
+    if (smsThread === activeId && canText(at)) {
+      setSmsThread(null);
       try {
         const resp = await supabase.functions.invoke("send-sms", {
           body: {
-            tenant_id:       at.id,
+            tenant_id:       fileUnder,
             body:            text.trim(),
             idempotency_key: `${lId}-${activeId}-${Date.now()}`,
           },
         });
         setSending(false);
-        if (resp.error) {
-          setMessages(prev => prev.filter(m => m.id !== optimistic.id));
-        } else {
-          await fetchMessages();
-        }
+        await fetchMessages();
+        if (resp.error) alert("Could not confirm delivery. Check the conversation before resending.");
         return;
       } catch {
-        // Network error — fall through to in-app insert
+        setSending(false);
+        setMessages(prev => prev.filter(m => m.id !== optimistic.id));
+        alert("Connection lost. Check the conversation before resending.");
+        return;
       }
     }
 
@@ -557,9 +565,9 @@ export default function LandlordMessages() {
                     </div>
                     <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
-                      {item.source === "sms" && <span title="Sent via SMS" style={{ fontSize: 9, color: C.textMuted }}>SMS</span>}
-                      {item.sms_delivery_status === "failed" && <span title="SMS delivery failed" style={{ fontSize: 9, color: C.red }}>⚠ failed</span>}
-                      {item.sms_delivery_status === "delivered" && fromTenant && <span title="Delivered via SMS" style={{ fontSize: 9, color: C.green }}>✓ SMS</span>}
+                      {item.source === "sms" && <span style={{ fontSize: 10, color: C.textMuted }}>
+                        {fromTenant ? "SMS" : ["disabled","opted_out"].includes(item.sms_delivery_status) ? "In-app only" : "SMS " + (item.sms_delivery_status || "pending")}
+                      </span>}
                       {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
@@ -585,6 +593,13 @@ export default function LandlordMessages() {
             </div>
 
             {/* Quick replies */}
+            {canText(activeTenant) && (
+              <label style={{ display:"flex", gap:8, alignItems:"center", padding:"10px 16px", color:C.textSub, fontSize:13 }}>
+                <input type="checkbox" checked={smsThread === activeId} disabled={sending}
+                  onChange={e=>setSmsThread(e.target.checked ? activeId : null)}/>
+                Also text this message to {activeTenant.name} ····{activeTenant.phone_e164.slice(-4)}
+              </label>
+            )}
             <div style={{ padding: "8px 16px 4px", display: "flex", gap: 8, overflowX: "auto", flexShrink: 0, background: C.surface, borderTop: `1px solid ${C.border}` }}>
               {QUICK_REPLIES.map((q, i) => (
                 <button key={i} className="m-quick" onClick={() => sendMessage(q)} style={{ padding: "5px 12px", background: "transparent", border: `1px solid ${C.border}`, borderRadius: 14, fontSize: 11, color: C.textSub, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "var(--m-font)", fontWeight: 500, transition: "all 0.12s" }}>{q}</button>

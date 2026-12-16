@@ -52,6 +52,7 @@ export default function AccountScreen() {
   const [emailNotif, setEmailNotif] = useState(true);
   const [smsConsent, setSmsConsent] = useState(false);
   const [smsConsentSaving, setSmsConsentSaving] = useState(false);
+  const [smsError, setSmsError] = useState("");
 
   useEffect(() => {
     if (tenant) {
@@ -64,20 +65,29 @@ export default function AccountScreen() {
 
   async function saveProfile() {
     setSaving(true); setSaved(false);
-    await supabase.from("tenants").update({ name, phone }).eq("id", tenant.id);
+    const { data, error } = await supabase.from("tenants").update({ name, phone }).eq("id", tenant.id).select("*").single();
+    if (error) { setSaving(false); setSmsError("Could not save your contact details."); return; }
+    setSmsConsent(data.sms_consent === true);
+    setSmsError("");
+    clearTenantCache();
     setSaving(false); setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   }
 
   async function toggleSmsConsent(newValue) {
     setSmsConsentSaving(true);
-    setSmsConsent(newValue);
-    await supabase.from("tenants").update({
-      sms_consent: newValue,
-      sms_consent_at: new Date().toISOString(),
-      sms_consent_method: newValue ? "tenant-settings" : "tenant-opt-out",
-    }).eq("id", tenant.id);
-    setSmsConsentSaving(false);
+    setSmsError("");
+    try {
+      const { data, error } = await supabase.rpc("set_my_sms_consent", {
+        p_tenant: tenant.id, p_enabled: newValue, p_phone: phone, p_method: "tenant-settings",
+      });
+      if (error || data !== newValue) throw error;
+      setSmsConsent(data);
+      clearTenantCache();
+    } catch (error) {
+      setSmsError(error?.message?.includes("Reply START") ? "Reply START to the Modus number, then opt in again." :
+        "Could not save this preference. Check your saved mobile number or contact management.");
+    } finally { setSmsConsentSaving(false); }
   }
 
   async function changePassword() {
@@ -171,14 +181,16 @@ export default function AccountScreen() {
                       <div style={{ fontSize:13,color:C.text }}>SMS text messages</div>
                       <div style={{ fontSize:11,color:C.textMuted,marginTop:3,maxWidth:220 }}>
                         {smsConsent
-                          ? "You will receive SMS messages. Reply STOP to any message to unsubscribe."
-                          : "Opt in to receive rent reminders and important notices by text."}
+                          ? "You opted in to Modus texts. Reply STOP to unsubscribe or HELP for help."
+                          : "Optional Modus texts about property messages, maintenance and rent at your saved mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help."}
+                        {" "}<a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
+                        {smsError && <div role="alert" style={{color:C.red}}>{smsError}</div>}
                       </div>
                     </div>
-                    <div onClick={()=>!smsConsentSaving && toggleSmsConsent(!smsConsent)}
+                    <button type="button" role="switch" aria-label="SMS text messages" aria-checked={smsConsent} disabled={smsConsentSaving} onClick={()=>toggleSmsConsent(!smsConsent)}
                       style={{ width:40,height:22,borderRadius:11,background:smsConsent?C.gold:C.border,cursor:smsConsentSaving?"not-allowed":"pointer",transition:"background 0.2s",position:"relative",flexShrink:0,opacity:smsConsentSaving?0.6:1 }}>
-                      <div style={{ position:"absolute",top:3,left:smsConsent?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
-                    </div>
+                      <span style={{ position:"absolute",top:3,left:smsConsent?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                    </button>
                   </div>
                 </div>
 

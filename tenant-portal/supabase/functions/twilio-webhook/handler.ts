@@ -26,13 +26,10 @@
 export type Deps = {
   /** TWILIO_AUTH_TOKEN from env — used for HMAC-SHA1 signature verification */
   authToken: string;
-  /** Validate Twilio request signature; return true if valid */
-  validateSignature: (params: {
-    authToken: string;
-    url: string;
-    params: Record<string, string>;
-    signature: string;
-  }) => boolean;
+  publicUrl?: string;
+  accountSid?: string;
+  senderNumber?: string;
+  allowReplies?: boolean;
   /** Route inbound SMS to the right message thread */
   routeInbound: (params: {
     from: string;    // E.164
@@ -55,7 +52,7 @@ export type Deps = {
 };
 
 /** Keyword sets (all matched case-insensitively after trimming) */
-const STOP_WORDS  = new Set(["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT"]);
+const STOP_WORDS  = new Set(["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT","REVOKE","OPTOUT","OPT OUT"]);
 const START_WORDS = new Set(["START","YES","UNSTOP"]);
 const HELP_WORDS  = new Set(["HELP","INFO"]);
 
@@ -135,7 +132,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   // --- Validate Twilio signature ---
   const signature = req.headers.get("x-twilio-signature") ?? "";
-  const url = req.url;
+  const url = deps.publicUrl ?? req.url;
 
   const valid = await validateTwilioSignature({
     authToken: deps.authToken,
@@ -144,16 +141,19 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     signature,
   });
   if (!valid) {
-    console.error("twilio-webhook: invalid signature", { url, signature: signature.slice(0, 8) });
+    console.error("twilio-webhook: invalid signature");
     return new Response("Forbidden", { status: 403 });
   }
 
   const eventType = form["EventType"] ?? "";
   const messageSid = form["MessageSid"] ?? form["SmsSid"] ?? "";
+  if (deps.accountSid && form.AccountSid !== deps.accountSid) return new Response("Forbidden", {status:403});
+  if (!messageSid) return new Response("Missing MessageSid", {status:400});
 
   // ── Status callback ──────────────────────────────────────────────────────
   // Twilio sends these when delivery status changes (queued→sent→delivered etc)
-  if (form["MessageStatus"] || eventType.includes("Status")) {
+  if ((form["MessageStatus"] && form["MessageStatus"] !== "received") || eventType.includes("Status")) {
+    if (deps.senderNumber && form.From !== deps.senderNumber) return new Response("Forbidden", {status:403});
     await deps.recordStatus({
       messageSid,
       status:       form["MessageStatus"] ?? form["SmsStatus"] ?? "unknown",
@@ -165,8 +165,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   // ── Inbound SMS ──────────────────────────────────────────────────────────
   const from = form["From"] ?? "";
+  if (deps.senderNumber && form.To !== deps.senderNumber) return new Response("Forbidden", {status:403});
   const body = (form["Body"] ?? "").trim();
-  const keyword = body.toUpperCase().split(/\s/)[0] ?? "";
+  const keyword = (form.OptOutType || body).trim().toUpperCase();
 
   if (!from || !messageSid) {
     return new Response("Missing From or MessageSid", { status: 400 });
@@ -187,7 +188,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (HELP_WORDS.has(keyword)) {
     // Still persist the HELP message in the conversation
     await deps.routeInbound({ from, body, messageSid });
-    return twimlOk(HELP_TEXT);
+    return twimlOk(deps.allowReplies === false || form.OptOutType ? undefined : HELP_TEXT);
   }
 
   // Check opt-out before persisting
@@ -198,7 +199,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   }
 
   // Route the inbound message into the conversation thread
+  if (!body) return twimlOk();
   const result = await deps.routeInbound({ from, body, messageSid });
+  if (deps.allowReplies === false) return twimlOk();
   if (!result.persisted) {
     // Unknown phone — tenant not found in Modus
     return twimlOk("Your message could not be delivered. Contact your property manager directly.");

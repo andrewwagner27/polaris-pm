@@ -1,15 +1,31 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { handle } from "./handler.ts";
+import { corsHeaders } from "../_shared/security.ts";
 
 const SUPABASE_URL        = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const TWILIO_ACCOUNT_SID  = Deno.env.get("TWILIO_ACCOUNT_SID") ?? "";
 const TWILIO_AUTH_TOKEN   = Deno.env.get("TWILIO_AUTH_TOKEN") ?? "";
 const TWILIO_FROM_NUMBER  = Deno.env.get("TWILIO_FROM_NUMBER") ?? "";
-const TWILIO_ENABLED      = Deno.env.get("TWILIO_ENABLED") === "true";
+const TWILIO_ENABLED = Deno.env.get("TWILIO_ENABLED") === "true" &&
+  Deno.env.get("TENANT_SMS_ENABLED") === "true" &&
+  Boolean(TWILIO_ACCOUNT_SID && TWILIO_AUTH_TOKEN && TWILIO_FROM_NUMBER);
+const pilotPhone = Deno.env.get("TENANT_SMS_PILOT_PHONE");
 
 serve(async (req) => {
+  const headers = corsHeaders(req);
+  if (req.method === "OPTIONS") return new Response(null, { headers });
+  try {
+    const response = await dispatch(req);
+    for (const [key, value] of Object.entries(headers)) response.headers.set(key, value);
+    return response;
+  } catch {
+    return Response.json({error:"SMS service unavailable"}, {status:503, headers});
+  }
+});
+
+async function dispatch(req: Request) {
   // Authenticate caller using JWT
   const authHeader = req.headers.get("Authorization") ?? "";
   const userSupabase = createClient(SUPABASE_URL, Deno.env.get("SUPABASE_ANON_KEY") ?? "", {
@@ -43,7 +59,7 @@ serve(async (req) => {
         status: 400, headers: { "Content-Type": "application/json" },
       });
     }
-    if (bodyClone.tenant_id) {
+    if (bodyClone?.tenant_id) {
       const { data: assigned } = await svc.rpc("is_manager_for_tenant", {
         p_manager_id: user.id,
         p_tenant_id:  bodyClone.tenant_id,
@@ -65,6 +81,7 @@ serve(async (req) => {
         .from("tenants")
         .select(`
           id,
+          user_id,
           phone_e164,
           sms_consent,
           unit_id,
@@ -73,7 +90,17 @@ serve(async (req) => {
         .eq("id", tenantId)
         .single();
 
-      if (!data) return null;
+      if (!data?.user_id) return null;
+      const {data: destination, error: denied} = await svc.rpc("sms_destination", {p_tenant: tenantId});
+      if (denied || !destination || destination !== data.phone_e164) return null;
+      if (TWILIO_ENABLED && destination !== pilotPhone) return null;
+      // Management messages are household-visible. Keep shared leases in-app.
+      const {data: links, error: linkError} = await svc.from("lease_tenants").select("lease_id").eq("tenant_id", tenantId);
+      if (linkError || !links || links.length > 1) return null;
+      if (links.length) {
+        const { count, error } = await svc.from("lease_tenants").select("tenant_id", {count:"exact", head:true}).eq("lease_id",links[0].lease_id);
+        if (error || count !== 1) return null;
+      }
 
       // Resolve landlord user ID from owner email via targeted RPC
       // (replaces the previous auth.admin.listUsers() O(n) scan)
@@ -81,11 +108,12 @@ serve(async (req) => {
       if (!ownerEmail) return null;
 
       const { data: ownerId } = await svc
-        .rpc("resolve_owner_id_by_email", { p_email: ownerEmail })
-        .single();
+        .rpc("resolve_owner_id_by_email", { p_email: ownerEmail });
+      if (!ownerId || (profile.role === "landlord" && ownerId !== user.id)) return null;
 
       return {
         tenant_id:   data.id,
+        user_id:     data.user_id,
         phone_e164:  data.phone_e164 ?? null,
         sms_consent: (data as any).sms_consent === true,
         landlord_id: (ownerId as string | null) ?? null,
@@ -93,22 +121,20 @@ serve(async (req) => {
     },
 
     async isOptedOut(phone) {
-      const { data } = await svc.rpc("sms_is_opted_out", { p_phone: phone });
-      return data === true;
+      const { data, error } = await svc.rpc("sms_is_opted_out", { p_phone: phone });
+      return Boolean(error) || data !== false;
     },
 
     async persistMessage({ senderId, recipientId, tenantId, body, messageSid, deliveryStatus, source, idempotencyKey }) {
-      // Use idempotency_key as the sms_message_sid when no real SID (disabled/failed)
-      const sid = messageSid ?? `idem:${idempotencyKey}`;
-
       const { data, error } = await svc.from("messages").insert({
         sender_id:           senderId,
         recipient_id:        recipientId,
         tenant_id:           tenantId,
         body,
         read:                false,
-        source,
-        sms_message_sid:     sid,
+        source: deliveryStatus === "pending" ? source : "in_app",
+        sms_request_key: idempotencyKey,
+        sms_message_sid: messageSid,
         sms_delivery_status: deliveryStatus,
       }).select("id").single();
 
@@ -117,12 +143,19 @@ serve(async (req) => {
         const { data: existing } = await svc
           .from("messages")
           .select("id")
-          .eq("sms_message_sid", sid)
+          .eq("sender_id", senderId).eq("tenant_id", tenantId).eq("sms_request_key", idempotencyKey)
           .single();
         return { duplicate: true as const, existing_id: existing?.id ?? "" };
       }
       if (error) throw error;
       return { message_id: data!.id };
+    },
+
+    async updateMessageStatus({messageId, messageSid, deliveryStatus}) {
+      const {error} = await svc.from("messages").update({
+        sms_message_sid: messageSid, sms_delivery_status: deliveryStatus,
+      }).eq("id",messageId).eq("sender_id",user.id).select("id").single();
+      if (error) throw error;
     },
 
     async sendViaTwilio({ to, body }) {
@@ -135,16 +168,17 @@ serve(async (req) => {
           "Authorization": `Basic ${creds}`,
           "Content-Type":  "application/x-www-form-urlencoded",
         },
-        body: new URLSearchParams({ To: to, From: TWILIO_FROM_NUMBER, Body: body }).toString(),
+        body: new URLSearchParams({ To: to, From: TWILIO_FROM_NUMBER, Body: body,
+          StatusCallback: SUPABASE_URL + "/functions/v1/twilio-webhook" }).toString(),
       });
 
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(`Twilio API error ${res.status}: ${(err as any).message ?? ""}`);
+        throw new Error(`Twilio API error ${res.status}`);
       }
 
       const data = await res.json();
+      if (!data.sid) throw new Error("Missing message SID");
       return { sid: data.sid };
     },
   });
-});
+}

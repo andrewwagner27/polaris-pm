@@ -37,6 +37,7 @@ export type Deps = {
     phone_e164: string | null;
     sms_consent: boolean;
     landlord_id: string | null;
+    user_id: string;
     tenant_id: string;
   } | null>;
   /** Check if a phone has opted out */
@@ -82,11 +83,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ error: "Invalid JSON" }, 400);
   }
 
-  const { tenant_id, body, idempotency_key } = payload;
+  const { tenant_id, body, idempotency_key } = payload ?? {};
 
-  if (!tenant_id)       return json({ error: "tenant_id required" }, 400);
-  if (!body?.trim())    return json({ error: "body required" }, 400);
-  if (!idempotency_key) return json({ error: "idempotency_key required" }, 400);
+  if (typeof tenant_id !== "string" || !tenant_id) return json({ error: "tenant_id required" }, 400);
+  if (typeof body !== "string" || !body.trim()) return json({ error: "body required" }, 400);
+  if (typeof idempotency_key !== "string" || !idempotency_key.trim() || idempotency_key.length > 200) return json({ error: "idempotency_key required" }, 400);
 
   const trimmedBody = body.trim().slice(0, MAX_BODY);
 
@@ -100,7 +101,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (!tenant.sms_consent) {
     return json({ error: "Tenant has not consented to SMS" }, 422);
   }
-  if (!tenant.landlord_id) {
+  if (!tenant.landlord_id || !tenant.user_id) {
     return json({ error: "Could not resolve landlord for tenant" }, 422);
   }
 
@@ -126,7 +127,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   // --- Persist FIRST to atomically claim idempotency slot before any network call ---
   const persisted = await deps.persistMessage({
     senderId:        deps.callerId,
-    recipientId:     tenant_id,
+    recipientId:     tenant.user_id,
     tenantId:        tenant_id,
     body:            trimmedBody,
     messageSid:      null,

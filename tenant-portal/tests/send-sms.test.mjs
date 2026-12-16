@@ -44,6 +44,7 @@ function makeReq(body) {
 }
 
 const TENANT = {
+  user_id:     "resident-login",
   tenant_id:   "tenant-uuid-001",
   phone_e164:  "+16145550001",
   sms_consent: true,

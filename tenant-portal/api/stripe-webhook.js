@@ -4,7 +4,7 @@ import { supabaseAdmin as supabase } from "./_lib/auth.js";
 import { sendEmail } from "./_lib/email.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import { applyStripePaymentEvent, stripeGetter, STRIPE_PAYMENT_EVENTS } from "../supabase/functions/_shared/stripe-events.js";
-import { sendSms, sendTenantSms, normalizePhone, smsBody } from "./_lib/sms.js";
+import { sendSms, sendTenantSms, smsBody } from "./_lib/sms.js";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -87,7 +87,7 @@ export default async function handler(req, res) {
       const dollars2 = ((payment.amount_cents || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
       await Promise.all([
         sendSms({ body: smsBody([`[Modus] Payment FAILED — $${dollars2}`, payment.tenants.name || "Tenant", "Check the Financials tab."]), env }),
-        sendTenantSms({ to: normalizePhone(payment.tenants.phone), body: smsBody([`[Modus] Your rent payment of $${dollars2} failed. Log in to retry: https://getmodusam.com/pay`]), env }),
+        sendTenantSms({ db:supabase, tenantId:payment.tenant_id, body: smsBody(["[Modus] Please sign in to review your rent payment at https://getmodusam.com"]), env }),
       ]);
     }
   }
@@ -135,4 +135,4 @@ export default async function handler(req, res) {
   }
 
   return res.status(200).json({ received: true });
-}   
+}
