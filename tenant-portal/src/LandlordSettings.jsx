@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import SmsOverview from "./SmsOverview";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
@@ -47,6 +48,7 @@ const SETTING_SECTIONS = [
   { id: "company",       label: "Company" },
   { id: "vendors",       label: "Vendors" },
   { id: "notifications", label: "Notifications" },
+  { id: "messaging", label: "Tenant texting" },
   { id: "team",          label: "Team & Access" },
   { id: "integrations",  label: "Integrations" },
   { id: "showmojo",      label: "ShowMojo" },
@@ -922,6 +924,7 @@ export default function LandlordSettings() {
 
             {activeSection === "vendors" && <VendorsSection />}
 
+            {activeSection === "messaging" && <SmsOverview />}
             {activeSection === "notifications" && (
               <Card>
                 <CardHeader title="Notification preferences" sub="Choose how you receive alerts for each event" />

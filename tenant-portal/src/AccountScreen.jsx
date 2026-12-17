@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { useTenant, clearTenantCache } from "./useTenant";
 import TenantLayout from "./TenantLayout";
+import { normalizeTenantPhone } from "./lib/tenantSetup";
 import TenantPageLoading from "./ui/TenantPageLoading";
 
 const C = {
@@ -53,13 +54,18 @@ export default function AccountScreen() {
   const [smsConsent, setSmsConsent] = useState(false);
   const [smsConsentSaving, setSmsConsentSaving] = useState(false);
   const [smsError, setSmsError] = useState("");
+  const [savedPhone, setSavedPhone] = useState("");
+  const needsPhone = !normalizeTenantPhone(savedPhone) ||
+    normalizeTenantPhone(phone) !== normalizeTenantPhone(savedPhone);
+  const smsDisabled = saving || smsConsentSaving || (!smsConsent && needsPhone);
 
   useEffect(() => {
     if (tenant) {
       setName(tenant.name || "");
-      setPhone(tenant.phone || "");
+      setPhone(tenant.phone === "—" ? "" : tenant.phone || "");
+      setSavedPhone(tenant.raw?.phone || "");
       setEmail(tenant.email || "");
-      setSmsConsent(tenant.sms_consent === true);
+      setSmsConsent(tenant.raw?.sms_consent === true);
     }
   }, [tenant]);
 
@@ -68,6 +74,7 @@ export default function AccountScreen() {
     const { data, error } = await supabase.from("tenants").update({ name, phone }).eq("id", tenant.id).select("*").single();
     if (error) { setSaving(false); setSmsError("Could not save your contact details."); return; }
     setSmsConsent(data.sms_consent === true);
+    setSavedPhone(data.phone || "");
     setSmsError("");
     clearTenantCache();
     setSaving(false); setSaved(true);
@@ -79,7 +86,7 @@ export default function AccountScreen() {
     setSmsError("");
     try {
       const { data, error } = await supabase.rpc("set_my_sms_consent", {
-        p_tenant: tenant.id, p_enabled: newValue, p_phone: phone, p_method: "tenant-settings",
+        p_tenant: tenant.id, p_enabled: newValue, p_phone: savedPhone, p_method: "tenant-settings",
       });
       if (error || data !== newValue) throw error;
       setSmsConsent(data);
@@ -149,7 +156,7 @@ export default function AccountScreen() {
                   <InputField label="Full Name" value={name} onChange={setName} placeholder="Your full name" />
                   <InputField label="Phone" value={phone} onChange={setPhone} type="tel" placeholder="(555) 000-0000" />
                   <InputField label="Email" value={email} readOnly placeholder="—" />
-                  <button onClick={saveProfile} disabled={saving}
+                  <button onClick={saveProfile} disabled={saving || smsConsentSaving}
                     style={{ padding:"10px 20px",background:C.gold,border:"none",borderRadius:8,color:"#FFFFFF",fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",opacity:saving?0.7:1 }}>
                     {saving?"Saving…":saved?"Saved ✓":"Save Changes"}
                   </button>
@@ -179,16 +186,20 @@ export default function AccountScreen() {
                   <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",padding:"12px 0",borderBottom:`1px solid ${C.border}` }}>
                     <div>
                       <div style={{ fontSize:13,color:C.text }}>SMS text messages</div>
-                      <div style={{ fontSize:11,color:C.textMuted,marginTop:3,maxWidth:220 }}>
+                      <div id="sms-details" style={{ fontSize:13,lineHeight:1.55,color:C.textSub,marginTop:5,maxWidth:380,paddingRight:12 }}>
+                        {savedPhone && <strong style={{display:"block"}}>Saved number ending in {savedPhone.replace(/\D/g,"").slice(-4)}</strong>}
                         {smsConsent
                           ? "You opted in to Modus texts. Reply STOP to unsubscribe or HELP for help."
                           : "Optional Modus texts about property messages, maintenance and rent at your saved mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help."}
                         {" "}<a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
                         {smsError && <div role="alert" style={{color:C.red}}>{smsError}</div>}
+                        {needsPhone && <div role="status" style={{color:C.amber,marginTop:6}}>
+                          {smsConsent ? "Changing your saved number turns off texts. You can still opt out now." : "Save a valid mobile number in your profile before opting in."}
+                        </div>}
                       </div>
                     </div>
-                    <button type="button" role="switch" aria-label="SMS text messages" aria-checked={smsConsent} disabled={smsConsentSaving} onClick={()=>toggleSmsConsent(!smsConsent)}
-                      style={{ width:40,height:22,borderRadius:11,background:smsConsent?C.gold:C.border,cursor:smsConsentSaving?"not-allowed":"pointer",transition:"background 0.2s",position:"relative",flexShrink:0,opacity:smsConsentSaving?0.6:1 }}>
+                    <button type="button" role="switch" aria-label="SMS text messages" aria-describedby="sms-details" aria-checked={smsConsent} disabled={smsDisabled} onClick={()=>toggleSmsConsent(!smsConsent)}
+                      style={{ width:40,height:22,borderRadius:11,background:smsConsent?C.gold:C.border,cursor:smsDisabled?"not-allowed":"pointer",transition:"background 0.2s",position:"relative",flexShrink:0,opacity:smsDisabled?0.6:1 }}>
                       <span style={{ position:"absolute",top:3,left:smsConsent?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
                     </button>
                   </div>

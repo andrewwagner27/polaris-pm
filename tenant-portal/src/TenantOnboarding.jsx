@@ -473,7 +473,12 @@ export default function TenantOnboarding() {
             <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-section)",fontWeight:600,color:C.text,marginBottom:6 }}>Your information</div>
             <div style={{ fontSize:14,color:C.textSub,lineHeight:1.6,marginBottom:24 }}>This is how your landlord will identify you and how we'll address your receipts and documents.</div>
             <InputField id="setup-name" label="Full name" value={fullName} onChange={v=>{nameEdited.current=true;setFullName(v);setFieldErrors(e=>({...e,name:""}));}} autoComplete="name" required error={fieldErrors.name}/>
-            <InputField id="setup-phone" label="Phone number" value={phone} onChange={v=>{phoneEdited.current=true;setPhone(v);setFieldErrors(e=>({...e,phone:""}));}} placeholder="(614) 555-0192" type="tel" autoComplete="tel" required error={fieldErrors.phone}/>
+            <InputField id="setup-phone" label="Phone number" value={phone} onChange={v=>{
+              phoneEdited.current=true;
+              if (!normalizeTenantPhone(v) || normalizeTenantPhone(v)!==normalizeTenantPhone(phone)) setSmsConsentOnboarding(false);
+              setPhone(v);
+              setFieldErrors(e=>({...e,phone:""}));
+            }} placeholder="(614) 555-0192" type="tel" autoComplete="tel" required error={fieldErrors.phone}/>
               {isInvited && <label style={{ display:"flex",alignItems:"flex-start",gap:10,cursor:"pointer",marginBottom:20 }}>
               <input type="checkbox" checked={smsConsentOnboarding} onChange={e=>setSmsConsentOnboarding(e.target.checked)}
                 style={{ marginTop:2,accentColor:C.gold,width:16,height:16,flexShrink:0 }}/>
