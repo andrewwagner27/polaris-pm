@@ -2,26 +2,23 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
 async function readOverview() {
-  const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const count = table => supabase.from(table).select("id", { head:true, count:"exact" });
   const tenants = () => count("tenants").or("archived.is.null,archived.eq.false");
-  const outbound = () => count("messages").eq("source","sms")
-    .not("sms_request_key","is",null).gte("created_at",since);
-  const results = await Promise.all([
-    tenants(), tenants().eq("sms_consent",true),
-    outbound().eq("sms_delivery_status","delivered"),
-    outbound().in("sms_delivery_status",["pending","queued","sending","sent"]),
-    outbound().in("sms_delivery_status",["failed","undelivered"]),
+  const [results, preference] = await Promise.all([
+    Promise.all([tenants().eq("status","active"),tenants().eq("status","active").eq("sms_consent",true)]),
+    supabase.rpc("modus_alert_preferences",{action:"read"}),
   ]);
-  return results.map(({error,count}) => {
+  if (preference.error || !preference.data) throw new Error("Unavailable");
+  const counts = results.map(({error,count}) => {
     if (error || !Number.isInteger(count)) throw new Error("Counts unavailable");
     return count;
   });
+  return {counts:[...counts,...(preference.data.counts || [0,0,0])], prefs:preference.data};
 }
 
 export default function SmsOverview() {
   const [revision, refresh] = useState(0);
-  const [counts, setCounts] = useState(null);
+  const [overview, setCounts] = useState(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
@@ -29,6 +26,21 @@ export default function SmsOverview() {
       .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [revision]);
+  const [working,setWorking] = useState(false);
+  const [notice,setNotice] = useState("");
+  const {counts,prefs}=overview||{};
+  async function change(action) {
+    setWorking(true);
+    setNotice("");
+    try {
+      const {data,error}=await supabase.rpc("modus_alert_preferences",{action});
+      if(error || !data?.last4) throw new Error();
+      setNotice(action==="test" ? "One test queued. Refresh to check for a delivery receipt." : "Preference saved.");
+      refresh(n=>n+1);
+    } catch {
+      setNotice(action==="test" ? "Could not queue a test. Only one test per hour is allowed." : "Could not save. If you previously stopped texts, reply START and try again.");
+    } finally { setWorking(false); }
+  }
   const busy = !failed && !counts;
   const [total, opted, delivered, waiting, errors] = counts || [];
   return <section aria-label="Tenant texting" style={{display:"grid",gap:14,padding:20,background:"#0B0D10",border:"1px solid #303640",borderRadius:14,color:"#B7BBC4",fontSize:14,lineHeight:1.6}}>
@@ -37,13 +49,28 @@ export default function SmsOverview() {
       <button disabled={busy} onClick={() => { setFailed(false); setCounts(null); refresh(n => n+1); }}
         style={{background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,padding:"8px 14px",cursor:"pointer"}}>Refresh</button>
     </div>
-    <strong style={{color:"#C9A968"}}>{import.meta.env.VITE_TENANT_SMS_ENABLED === "true"
-      ? "Text option enabled in Messages" : "Text option off in Messages"}</strong>
-    <p>These counts cover all properties you can access. Opt-in alone does not confirm carrier approval or permission to send.</p>
+    {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
+      prefs.mode==="live" ? "Live queue · Delivery depends on server settings" : "Notification queue off"}</strong>}
+    {prefs?.last4 && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:12}}>
+      <h3 style={{fontSize:16,color:"#F5F2EB"}}>Owner alerts · Mobile ending in {prefs.last4}</h3>
+      <label style={{display:"flex",alignItems:"start",gap:10}}>
+        <input type="checkbox" checked={!!prefs.enabled} disabled={working}
+          style={{marginTop:5,accentColor:"#C9A968"}} onChange={e=>change(e.target.checked?"enable":"disable")}/>
+        I agree to optional Modus text alerts for new resident messages, maintenance tickets and replies, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
+      </label>
+      <p>Use Modus Messages for support. Text replies are not a support channel.{" "}
+        <a style={{color:"#C9A968"}} href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a> ·{" "}
+        <a style={{color:"#C9A968"}} href="/terms" target="_blank" rel="noreferrer">Terms</a></p>
+      {prefs.mode==="pilot" && <button style={{padding:10,borderRadius:8}} disabled={!prefs.enabled||working}
+        onClick={()=>change("test")}>Send one test to my phone</button>}
+      {prefs.tested && <p>Test delivery confirmed by carrier. Tenant activation requires separate approval.</p>}
+      {notice && <p role="status">{notice}</p>}
+    </div>}
     {busy && <p role="status">Checking consent and delivery…</p>}
     {failed && <p role="alert">Couldn’t load texting activity. Refresh to try again.</p>}
     {counts && <>
       <p><strong style={{color:"#F5F2EB"}}>{opted} of {total}</strong> active tenant records have SMS consent.</p>
+      {prefs.last4 && <>
       <h3 style={{fontSize:14,color:"#F5F2EB"}}>Outbound texts · Last 30 days</h3>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>
         {[["Delivered",delivered],["Unconfirmed",waiting],["Failed or undelivered",errors]].map(([title,value]) =>
@@ -52,7 +79,7 @@ export default function SmsOverview() {
             {title}
           </div>)}
       </div>
-      <p>Unconfirmed includes queued and sent texts without a final delivery receipt. Check the conversation before resending.</p>
+      <p>Unconfirmed includes queued and sent texts without a final delivery receipt. Check the conversation before resending.</p></>}
     </>}
   </section>;
 }

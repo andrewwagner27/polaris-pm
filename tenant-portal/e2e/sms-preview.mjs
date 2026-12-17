@@ -19,6 +19,12 @@ const mocks = {
       functions:{invoke:async()=>({data:{}})},
       rpc:async(name,args)=>{
         window.calls.push({name,...args});
+        if(name==="modus_alert_preferences"){
+          if(window.fail) return {error:true};
+          if(args.action==="enable") window.enabled=true;
+          if(args.action==="disable") window.enabled=false;
+          return {data:{mode:"pilot",enabled:!!window.enabled,last4:"0127",counts:[4,2,1]}};
+        }
         return window.fail ? {error:{message:"Reply START"}} : {data:args.p_enabled};
       },
       from(table){
@@ -131,6 +137,15 @@ try {
   await page.getByText("3 of 8").waitFor();
   for(const n of ["4","2","1"]) await page.getByText(n,{exact:true}).waitFor();
   await capture(page.getByRole("region"),"overview");
+  const ownerBox=page.getByRole("checkbox");
+  const testButton=page.getByRole("button",{name:/Send one test/});
+  assert.equal(await testButton.isEnabled(),false);
+  await capture(ownerBox.locator("../.."),"owner");
+  await ownerBox.check();
+  await testButton.click();
+  await page.getByText(/One test queued/).waitFor();
+  await ownerBox.uncheck();
+  assert.equal(await testButton.isEnabled(),false);
   await page.evaluate(()=>window.fail=true);
   await page.getByText("Refresh",{exact:true}).click();
   await page.getByRole("alert").waitFor();

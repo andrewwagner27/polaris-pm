@@ -1,7 +1,7 @@
 // api/_lib/sms.js
 // General-purpose Twilio SMS helper.
 // sendSms() — landlord-only (LANDLORD_PHONE); destination never caller-supplied.
-// sendTenantSms() — service-side consent check and a single pilot destination.
+// Resident alerts are sent exclusively by dispatch-alerts.
 //
 // ENV (all required):
 //   TWILIO_ACCOUNT_SID
@@ -21,6 +21,7 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_BODY_CHARS = 1_600;
 
 export function smsConfig(env = process?.env ?? {}) {
+  if (env.MODUS_ALERT_MODE) return {enabled:false, reason:"disabled"};
   if (isNonProductionDeployment(env)) return { enabled: false, reason: "disabled_preview" };
   if (String(env.SMS_ENABLED || "").trim().toLowerCase() !== "true") return { enabled: false, reason: "disabled" };
 
@@ -98,24 +99,6 @@ export async function sendSms({ body, env = process?.env ?? {}, fetchImpl = glob
   const cfg = smsConfig(env);
   if (!cfg.enabled) return { ok: false, reason: cfg.reason, ...(cfg.missing ? { missing: cfg.missing } : {}) };
   return twilioSend({ ...cfg, body, fetchImpl, timeoutMs });
-}
-
-// Send one SMS to a specific tenant phone number (from tenants.phone).
-// `to` must be E.164; if it isn't this returns { ok: false, reason: "invalid_phone" } immediately.
-// SMS_ENABLED must still be "true" — same kill-switch as sendSms.
-export async function sendTenantSms({ db, tenantId, body, env = process?.env ?? {}, fetchImpl = globalThis.fetch, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
-  if (env.TENANT_SMS_ENABLED !== "true") return { ok: false, reason: "disabled" };
-  const cfg = smsConfig(env);
-  if (!cfg.enabled) return { ok: false, reason: cfg.reason, ...(cfg.missing ? { missing: cfg.missing } : {}) };
-  if (!tenantId || !db) return { ok: false, reason: "missing_tenant" };
-  try {
-    const { data: phone, error } = await db.rpc("sms_destination", {p_tenant:tenantId});
-    if (error || !phone || !E164.test(phone)) return {ok:false, reason:"no_sms_permission"};
-    if (phone !== env.TENANT_SMS_PILOT_PHONE) return {ok:false, reason:"outside_pilot"};
-    return twilioSend({ sid: cfg.sid, auth: cfg.auth, from: cfg.from, to: phone, body, fetchImpl, timeoutMs });
-  } catch {
-    return {ok:false, reason:"consent_unavailable"};
-  }
 }
 
 // Normalise a user-entered phone (strip spaces/dashes/parens) to E.164 US if possible.

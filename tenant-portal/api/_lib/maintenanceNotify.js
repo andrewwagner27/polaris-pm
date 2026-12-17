@@ -21,7 +21,7 @@ import { managementRecipients } from "./recipients.js";
 import { isDrastic, propertyManagerEmails } from "./escalationAudience.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
-import { sendSms, sendTenantSms } from "./sms.js";
+import { sendSms } from "./sms.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
 import { ownerTopic, specialistFor } from "./ownerRouting.js";
@@ -31,11 +31,6 @@ import { householdRecipients, isHouseholdMember } from "./householdRecipients.js
 async function landlordSms(body, env) {
   const r = await sendSms({ body: smsBody([body]), env });
   if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview") console.error("[notify] landlord SMS failed:", r.reason, r.error || "");
-}
-
-async function tenantSms(db, tenantId, body, env) {
-  const r = await sendTenantSms({ db, tenantId, body: smsBody([body]), env });
-  if (!r.ok && r.reason !== "disabled" && r.reason !== "disabled_preview" && r.reason !== "invalid_phone") console.error("[notify] tenant SMS failed:", r.reason, r.error || "");
 }
 
 export const NOTE_AUTHOR = "Modus notifications";
@@ -288,13 +283,6 @@ export async function ticketStatus({ db, send, env, caller, body, retryDelayMs }
   const t = await loadTicket(db, body?.ticket_id);
   const result = await toHousehold({ db, send, t, keyBase: `ticket-status:${t.id}:${t.status}:${t.updated_at || ""}`, label: "status update to tenant", retryDelayMs,
     build: (r) => T.ticketStatusEmail({ tenantName: r.name, ticketTitle: t.title, status: t.status, ticketId: t.id }) });
-  if (result.status === "skipped") return result;
-  // SMS tenant only for meaningful status changes they should act on.
-  const s = String(t.status || "").toLowerCase();
-  if (result.status !== "duplicate" && (s === "in_progress" || s === "resolved")) {
-    const label = s === "in_progress" ? "In Progress" : "Resolved";
-    await tenantSms(db, t.tenant_id, `[Modus] Your maintenance request is now ${label}. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
-  }
   return result;
 }
 
@@ -305,10 +293,6 @@ export async function landlordComment({ db, send, env, caller, body, retryDelayM
   if (c.visible_to_tenant !== true) throw new NotifyError(409, "Comment is not visible to the tenant");
   const result = await toHousehold({ db, send, t, keyBase: `landlord-comment:${c.id}`, label: "message to tenant", retryDelayMs,
     build: (r) => T.landlordCommentEmail({ tenantName: r.name, ticketTitle: t.title, commentBody: c.body, ticketId: t.id }) });
-  if (result.status === "skipped") return result;
-  if (result.status !== "duplicate") {
-    await tenantSms(db, t.tenant_id, `[Modus] New maintenance message. View: ${APP_URL}/tenant/maintenance/${t.id}`, env);
-  }
   return result;
 }
 

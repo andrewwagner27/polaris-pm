@@ -16,46 +16,11 @@ serve(async (req) => {
     authToken: TWILIO_AUTH_TOKEN,
     publicUrl: SUPABASE_URL + "/functions/v1/twilio-webhook",
     accountSid, senderNumber,
+    notificationsOnly: true,
     allowReplies: false, // No chargeable TwiML replies during the pilot.
 
-    async routeInbound({ from, body, messageSid }) {
-      // Find tenant by phone_e164
-      const { data: tenantRow, error: routeError } = await supabase.rpc("tenant_by_phone", { p_phone: from });
-      if (routeError) throw routeError;
-      const row = Array.isArray(tenantRow) ? tenantRow[0] : tenantRow;
-
-      if (!row?.tenant_id || !row?.landlord_id) {
-        return { persisted: false };
-      }
-
-      const { data: destination, error: lookupError } = await supabase.rpc("sms_destination", {p_tenant:row.tenant_id});
-      if (lookupError) throw lookupError;
-      if (!destination || destination !== from) return {persisted:false};
-      const {data: resident, error: userError} = await supabase.from("tenants").select("user_id")
-        .eq("id",row.tenant_id).eq("phone_e164",from).eq("sms_consent",true).maybeSingle();
-      if (userError) throw userError;
-      if (!resident?.user_id) return {persisted:false};
-      const { error } = await supabase.from("messages").insert({
-        sender_id:       resident.user_id,
-        recipient_id:    row.landlord_id,
-        tenant_id:       row.tenant_id,
-        body,
-        read:            false,
-        source:          "sms",
-        sms_message_sid: messageSid,
-        sms_delivery_status: "delivered",
-      });
-
-      if (error && error.code === "23505") {
-        // Duplicate MessageSid — idempotent, treat as success
-        return { persisted: true };
-      }
-      if (error) {
-        throw error;
-      }
-
-      return { persisted: true };
-    },
+    // Even if the handler fallback changes, never persist texts as portal messages.
+    async routeInbound() { return {persisted:false}; },
 
     async recordStatus({ messageSid, status, errorCode, errorMessage }) {
       // Append to delivery log

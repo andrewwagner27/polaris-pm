@@ -4,7 +4,7 @@ import { supabaseAdmin as supabase } from "./_lib/auth.js";
 import { sendEmail } from "./_lib/email.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import { applyStripePaymentEvent, stripeGetter, STRIPE_PAYMENT_EVENTS } from "../supabase/functions/_shared/stripe-events.js";
-import { sendSms, sendTenantSms, smsBody } from "./_lib/sms.js";
+
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 
@@ -82,13 +82,6 @@ export default async function handler(req, res) {
           </div>
         `,
       });
-      // SMS both parties on a failed payment.
-      const env = process.env;
-      const dollars2 = ((payment.amount_cents || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
-      await Promise.all([
-        sendSms({ body: smsBody([`[Modus] Payment FAILED — $${dollars2}`, payment.tenants.name || "Tenant", "Check the Financials tab."]), env }),
-        sendTenantSms({ db:supabase, tenantId:payment.tenant_id, body: smsBody(["[Modus] Please sign in to review your rent payment at https://getmodusam.com"]), env }),
-      ]);
     }
   }
 

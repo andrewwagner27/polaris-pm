@@ -5,7 +5,7 @@ import { stripTypeScriptTypes } from "node:module";
 import { createHmac } from "node:crypto";
 import { handle as send } from "../supabase/functions/send-sms/handler.ts";
 import { handle as receive } from "../supabase/functions/twilio-webhook/handler.ts";
-import { sendTenantSms } from "../api/_lib/sms.js";
+
 
 const url = "https://example.invalid/functions/v1/twilio-webhook";
 const env = {
@@ -20,10 +20,14 @@ const tenant = {id:"tenant",user_id:"resident",phone_e164:phone,sms_consent:true
 
 // Exercise both production adapters with network and database boundaries replaced.
 function fixture(options={}) {
-  const messages=[], requests=[], logs=[];
+  const messages=[], requests=[], logs=[], keywords=[];
   const db = {
     auth:{getUser:async()=>({data:{user:{id:"owner"}}})},
-    async rpc(name) {
+    async rpc(name,args) {
+      if (["sms_record_opt_out","sms_record_opt_in"].includes(name)) {
+        keywords.push([name,args.p_phone]);
+        return {error:null};
+      }
       const values={resolve_owner_id_by_email:options.owner ?? "owner",sms_destination:phone,
         tenant_by_phone:[{tenant_id:"tenant",landlord_id:"owner"}],sms_is_opted_out:false};
       assert.ok(Object.hasOwn(values,name));
@@ -64,6 +68,7 @@ function fixture(options={}) {
   }
   const out=load("send-sms",send), inbound=load("twilio-webhook",receive);
   return {messages,requests,logs,
+    keywords,
     send:()=>out(new Request(url,{method:"POST",body:JSON.stringify({tenant_id:"tenant",body:"Hello",idempotency_key:"one"})})),
     receive:fields=>{
       const form={AccountSid:"ACtest",MessageSid:"SMreply",From:phone,To:env.TWILIO_FROM_NUMBER, ...fields};
@@ -72,25 +77,33 @@ function fixture(options={}) {
     }};
 }
 
-test("owner text, signed delivery receipt and resident reply use the right login IDs",async()=>{
+test("one-way notifications keep the message private and ignore ordinary SMS replies",async()=>{
   const f=fixture();
   const response=await f.send();
-  assert.equal(response.status,200);
+  assert.equal(response.status,410);
   assert.ok(response.headers.has("Access-Control-Allow-Origin"));
-  assert.equal(f.requests.length,1);
-  assert.equal(f.requests[0].StatusCallback,url);
-  assert.equal(f.requests[0].To,phone);
-  assert.equal(f.messages[0].recipient_id,"resident");
-  assert.equal(f.messages[0].sms_message_sid,"SMtest");
-  assert.equal(f.messages[0].sms_request_key,"one");
-  assert.equal(f.messages[0].sms_delivery_status,"queued");
+  assert.equal(f.requests.length,0);
+  assert.equal(f.messages.length,0);
+  f.messages.push({sms_message_sid:"SMtest",sms_delivery_status:"queued"});
   assert.equal((await f.receive({MessageSid:"SMtest",From:env.TWILIO_FROM_NUMBER,To:phone,MessageStatus:"delivered"})).status,200);
   assert.equal(f.messages[0].sms_delivery_status,"delivered");
   assert.equal(f.logs.length,1);
   assert.equal((await f.receive({Body:"Thanks",MessageStatus:"received"})).status,200);
-  assert.equal(f.messages[1].sender_id,"resident");
-  assert.equal(f.messages[1].tenant_id,"tenant");
-  assert.equal(f.messages[1].recipient_id,"owner");
+  assert.equal(f.messages.length,1);
+  assert.equal((await f.receive({Body:"HELP",OptOutType:"HELP"})).status,200);
+  assert.equal(f.messages.length,1);
+});
+
+test("signed opt-outs survive notification-only mode without creating conversations or billable replies", async()=>{
+  const f=fixture();
+  for (const Body of ["Please stop texting me", "STOP", "START","HELP","I have a question about rent"]) {
+    const result=await f.receive({Body,MessageStatus:"received"});
+    assert.equal(result.status,200);
+    assert.doesNotMatch(await result.text(),/<Message/);
+  }
+  assert.deepEqual(f.keywords,[["sms_record_opt_out",phone],["sms_record_opt_out",phone],["sms_record_opt_in",phone]]);
+  assert.deepEqual(f.requests,[]);
+  assert.deepEqual(f.messages,[]);
 });
 
 test("wrong owner, shared leases, disabled tenant delivery and opt-out lookup errors never send",async()=>{
@@ -108,16 +121,8 @@ test("wrong destination or account is rejected even with a valid signature",asyn
   assert.equal(f.messages.length,0);
 });
 
-test("automated alerts cannot bypass consent or choose a different number",async()=>{
-  const sent=[];
-  const opts={tenantId:"tenant",env,body:"Test",to:"+16145550333",fetchImpl:async(_,req)=>{
-    sent.push(req.body.get("To"));return Response.json({sid:"SMmock"});
-  }};
-  for(const result of [{data:null},{error:true,data:phone}]){
-    await sendTenantSms({...opts,db:{rpc:async()=>result}});
-  }
-  await sendTenantSms({...opts,env:{...env,TENANT_SMS_PILOT_PHONE:""},db:{rpc:async()=>({data:phone})}});
-  assert.equal(sent.length,0);
-  await sendTenantSms({...opts,db:{rpc:async name=>{assert.equal(name,"sms_destination");return {data:phone}}}});
-  assert.deepEqual(sent,[phone]);
+test("legacy tenant SMS never sends even with previous pilot credentials",async()=>{
+  const f=fixture({env:{MODUS_ALERT_MODE:"live"}});
+  assert.equal((await f.send()).status,410);
+  assert.deepEqual(f.requests,[]);
 });

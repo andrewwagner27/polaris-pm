@@ -483,7 +483,7 @@ export default function TenantOnboarding() {
               <input type="checkbox" checked={smsConsentOnboarding} onChange={e=>setSmsConsentOnboarding(e.target.checked)}
                 style={{ marginTop:2,accentColor:C.gold,width:16,height:16,flexShrink:0 }}/>
               <span style={{ fontSize:12,color:C.textSub,lineHeight:1.5 }}>
-                I agree to optional Modus texts about property messages, maintenance and rent at this mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
+                I agree to optional Modus text alerts about new messages, maintenance updates and rent reminders at this mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help. Use Modus Messages for questions. Text replies are not a support channel.
                 {" "}<a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
               </span>
               </label>}
