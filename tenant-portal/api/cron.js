@@ -1,3 +1,4 @@
+import { ownerDispatch } from "./_lib/ownerDispatch.js";
 // api/cron.js
 // Consolidated cron handler: routes daily-recap, late-rent-reminder, autopay-collect.
 // Replaces the three individual cron handler files.
@@ -361,6 +362,7 @@ export default async function handler(req, res) {
   if (req.method !== "GET" && req.method !== "POST") return res.status(405).end();
 
   const job = req.query.job;
+  if (job === "owner-alerts") return ownerDispatch(req,res,supabaseAdmin,process.env);
   if (job === "daily-recap")       return handleDailyRecap(req, res);
   if (job === "late-rent-reminder") return handleLateRentReminder(req, res);
   if (job === "autopay-collect")   return handleAutopayCollect(req, res);

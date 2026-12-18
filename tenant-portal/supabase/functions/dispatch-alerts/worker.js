@@ -17,21 +17,21 @@ export async function dispatch(req, {env, rpc, send = fetch, now = Date.now}) {
   const phone = env.LANDLORD_PHONE;
   const sender = env.TWILIO_FROM_NUMBER;
   const sid = env.TWILIO_ACCOUNT_SID;
-  const pilot = mode === "pilot";
+  const owner = mode === "owner"; const pilot = mode === "pilot";
   const us = /^\+1[2-9]\d{9}$/;
-  if ((!pilot && !(mode === "live" && env.TENANT_SMS_ENABLED === "true")) ||
+  if ((!pilot && !owner && !(mode === "live" && env.TENANT_SMS_ENABLED === "true")) ||
       env.TWILIO_ENABLED !== "true" || !env.MODUS_OWNER_ID || !us.test(phone) ||
       !us.test(sender) || sender === phone || !/^AC[a-f0-9]{32}$/i.test(sid) ||
       !env.TWILIO_AUTH_TOKEN || !env.SUPABASE_URL) return Response.json({disabled:true});
   const started = now();
   const totals = {queued:0,failed:0,unknown:0};
   try {
-    if (!pilot) await rpc("modus_queue_rent",{});
+    if (!pilot && !owner) await rpc("modus_queue_rent",{});
     for (let i=0;i<(pilot ? 1 : 25) && now()-started<35000;i++) {
       const job = await rpc("modus_claim_alert",{p_mode:mode,p_owner:env.MODUS_OWNER_ID,p_phone:phone});
       if (!job) break;
       if (!Object.hasOwn(templates,job.kind) || !us.test(job.phone) || job.phone===sender ||
-        (pilot ? job.kind!=="test" || job.phone!==phone :
+        (owner ? !["owner_message","owner_ticket","owner_comment"].includes(job.kind) || job.phone!==phone : pilot ? job.kind!=="test" || job.phone!==phone :
           job.kind==="test" || job.kind.startsWith("owner_") !== (job.phone===phone))) throw Error("Unsafe claim");
       let state="unknown", messageSid=null;
       try {
@@ -39,7 +39,7 @@ export async function dispatch(req, {env, rpc, send = fetch, now = Date.now}) {
           method:"POST", redirect:"error", signal:AbortSignal.timeout(8000),
           headers:{Authorization:"Basic "+btoa(sid+":"+env.TWILIO_AUTH_TOKEN)},
           body:new URLSearchParams({From:sender,To:job.phone,Body:templates[job.kind],
-            StatusCallback:env.SUPABASE_URL+"/functions/v1/twilio-webhook"}),
+            ...(owner ? {} : {StatusCallback:env.SUPABASE_URL+"/functions/v1/twilio-webhook"})}),
         });
         if (response.ok) {
           const receipt = await response.json();

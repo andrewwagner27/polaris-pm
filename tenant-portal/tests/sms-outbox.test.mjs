@@ -89,6 +89,16 @@ test("PostgreSQL triggers through the real dispatch worker with synthetic phones
   assert.equal(await count("state='delivered'"),1);
   await run("insert into sms_delivery_log values ('SM00000000000000000000000000000001','sent')");
   assert.equal(await count("state='delivered'"),1);
+  await run(readFileSync(new URL("../supabase/migrations/20261218000200_owner_only.sql",import.meta.url),"utf8"));
+  await run("begin; update modus_alerts.config set mode='owner'");
+  await msg(); await msg(uuid(12));
+  await run(`insert into maintenance_requests(id,tenant_id,unit_id) values ('${uuid(95)}','${uuid(2)}','${uuid(4)}')`);
+  assert.equal(await pending(),2);
+  assert.equal(await count("tenant_id is not null"),0);
+  await worker("owner");
+  assert.deepEqual(sent.slice(1).map(s=>s.To),[phone,phone]);
+  await run("rollback");
+  sent.length=1;
   await run("update modus_alerts.config set mode='live'");
   await msg(); await msg(); await msg(uuid(12)); await msg(uuid(12),false);
   assert.equal(await pending(),3);

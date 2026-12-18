@@ -78,7 +78,7 @@ export default function SmsOverview() {
       <button disabled={busy} onClick={() => { setFailed(false); setCounts(null); refresh(n => n+1); }}
         style={{background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,padding:"8px 14px",cursor:"pointer"}}>Refresh</button>
     </div>
-    {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
+    {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="owner" ? (prefs.enabled ? "Owner alerts on · Tenant alerts off" : "Owner alerts off · Tenant alerts off") : prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
       prefs.mode==="live" ? "Live queue · Delivery depends on server settings" : "Notification queue off"}</strong>}
     {prefs?.mode==="off" && !prefs.last4 && <OwnerCheck/>}
     {prefs?.last4 && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:12}}>
