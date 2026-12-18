@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readFileSync } from 'node:fs'
 
-const date = process.env.MODUS_APPROVED_POLICY_DATE
+const date = process.env.MODUS_APPROVED_POLICY_DATE || '2026-12-17'
 if (date && (!/^\d{4}-\d{2}-\d{2}$/.test(date) || new Date(date).toISOString().slice(0,10)!==date)) {
   throw Error('Use an approved effective date in ISO format')
 }
