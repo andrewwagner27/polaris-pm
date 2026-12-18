@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import SmsOverview from "./SmsOverview";
+import PayoutStatus from "./PayoutStatus";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
@@ -1002,6 +1003,8 @@ export default function LandlordSettings() {
                         {stripeLoading ? "Redirecting to Stripe…" : "Connect bank account →"}
                       </button>
                     )}
+
+                    {stripeOnboarded && landlordId && <PayoutStatus landlordId={landlordId}/>}
 
                     <div style={{ marginTop: 16, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
                       <div style={{ fontSize: 11, color: C.textMuted, lineHeight: 1.6 }}>

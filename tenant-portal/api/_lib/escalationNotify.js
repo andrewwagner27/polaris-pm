@@ -29,6 +29,7 @@ import { notifyStatusLabel as sharedNotifyStatusLabel, isEscalationRow } from ".
 import { managementRecipients as sharedRecipients } from "./recipients.js";
 import { sendEmailReliably } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
+import { ownerAlert } from "./ownerAlert.js";
 import { sendSms } from "./sms.js";
 import { noticeTag } from "./ownerRouting.js";
 import { escalationAudience } from "./escalationAudience.js";
@@ -263,6 +264,7 @@ export async function notifyEscalation({ db, send, sms = sendEmergencySms, log, 
     if (previous?.sms) notify.sms = previous.sms;   // keep the earlier SMS record on a replay
     const where = [tenant?.units?.properties?.name, tenant?.units?.unit_number && `Unit ${tenant.units.unit_number}`].filter(Boolean).join(" ");
     if (emergency) {
+      await ownerAlert({ db, kind: "owner_emergency", event: `emergency:message:${messageId || log?.id}`, tenantId: tenant?.id });
       const body = smsBody(["[Modus] EMERGENCY", classification?.emergency_kind ? String(classification.emergency_kind).replace(/_/g, " ") : null, where, tenant?.name, classification?.intent_summary, `${APP_URL}/landlord/agent`]);
       // Record the email outcome first so the SMS claim merges onto it.
       await recordOutcome(db, log, notify);

@@ -22,6 +22,7 @@ import { sendSms, smsBody } from "./_lib/sms.js";
 import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
+import { sendRentDueSoon } from "./_lib/rentDueSoon.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
 
@@ -39,7 +40,10 @@ async function handleDailyRecap(req, res) {
   }
 
   // Rent charges exist before tenants can pay early, and a missed run is caught up the next morning.
-  if (hasCronSecret(req)) await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
+  if (hasCronSecret(req)) {
+    await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
+    await sendRentDueSoon({ db: supabaseAdmin, send: sendEmailReliably });
+  }
 
   try {
     await runSafetySweeps({ db: supabaseAdmin, send: sendEmail, env: process.env });
