@@ -21,6 +21,7 @@ import { sendEmailReliably, payloadKey, sendEmail } from "./_lib/email.js";
 import { sendSms, smsBody } from "./_lib/sms.js";
 import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
+import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
 
@@ -36,6 +37,9 @@ async function handleDailyRecap(req, res) {
     console.error("[daily-recap]", to.error);
     return res.status(500).json({ error: to.code, detail: to.error });
   }
+
+  // Rent charges exist before tenants can pay early, and a missed run is caught up the next morning.
+  if (hasCronSecret(req)) await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
 
   try {
     await runSafetySweeps({ db: supabaseAdmin, send: sendEmail, env: process.env });
@@ -212,9 +216,8 @@ async function handleAutopayCollect(req, res) {
   } else {
     const rows = Array.isArray(chargeRows) ? chargeRows : [];
     console.log("[autopay-collect] generate_charges:", {
-      inserted: rows.filter(r => r.outcome === "inserted").length,
-      skipped:  rows.filter(r => r.outcome === "skipped").length,
-      errors:   rows.filter(r => r.outcome === "error").length,
+      created: rows.filter(r => r.outcome === "created").length,
+      skipped: rows.filter(r => String(r.outcome).startsWith("skipped")).length,
     });
   }
 

@@ -17,6 +17,7 @@ function harness(options = {}) {
     // unregisteredMethod simulates a removed/inactive/unowned payment method (no active DB record).
     tenant_payment_methods: options.unregisteredMethod ? null : { id: 'saved-test' },
     units: { property_id: 'property-test' }, properties: { owner_email: 'owner@example.invalid' },
+    payment_idempotency_tokens: { created_at: new Date(Date.now() - (options.slotAgeHours || 0) * 3600e3).toISOString() },
     landlords: options.noOwner ? null : { stripe_account_id: 'acct_test_owner', stripe_onboarded: true },
   };
   const FIXTURE_TOKEN = 'payrent:fixture-00000000-0000-0000-0000-000000000001';
@@ -38,7 +39,7 @@ function harness(options = {}) {
         if (options.conflictingToken) {
           return { data: [{ token: FIXTURE_TOKEN, context: 'different:context:value', is_new: false }], error: null };
         }
-        return { data: [{ token: FIXTURE_TOKEN, context, is_new: true }], error: null };
+        return { data: [{ token: FIXTURE_TOKEN, context, is_new: !options.slotAgeHours }], error: null };
       }
       return { data: null, error: { message: `Unexpected RPC: ${fn}` } };
     },
@@ -60,7 +61,7 @@ function harness(options = {}) {
     serve: fn => { handler = fn; }, adminClient: () => db,
     getCaller: async () => options.unauthenticated ? null : { user: { id: 'user-test' } },
     corsHeaders: () => ({}), json: (_req, body, status = 200) => Response.json(body, { status }),
-    Response, URLSearchParams, console: { error() {} },
+    Response, URLSearchParams, console: { error() {} }, setTimeout: (fn) => { fn(); },
     Deno: { env: { get: () => 'test-key-not-real' } },
     fetch: async (url, init = {}) => {
       requests.push({ url, ...init });
@@ -70,6 +71,10 @@ function harness(options = {}) {
       if (path === '/v1/accounts/acct_test_owner') return Response.json({ id: 'acct_test_owner', details_submitted: true, charges_enabled: !options.unreadyOwner, payouts_enabled: true, capabilities: { transfers: 'active' } }, { status: options.missingOwner ? 404 : 200 });
       if (path === '/v1/payment_intents') {
         if (options.networkError) throw new Error('unreachable');
+        const tries = requests.filter(x => x.method === 'POST').length;
+        if (tries <= (options.lostAnswers || 0)) throw new Error('connection reset');
+        if (tries <= (options.serverErrors || 0)) return Response.json({ error: { message: 'try again' } }, { status: 500 });
+        if (options.keyMismatch) return Response.json({ error: { type: 'idempotency_error', message: 'Keys must match' } }, { status: 400 });
         if (options.stripeError) return Response.json({ error: { message: 'Bank debit was declined' } }, { status: 402 });
         return Response.json({ id: 'pi_sandbox_fixture', status: options.status || 'processing' });
       }
@@ -134,7 +139,7 @@ test('conflicting in-flight payment: existing pending token with different conte
   assert.equal(h.records.length, 0);
 });
 
-for (const options of [{ stripeError: true }, { networkError: true }, { status: 'requires_action' }, { status: 'requires_payment_method' }, { status: 'canceled' }]) {
+for (const options of [{ stripeError: true }, { status: 'requires_action' }, { status: 'requires_payment_method' }, { status: 'canceled' }]) {
   test(`Stripe ${JSON.stringify(options)} never produces submitted success or pending row`, async () => {
     const h = harness(options); const r = await h.run();
     assert.ok(r.status >= 400); assert.ok(r.body.error); assert.equal(h.records.length, 0);
@@ -142,6 +147,30 @@ for (const options of [{ stripeError: true }, { networkError: true }, { status: 
     assert.ok(h.tokenUpdates.some(u => u.status === 'failed'));
   });
 }
+// Stripe may have taken the charge although its answer never arrived. Releasing the slot then would let a second
+// attempt create a second charge.
+for (const options of [{ lostAnswers: 1 }, { lostAnswers: 2 }, { serverErrors: 2 }]) {
+  test(`no clear answer from Stripe ${JSON.stringify(options)}: asks again with the same key and records one payment`, async () => {
+    const h = harness(options); const r = await h.run();
+    assert.equal(r.status, 200); assert.equal(h.records.length, 1);
+    const keys = h.requests.filter(x => x.method === 'POST').map(x => x.headers['Idempotency-Key']);
+    assert.ok(keys.length > 1); assert.equal(new Set(keys).size, 1);
+    assert.equal(h.tokenUpdates.some(u => u.status === 'failed'), false);
+  });
+}
+for (const options of [{ networkError: true }, { serverErrors: 9 }, { keyMismatch: true }]) {
+  test(`Stripe outcome still unknown ${JSON.stringify(options)}: the payment slot is kept, so a retry cannot charge twice`, async () => {
+    const h = harness(options); const r = await h.run();
+    assert.equal(r.status, 503); assert.match(r.body.error, /won't be charged twice/); assert.equal(h.records.length, 0);
+    assert.equal(h.requests.filter(x => x.method === 'POST').length, 3); assert.equal(h.tokenUpdates.length, 0);
+  });
+}
+test('a kept slot is replayed while Stripe still remembers the key, and refused after that', async () => {
+  const soon = harness({ slotAgeHours: 1 }); assert.equal((await soon.run()).status, 200);
+  const late = harness({ slotAgeHours: 24 }); const r = await late.run();
+  assert.equal(r.status, 409); assert.match(r.body.error, /Do not pay again/);
+  assert.equal(late.requests.some(x => x.method === 'POST'), false); assert.equal(late.tokenUpdates.length, 0);
+});
 test('submitted payment with database failure warns against paying again and includes reconciliation reference', async () => {
   const h = harness({ recordError: true }); const r = await h.run();
   assert.equal(r.status, 503); assert.match(r.body.error, /Do not pay again/);
