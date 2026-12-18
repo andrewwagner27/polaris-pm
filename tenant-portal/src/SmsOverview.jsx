@@ -16,6 +16,35 @@ async function readOverview() {
   return {counts:[...counts,...(preference.data.counts || [0,0,0])], prefs:preference.data};
 }
 
+function OwnerCheck(){
+  const [result,update]=useState(null);
+  const [busy,setBusy]=useState(false);
+  async function check(send=false){
+    setBusy(true);
+    try{
+      const {data:{session}}=await supabase.auth.getSession();
+      if(!session?.access_token)return;
+      const r=await fetch("/api/admin?_route=owner-sms-check",{
+        method:send?"POST":"GET",headers:{Authorization:"Bearer "+session.access_token,"Content-Type":"application/json"},
+        body:send?JSON.stringify({confirm:"one-owner-test"}):undefined
+      });
+      update(await r.json());
+    }catch{update({state:"unknown"});}
+    finally{setBusy(false);}
+  }
+  useEffect(()=>{check();},[]);
+  if(!result)return null;
+  return <div style={{padding:16,border:"1px solid #383e47",borderRadius:10}}>
+    <strong>One-time owner test</strong>
+    <p>{result.last4?"Owner mobile ending in "+result.last4+" · Sender ending in "+result.sender:"No eligible test number confirmed"}</p>
+    <p role="status">Test status: {result.state} {result.code}</p>
+    <p>No recurring alerts. No tenant texts. Message and data rates may apply.</p>
+    <button disabled={busy} style={{padding:10,marginTop:10}} onClick={()=>check(result.state==="ready")}>
+      {result.state==="ready"?"Send one owner test text":"Check test status"}
+    </button>
+  </div>;
+}
+
 export default function SmsOverview() {
   const [revision, refresh] = useState(0);
   const [overview, setCounts] = useState(null);
@@ -51,6 +80,7 @@ export default function SmsOverview() {
     </div>
     {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
       prefs.mode==="live" ? "Live queue · Delivery depends on server settings" : "Notification queue off"}</strong>}
+    {prefs?.mode==="off" && !prefs.last4 && <OwnerCheck/>}
     {prefs?.last4 && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:12}}>
       <h3 style={{fontSize:16,color:"#F5F2EB"}}>Owner alerts · Mobile ending in {prefs.last4}</h3>
       <label style={{display:"flex",alignItems:"start",gap:10}}>

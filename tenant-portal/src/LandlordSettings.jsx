@@ -672,7 +672,7 @@ function OwnerApprovalsPanel() {
 export default function LandlordSettings() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [activeSection, setActiveSection] = useState("profile");
+  const [activeSection, setActiveSection] = useState(searchParams.get("section")==="messaging"?"messaging":"profile");
   const [saved, setSaved]                 = useState(false);
   const [notifs, setNotifs]               = useState(NOTIFICATION_SETTINGS);
   const [profile, setProfile]             = useState({ firstName: "Andrew", lastName: "Wagner", email: "andrewwagner27@gmail.com", phone: "(614) 555-0100" });

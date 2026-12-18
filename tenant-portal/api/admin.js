@@ -15,6 +15,7 @@
 
 /* global process */
 import { rejectIfIsolated } from "./_lib/deployEnv.js";
+import { ownerSmsCheck } from "./_lib/ownerSmsCheck.js";
 import { requireCaller, isLandlord, supabaseAdmin as supabase } from "./_lib/auth.js";
 import { dispatchVendor } from "./_lib/dispatchVendor.js";
 import { twilioConfigured } from "./_lib/sms.js";
@@ -334,6 +335,12 @@ export default async function handler(req, res) {
   if (rejectIfIsolated(res)) return;
 
   const route = req.query?._route;
+  if (route === "owner-sms-check") {
+    const caller=await requireCaller(req,res);
+    if(!caller) return;
+    if(!isLandlord(caller)) return res.status(403).end();
+    return ownerSmsCheck(req,res,caller.user.id,supabase,process.env);
+  }
 
   // Routes that have their own auth checks
   if (route === "dispatch-vendor")     return handleDispatchVendor(req, res);
