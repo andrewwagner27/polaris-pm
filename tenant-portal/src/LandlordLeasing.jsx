@@ -183,7 +183,7 @@ function StageColumn({ stage, leads, onMove, onEdit }) {
           borderBottom: `2px solid ${stage.color}`,
         }}
       >
-        <span style={{ fontSize: 12, fontWeight: 700, color: stage.color, letterSpacing: "0.06em" }}>
+        <span style={{ fontSize: 12, fontWeight: 600, color: stage.color, letterSpacing: "0.06em" }}>
           {stage.label.toUpperCase()}
         </span>
         {leads.length > 0 && (
@@ -273,7 +273,7 @@ function ProspectModal({ lead, onClose, onSave, onDelete }) {
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-          <div style={{ fontSize: 16, fontWeight: 700, color: C.text }}>
+          <div style={{ fontSize: 16, fontWeight: 600, color: C.text }}>
             {lead?.id ? "Edit Prospect" : "Add Prospect"}
           </div>
           <button
@@ -522,7 +522,7 @@ export default function LandlordLeasing() {
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24, flexWrap: "wrap", gap: 12 }}>
           <div>
-            <h1 style={{ margin: 0, fontSize: "var(--m-fs-title)", fontWeight: 700, color: C.text }}>
+            <h1 style={{ margin: 0, fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text }}>
               Leasing Pipeline
             </h1>
             <p style={{ margin: "4px 0 0", fontSize: 13, color: C.textMuted }}>
