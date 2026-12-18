@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
-import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel, linkedBank } from "./lib/portalStatus";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
@@ -750,7 +750,7 @@ function TenantDetail({ id }) {
     if (tenantData.unit_id) {
       const { data:unitTenants } = await supabase
         .from("tenants")
-        .select("id, name, email, phone, user_id, invite_sent_at, stripe_customer_id, archived")
+        .select("id, name, email, phone, user_id, invite_sent_at, archived")
         .eq("unit_id", tenantData.unit_id)
         .eq("archived", false)
         .order("name");
@@ -833,6 +833,7 @@ function TenantDetail({ id }) {
   const insDays    = insuranceDaysLeft(tenant.insurance_expires);
 
   const portal = portalStatus(tenant, unfinished);
+  const bank = linkedBank(unfinished, tenant);
 
   return (
     <LandlordLayout openMaintenance={0} unreadMessages={0}>
@@ -910,9 +911,9 @@ function TenantDetail({ id }) {
                   : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
               }
               {bankSetupLabel(unfinished, tenant.id) && <span style={{ fontSize: 10, color: C.amber }}>{bankSetupLabel(unfinished, tenant.id)}</span>}
-              {tenant.stripe_customer_id
-                ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>Bank linked</span>
-                : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>No bank linked</span>
+              {bank
+                ? <span title={[bank.name, bank.last4 && `ending ${bank.last4}`].filter(Boolean).join(" ")} style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>Bank linked{bank.last4 ? ` ····${bank.last4}` : ""}</span>
+                : bank === null && <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>No bank linked</span>
               }
               <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>Autopay not available yet</span>
               {/* Lease countdown */}
@@ -955,6 +956,7 @@ function TenantDetail({ id }) {
                 {coTenants.map(ct => {
                   const isCurrent = ct.id === id;
                   const ctPortal = portalStatus(ct, unfinished);
+                  const ctBank = linkedBank(unfinished, ct);
                   return (
                     <button
                       key={ct.id}
@@ -986,9 +988,9 @@ function TenantDetail({ id }) {
                             ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite sent</span>
                             : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>Not invited</span>
                         }
-                        {ct.stripe_customer_id
+                        {ctBank
                           ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✓ Bank added</span>
-                          : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ No bank</span>
+                          : ctBank === null && <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ No bank</span>
                         }
                         <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>Autopay not available yet</span>
                       </div>

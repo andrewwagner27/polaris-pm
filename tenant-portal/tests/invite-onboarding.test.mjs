@@ -22,7 +22,7 @@ src = src.replace(IMPORT_SERVE, "const serve = (h) => { globalThis.__inviteHandl
   .replace(/\((v|u|t): (unknown|any)/g, "($1").replace(/ as string\)/g, ")");
 
 const TENANT = "6a12a0b4-f12d-42a6-bf04-08f0379f2b71";
-let caller, tenantRow, existingAuthUser, accounts, linkedRows, links, sent, updates;
+let banks, caller, tenantRow, existingAuthUser, accounts, linkedRows, links, sent, updates;
 globalThis.Deno = { env: { get: (k) => ({ RESEND_API_KEY: "re_test" })[k] } };
 globalThis.__inviteStub = {
   corsHeaders: () => ({}),
@@ -30,9 +30,10 @@ globalThis.__inviteStub = {
   isLandlord: (c) => !!c && (c.serviceRole || c.role === "landlord"),
   adminClient: () => ({
     from: (table) => {
+      let tenantId;
       const q = {
-        select: () => q, eq: () => q, order: () => q, limit: () => q, not: async () => ({ data: linkedRows, error: null }),
-        maybeSingle: async () => ({ data: table === "tenant_bank_setup_attempts" ? { stage: "verification_pending" } : tenantRow, error: null }),
+        select: () => q, eq: (k, v) => { if (k === "tenant_id") tenantId = v; return q; }, neq: (k, v) => { assert.deepEqual([k, v], ["status", "removed"]); return q; }, order: () => q, limit: () => q, not: async () => ({ data: linkedRows, error: null }),
+        maybeSingle: async () => table === "tenant_payment_methods" ? (banks === "down" ? { data: null, error: { message: "down" } } : { data: banks[tenantId] ?? null, error: null }) : ({ data: table === "tenant_bank_setup_attempts" ? { stage: "verification_pending" } : tenantRow, error: null }),
         update: (v) => { updates.push(v); return { eq: async () => ({ error: null }) }; },
       };
       return q;
@@ -54,7 +55,7 @@ const handler = globalThis.__inviteHandler;
 const post = (body) => handler(new Request("https://x.supabase.co/functions/v1/invite-tenant", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
 const BODY = { tenant_id: TENANT, tenant_name: "New <b>Tenant</b>", tenant_email: "new.tenant@example.com", unit_number: "2", property_name: "Clifton Manor", landlord_name: "Modus Property Management" };
 
-beforeEach(() => { caller = { role: "landlord", user: { id: "L" } }; tenantRow = { id: TENANT, user_id: null }; existingAuthUser = false; linkedRows = []; links = [];
+beforeEach(() => { caller = { role: "landlord", user: { id: "L" } }; tenantRow = { id: TENANT, user_id: null }; existingAuthUser = false; linkedRows = []; links = []; banks = {};
   accounts = { "existing-user": { email: "new.tenant@example.com", user_metadata: { invited: true, onboarding_complete: true } } }; sent = []; updates = []; });
 
 describe("invite-tenant Edge Function", () => {
@@ -115,7 +116,7 @@ describe("invite-tenant Edge Function", () => {
     accounts.stuck = { email: "s@example.com", user_metadata: { invited: true } };
     const r = await post({ action: "setup_status" });
     assert.equal(r.status, 200);
-    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"], stages: {}, bankStages: {} });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck"], stages: {}, bankStages: {}, banks: {} });
     caller = { role: "tenant", user: { id: "u" } };
     assert.equal((await post({ action: "setup_status" })).status, 403);
     assert.equal(links.length + sent.length, 0);
@@ -129,7 +130,18 @@ describe("invite-tenant Edge Function", () => {
     accounts.stuck = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-stuck", step: 5, nextStage: "Renters insurance" } } };
     accounts.other = { user_metadata: { invited: true, tenant_setup: { tenantId: "t-other", step: 1 } } };
     const r = await post({ action: "setup_status" });
-    assert.deepEqual(await r.json(), { unfinished: ["t-stuck", "t-other"], stages: { "t-stuck": "Renters insurance" }, bankStages: { "t-stuck": "verification_pending" } });
+    assert.deepEqual(await r.json(), { unfinished: ["t-stuck", "t-other"], stages: { "t-stuck": "Renters insurance" }, bankStages: { "t-stuck": "verification_pending" }, banks: { "t-stuck": null } });
+  });
+  test("the owner sees which of their tenants linked a bank: name and last four only; a failed read is left out", async () => {
+    caller.user.email = "owner@example.com";
+    linkedRows = [
+      { id: "t-bank", user_id: "existing-user", units: { properties: { owner_email: "owner@example.com" } } },
+      { id: "t-other", user_id: "existing-user", units: { properties: { owner_email: "other@example.com" } } },
+    ];
+    banks = { "t-bank": { bank_name: "TEST BANK", last4: "6789", stripe_payment_method_id: "pm_1" }, "t-other": { bank_name: "X", last4: "1" } };
+    assert.deepEqual((await (await post({ action: "setup_status" })).json()).banks, { "t-bank": { name: "TEST BANK", last4: "6789" } });
+    banks = "down";
+    assert.deepEqual((await (await post({ action: "setup_status" })).json()).banks, {});
   });
   test("unknown tenant or invalid address → 400, nothing sent", async () => {
     tenantRow = null;

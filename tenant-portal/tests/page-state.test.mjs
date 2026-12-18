@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { clearPageState, pageEpoch, peekPageState, writePageState } from "../src/lib/pageState.js";
-import { portalStatus, fetchUnfinished, lastUnfinished, unfinishedSetupLabel, bankSetupLabel } from "../src/lib/portalStatus.js";
+import { portalStatus, fetchUnfinished, lastUnfinished, unfinishedSetupLabel, bankSetupLabel, linkedBank } from "../src/lib/portalStatus.js";
 
 const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
@@ -91,6 +91,20 @@ test("opening an invitation isn't 'registered' until setup is finished", async (
   assert.equal(unfinishedSetupLabel(lastUnfinished(), "another-id"), "Setup not finished");
   await fetchUnfinished({ functions: { invoke: async () => ({ error: { message: "down" } }) } });
   assert.deepEqual([...lastUnfinished().keys()], ["t1","t2"], "a failed read keeps the last known answer");
+});
+
+test("a linked bank is read from the server, and 'not known' is never shown as 'no bank'", async () => {
+  clearPageState();
+  const reply = (data) => ({ functions: { invoke: async () => ({ data }) } });
+  const t = { id: "t1", user_id: "u1" };
+  assert.equal(linkedBank(lastUnfinished(), t), undefined, "nothing loaded yet");
+  assert.equal(linkedBank(lastUnfinished(), { id: "t3" }), null, "no login, so no bank");
+  const ids = await fetchUnfinished(reply({ unfinished: ["t2"], banks: { t1: { name: "TEST BANK", last4: "6789" }, t2: null } }));
+  assert.equal(linkedBank(ids, t).last4, "6789");
+  assert.equal(linkedBank(ids, { id: "t2", user_id: "u2" }), null);
+  assert.equal(portalStatus(t, ids), "registered"); assert.equal(portalStatus({ id: "t2", user_id: "u2" }, ids), "unfinished");
+  assert.equal(linkedBank(await fetchUnfinished(reply({ unfinished: [] })), t), undefined, "an older server says nothing about banks");
+  assert.doesNotMatch(read("LandlordTenantDetail.jsx"), /stripe_customer_id/, "that column is never filled in");
 });
 
 test("dialogs opened from a ticket or tenant panel appear in front of it", () => {

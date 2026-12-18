@@ -53,19 +53,26 @@ serve(async (req) => {
         const legacy = ["Your info", "Set password", "Your unit", "Emergency contact", null, null];
         const nextStage = !setup ? "Your info" : knownStages.includes(stage) ? stage : setup.tenantId === t.id ? legacy[setup.step] ?? null : null;
         let bankStage = null;
+        let bank;   // the saved bank account, null when there is none, undefined when it couldn't be read
         if (ownsProperty) {
           const { data: attempt, error } = await supabaseAdmin.from("tenant_bank_setup_attempts")
             .select("stage").eq("tenant_id", t.id).eq("user_id", t.user_id)
             .order("created_at", { ascending: false }).limit(1).maybeSingle();
           if (!error) bankStage = attempt?.stage || null;
+          // "inactive" is a linked account that isn't the default; "removed" was unlinked by the tenant.
+          const { data: method, error: methodError } = await supabaseAdmin.from("tenant_payment_methods")
+            .select("bank_name, last4").eq("tenant_id", t.id).neq("status", "removed")
+            .order("status", { ascending: true }).order("created_at", { ascending: false }).limit(1).maybeSingle();
+          if (!methodError) bank = method ? { name: method.bank_name, last4: method.last4 } : null;
         }
-        return { id: t.id, incomplete, stage: ownsProperty && incomplete ? nextStage : null, bankStage };
+        return { id: t.id, incomplete, stage: ownsProperty && incomplete ? nextStage : null, bankStage, bank };
       }));
       const incomplete = accounts.filter((account) => account.incomplete);
       return new Response(JSON.stringify({
         unfinished: incomplete.map(({ id }) => id),
         stages: Object.fromEntries(incomplete.filter(({ stage }) => stage).map(({ id, stage }) => [id, stage])),
         bankStages: Object.fromEntries(accounts.filter(({ bankStage }) => bankStage).map(({ id, bankStage }) => [id, bankStage])),
+        banks: Object.fromEntries(accounts.filter(({ bank }) => bank !== undefined).map(({ id, bank }) => [id, bank])),
       }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
