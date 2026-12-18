@@ -23,6 +23,9 @@ export async function fetchUnfinished(client) {
   for (const [id, bankStage] of Object.entries(data.bankStages || {})) {
     ids.set(id, { unfinished: false, ...ids.get(id), bankStage });
   }
+  for (const [id, bank] of Object.entries(data.banks || {})) {
+    ids.set(id, { unfinished: false, ...ids.get(id), bank });
+  }
   writePageState(KEY, ids, born);
   return ids;
 }
@@ -31,6 +34,13 @@ export function unfinishedSetupLabel(unfinished, tenantId) {
   const stage = unfinished?.get?.(tenantId)?.stage;
   if (!stage) return "Setup not finished";
   return "Next step: " + (stage === "All set" ? "Finish setup" : stage);
+}
+
+// A tenant's linked bank: { name, last4 }, null when there is none, undefined while it isn't known (never shown as "no
+// bank"). It comes from the server because only the tenant can read their own saved accounts.
+export function linkedBank(progress, tenant) {
+  if (!tenant?.user_id) return null;   // no login yet, so nothing can be linked
+  return progress?.get?.(tenant.id)?.bank;
 }
 
 const BANK_STAGE_LABELS = {
