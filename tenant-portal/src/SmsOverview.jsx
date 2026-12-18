@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 
+const SWITCH = {minHeight:44,padding:"0 16px",background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,fontWeight:600,cursor:"pointer"};
+
 async function readOverview() {
   const count = table => supabase.from(table).select("id", { head:true, count:"exact" });
   const tenants = () => count("tenants").or("archived.is.null,archived.eq.false");
@@ -70,6 +72,16 @@ export default function SmsOverview() {
       setNotice(action==="test" ? "Could not queue a test. Only one test per hour is allowed." : "Could not save. If you previously stopped texts, reply START and try again.");
     } finally { setWorking(false); }
   }
+  async function switchTenants(on) {
+    setWorking(true);
+    setNotice("");
+    const {error}=await supabase.rpc("modus_tenant_texts",{p_on:on});
+    setNotice(error ? "Could not change tenant texts. Nothing was changed." : on ? "Tenant texts are on." : "Tenant texts are off.");
+    setAsking(false);
+    setWorking(false);
+    if(!error) refresh(n=>n+1);
+  }
+  const [asking,setAsking] = useState(false);
   const busy = !failed && !counts;
   const [total, opted, delivered, waiting, errors] = counts || [];
   return <section aria-label="Tenant texting" style={{display:"grid",gap:14,padding:20,background:"#0B0D10",border:"1px solid #303640",borderRadius:14,color:"#B7BBC4",fontSize:14,lineHeight:1.6}}>
@@ -79,21 +91,33 @@ export default function SmsOverview() {
         style={{background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,padding:"8px 14px",cursor:"pointer"}}>Refresh</button>
     </div>
     {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="owner" ? (prefs.enabled ? "Owner alerts on · Tenant alerts off" : "Owner alerts off · Tenant alerts off") : prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
-      prefs.mode==="live" ? "Live queue · Delivery depends on server settings" : "Notification queue off"}</strong>}
+      prefs.mode==="live" ? (prefs.enabled ? "Owner alerts on · Tenant texts on" : "Owner alerts off · Tenant texts on") : "Notification queue off"}</strong>}
     {prefs?.mode==="off" && !prefs.last4 && <OwnerCheck/>}
     {prefs?.last4 && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:12}}>
       <h3 style={{fontSize:16,color:"#F5F2EB"}}>Owner alerts · Mobile ending in {prefs.last4}</h3>
       <label style={{display:"flex",alignItems:"start",gap:10}}>
         <input type="checkbox" checked={!!prefs.enabled} disabled={working}
           style={{marginTop:5,accentColor:"#C9A968"}} onChange={e=>change(e.target.checked?"enable":"disable")}/>
-        I agree to optional Modus text alerts for new resident messages, maintenance tickets and replies, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
+        I agree to optional Modus text alerts for resident emergencies, unpaid rent, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
       </label>
       <p>Use Modus Messages for support. Text replies are not a support channel.{" "}
         <a style={{color:"#C9A968"}} href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a> ·{" "}
         <a style={{color:"#C9A968"}} href="/terms" target="_blank" rel="noreferrer">Terms</a></p>
       {prefs.mode==="pilot" && <button style={{padding:10,borderRadius:8}} disabled={!prefs.enabled||working}
         onClick={()=>change("test")}>Send one test to my phone</button>}
-      {prefs.tested && <p>Test delivery confirmed by carrier. Tenant activation requires separate approval.</p>}
+
+      {notice && <p role="status">{notice}</p>}
+    </div>}
+    {prefs?.tested && ["owner","live"].includes(prefs.mode) && counts && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:10}}>
+      <h3 style={{fontSize:16,color:"#F5F2EB"}}>Tenant texts · {prefs.mode==="live" ? "On" : "Off"}</h3>
+      <p>Tenants who agreed to texts are told about a new message from management, an update to their repair, and rent 3 days before it is due and on the day. Payment receipts and failed payments go by email.</p>
+      {prefs.mode==="live" ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>switchTenants(false)}>Turn off tenant texts</button>
+        : !asking ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>setAsking(true)}>Turn on tenant texts</button>
+        : <div role="group" aria-label="Confirm tenant texts" style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}}>
+            <span style={{color:"#F5F2EB"}}>Start texting {opted} {opted===1 ? "tenant" : "tenants"}?</span>
+            <button disabled={working} style={{...SWITCH,background:"#C9A968",color:"#15191F"}} onClick={()=>switchTenants(true)}>Yes, turn on</button>
+            <button disabled={working} style={SWITCH} onClick={()=>setAsking(false)}>Cancel</button>
+          </div>}
       {notice && <p role="status">{notice}</p>}
     </div>}
     {busy && <p role="status">Checking consent and delivery…</p>}

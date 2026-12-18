@@ -6,6 +6,8 @@ export const templates = Object.freeze({
   rent: "Modus: Rent reminder. Check your account at https://www.getmodusam.com. Use Messages for questions. STOP to opt out.",
   owner_ticket: "Modus: A resident submitted a maintenance ticket. Sign in at https://www.getmodusam.com to review it. STOP to opt out.",
   owner_comment: "Modus: New tenant reply on a maintenance ticket. Sign in at https://www.getmodusam.com to respond. STOP to opt out.",
+  owner_emergency: "Modus: URGENT. A resident reported a possible emergency. Sign in at https://www.getmodusam.com now. STOP to opt out.",
+  owner_unpaid: "Modus: Some rent is still unpaid this month. Sign in at https://www.getmodusam.com to see who. STOP to opt out.",
   owner_message: "Modus: New resident message. Sign in at https://www.getmodusam.com and open Messages to respond. STOP to opt out.",
 });
 
@@ -31,7 +33,7 @@ export async function dispatch(req, {env, rpc, send = fetch, now = Date.now}) {
       const job = await rpc("modus_claim_alert",{p_mode:mode,p_owner:env.MODUS_OWNER_ID,p_phone:phone});
       if (!job) break;
       if (!Object.hasOwn(templates,job.kind) || !us.test(job.phone) || job.phone===sender ||
-        (owner ? !["owner_message","owner_ticket","owner_comment"].includes(job.kind) || job.phone!==phone : pilot ? job.kind!=="test" || job.phone!==phone :
+        (owner ? !job.kind.startsWith("owner_") || job.phone!==phone : pilot ? job.kind!=="test" || job.phone!==phone :
           job.kind==="test" || job.kind.startsWith("owner_") !== (job.phone===phone))) throw Error("Unsafe claim");
       let state="unknown", messageSid=null;
       try {

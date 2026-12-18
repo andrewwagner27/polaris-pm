@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHmac } from 'node:crypto';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
+import { sendPaymentNotice } from '../supabase/functions/_shared/payment-emails.js';
 
 const PLATFORM_SECRET = 'whsec_platform_test_fixture';
 const CONNECT_SECRET  = 'whsec_connect_test_fixture';
@@ -85,6 +86,11 @@ function harness(options = {}) {
     },
     STRIPE_PAYMENT_EVENTS,
     applyStripePaymentEvent,
+    paymentNotice: async (result) => { if (options.noticeError) throw new Error('lookup failed'); return ['paid', 'failed'].includes(result.action) ? { to: 'tenant@example.invalid', subject: result.action, html: '<p>x</p>', text: 'x', idempotencyKey: `payment-${result.action}/pi_1` } : null; },
+    sendPaymentNotice: (notice, { apiKey }) => sendPaymentNotice(notice, { apiKey, wait: async () => {}, fetchImpl: async (url, init) => {
+      emailInvocations.push({ url, key: init.headers['Idempotency-Key'], body: JSON.parse(init.body) });
+      return new Response('{}', { status: emailInvocations.length <= (options.emailFailures || 0) ? 500 : 200 });
+    } }),
     stripeGetter: () => () => {},
     Response,
     console: { error() {}, warn() {} },
@@ -94,6 +100,7 @@ function harness(options = {}) {
           if (key === 'STRIPE_WEBHOOK_SECRET')         return options.noPlatformSecret  ? undefined : PLATFORM_SECRET;
           if (key === 'STRIPE_CONNECT_WEBHOOK_SECRET') return options.noConnectSecret   ? undefined : CONNECT_SECRET;
           if (key === 'STRIPE_SECRET_KEY')             return 'sk_test_fixture';
+          if (key === 'RESEND_API_KEY')                return 'resend-fixture';
           if (key === 'SUPABASE_URL')                  return 'https://fixture.supabase.co';
           if (key === 'SUPABASE_SERVICE_ROLE_KEY')     return 'service-role-fixture';
           return undefined;
@@ -367,21 +374,26 @@ test('duplicate account.updated delivery → DB update called each time (upsert-
 
 // ── Payment processing edge cases ─────────────────────────────────────────────
 
-test('payment result with action=paid triggers email notification', async () => {
-  const h = harness({
-    paymentResult: {
-      action: 'paid',
-      payment: { tenant_id: 'tenant-123', amount_cents: 150000 },
-    },
+for (const [action, type] of [['paid', 'payment_intent.succeeded'], ['failed', 'payment_intent.payment_failed']]) {
+  test(`payment ${action}: the tenant is e-mailed once, and a mail outage is retried with the same key`, async () => {
+    for (const emailFailures of [0, 2]) {
+      const h = harness({ emailFailures, paymentResult: { action, paymentIntentId: 'pi_1' } });
+      const payload = JSON.stringify(platformPaymentEvent(type));
+      const r = await h.send(payload, signPayload(payload, PLATFORM_SECRET));
+      assert.equal(r.status, 200);
+      assert.equal(h.emailInvocations.length, emailFailures + 1);
+      assert.deepEqual([...new Set(h.emailInvocations.map((e) => e.key))], [`payment-${action}/pi_1`]);
+      assert.deepEqual(h.emailInvocations[0].body.to, ['tenant@example.invalid']);
+    }
   });
-  const event = platformPaymentEvent('payment_intent.succeeded');
-  const payload = JSON.stringify(event);
-  const r = await h.send(payload, signPayload(payload, PLATFORM_SECRET));
-  assert.equal(r.status, 200);
-  assert.equal(h.emailInvocations.length, 1);
-  assert.equal(h.emailInvocations[0].name, 'send-email');
-  assert.equal(h.emailInvocations[0].body.type, 'payment_received');
-  assert.equal(h.emailInvocations[0].body.amount, 1500);
+}
+
+test('a mail or lookup problem never makes Stripe repeat a recorded payment', async () => {
+  for (const options of [{ emailFailures: 9 }, { noticeError: true }]) {
+    const h = harness({ ...options, paymentResult: { action: 'failed', paymentIntentId: 'pi_1' } });
+    const payload = JSON.stringify(platformPaymentEvent('payment_intent.payment_failed'));
+    assert.equal((await h.send(payload, signPayload(payload, PLATFORM_SECRET))).status, 200);
+  }
 });
 
 test('payment result with action=recorded (not paid) → no email', async () => {

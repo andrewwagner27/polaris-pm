@@ -1,8 +1,8 @@
 import { rejectIfIsolated } from "./_lib/deployEnv.js";
 import Stripe from "stripe";
 import { supabaseAdmin as supabase } from "./_lib/auth.js";
-import { sendEmail } from "./_lib/email.js";
-import { escapeHtml } from "../src/lib/emailSafety.js";
+import { sendEmailReliably } from "./_lib/email.js";
+import { paymentNotice } from "../supabase/functions/_shared/payment-emails.js";
 import { applyStripePaymentEvent, stripeGetter, STRIPE_PAYMENT_EVENTS } from "../supabase/functions/_shared/stripe-events.js";
 
 
@@ -51,81 +51,14 @@ export default async function handler(req, res) {
     }
   }
 
-  if (result?.action === "failed") {
-    const { data: payment } = await supabase.from("payments")
-      .select("tenant_id, amount_cents, tenants(name, email, phone)")
-      .eq("stripe_payment_intent_id", result.paymentIntentId)
-      .single();
-
-    if (payment?.tenants?.email) {
-      const firstName = (payment.tenants.name || "Resident").split(" ")[0];
-      const dollars = ((payment.amount_cents || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
-      await sendEmail({
-        to: payment.tenants.email,
-        subject: `Payment failed — $${dollars}`,
-        html: `
-          <div style="background:#0A0B0D;padding:32px 20px;font-family:'Helvetica Neue',sans-serif;">
-            <div style="background:#111316;border:1px solid #252930;border-radius:12px;max-width:560px;margin:0 auto;overflow:hidden;">
-              <div style="padding:24px 32px 20px;border-bottom:1px solid #252930;">
-                <p style="margin:0;font-size:11px;font-weight:600;color:#5C6270;letter-spacing:0.16em;text-transform:uppercase;">MODUS PROPERTY MANAGEMENT</p>
-                <h2 style="margin:8px 0 0;font-size:22px;font-weight:400;color:#EDEAE2;font-family:Georgia,serif;">Payment Failed</h2>
-              </div>
-              <div style="padding:24px 32px;">
-                <p style="color:#9095A0;font-size:14px;margin:0 0 20px;">Hi ${escapeHtml(firstName)}, your rent payment of <strong style="color:#EDEAE2;">$${dollars}</strong> could not be processed.</p>
-                <p style="color:#9095A0;font-size:14px;margin:0 0 24px;">This can happen when a bank account has insufficient funds or is closed. Please log in and try again with another payment method, or contact your property manager.</p>
-                <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">Try again →</a>
-              </div>
-              <div style="padding:16px 32px;border-top:1px solid #252930;">
-                <p style="margin:0;font-size:11px;color:#5C6270;">Modus Property Management · Lakewood, OH</p>
-              </div>
-            </div>
-          </div>
-        `,
-      });
+  // The payment is already recorded; an e-mail problem is logged and never makes Stripe repeat the event.
+  try {
+    const notice = await paymentNotice(result, supabase);
+    if (notice) {
+      const sent = await sendEmailReliably(notice);
+      if (!sent.ok) console.error("[stripe-webhook] tenant e-mail not confirmed:", sent.result, sent.error);
     }
-  }
-
-  if (result?.action === "paid") {
-    // Get tenant info for receipt email
-    const { data: payment } = await supabase.from("payments")
-      .select("tenant_id, amount_cents, tenants(name, email)")
-      .eq("stripe_payment_intent_id", result.paymentIntentId)
-      .single();
-
-    if (payment?.tenants?.email) {
-      await sendEmail({
-          to: payment.tenants.email,
-          subject: `✓ Rent payment confirmed — $${((payment.amount_cents || 0) / 100).toLocaleString()}`,
-          html: `
-            <div style="background:#0A0B0D;padding:32px 20px;font-family:'Helvetica Neue',sans-serif;">
-              <div style="background:#111316;border:1px solid #252930;border-radius:12px;max-width:560px;margin:0 auto;overflow:hidden;">
-                <div style="padding:24px 32px 20px;border-bottom:1px solid #252930;">
-                  <p style="margin:0;font-size:11px;font-weight:600;color:#5C6270;letter-spacing:0.16em;text-transform:uppercase;">MODUS PROPERTY MANAGEMENT</p>
-                  <h2 style="margin:8px 0 0;font-size:22px;font-weight:400;color:#EDEAE2;font-family:Georgia,serif;">Payment Confirmed</h2>
-                </div>
-                <div style="padding:24px 32px;">
-                  <p style="color:#9095A0;font-size:14px;margin:0 0 20px;">Hi ${escapeHtml(payment.tenants.name)}, your rent payment has been received.</p>
-                  <div style="background:#181C21;border-radius:8px;padding:16px;margin-bottom:24px;">
-                    <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #252930;">
-                      <span style="font-size:13px;color:#9095A0;">Amount</span>
-                      <span style="font-size:13px;font-weight:600;color:#72B02A;">$${((payment.amount_cents || 0) / 100).toLocaleString()}</span>
-                    </div>
-                    <div style="display:flex;justify-content:space-between;padding:8px 0;">
-                      <span style="font-size:13px;color:#9095A0;">Date</span>
-                      <span style="font-size:13px;color:#EDEAE2;">${new Date().toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}</span>
-                    </div>
-                  </div>
-                  <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">View payment history →</a>
-                </div>
-                <div style="padding:16px 32px;border-top:1px solid #252930;">
-                  <p style="margin:0;font-size:11px;color:#5C6270;">Modus Property Management · Columbus, OH</p>
-                </div>
-              </div>
-            </div>
-          `,
-      });
-    }
-  }
+  } catch (err) { console.error("[stripe-webhook] tenant e-mail failed:", err.message); }
 
   return res.status(200).json({ received: true });
 }

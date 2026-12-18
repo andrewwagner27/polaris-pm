@@ -21,6 +21,7 @@ import { managementRecipients } from "./recipients.js";
 import { isDrastic, propertyManagerEmails } from "./escalationAudience.js";
 import { sendEmailReliably, payloadKey } from "./email.js";
 import { sendEmergencySms, smsBody } from "./emergencySms.js";
+import { ownerAlert } from "./ownerAlert.js";
 import { sendSms } from "./sms.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
@@ -192,6 +193,8 @@ export async function maintenanceCreated({ db, send, sms = sendEmergencySms, env
   // Residual race (documented): two requests overlapping within milliseconds could both pass this check;
   // the tenant window above and the single call from the form keep that to an edge case.
   let smsStatus = null;
+  // Same event as the database's own alert for a ticket marked urgent, so one ticket is one text.
+  if (emergency) await ownerAlert({ db, kind: "owner_emergency", event: `maintenance_requests:${t.id}`, tenantId: t.tenant_id });
   if (emergency && !notes.some((c) => String(c.body || "").startsWith(SMS_NOTE))) {
     const v = ticketView(t);
     const smsArgs = { env, body: smsBody(["[Modus] EMERGENCY maintenance", String(emergency.kind).replace(/_/g, " "), [v.propertyName, v.unitNumber && `Unit ${v.unitNumber}`].filter(Boolean).join(" "), v.tenantName, v.title, `${APP_URL}/landlord/maintenance`]) };

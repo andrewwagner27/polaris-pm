@@ -23,9 +23,11 @@ export async function ownerDispatch(req,res,db,env){
     await rpc("bind_owner_alerts",{s:binding.test,mobile});
     return res.json({bound:true});
   }
+  // The owner's switch in Settings (modus_tenant_texts) decides: "live" also sends tenant texts, anything else only the owner's.
+  const live=binding.mode==="live";
   const response=await dispatch(new Request("https://localhost",{method:"POST",headers:{authorization:"Bearer "+token}}),
     {rpc,env:{...env,LANDLORD_PHONE:mobile,TWILIO_FROM_NUMBER:sender,TWILIO_ACCOUNT_SID:env.TWILIO_ACCOUNT_SID.trim(),
-      TWILIO_AUTH_TOKEN:env.TWILIO_AUTH_TOKEN.trim(),MODUS_OWNER_ID:binding.owner,MODUS_ALERT_MODE:"owner",
-      TWILIO_ENABLED:"true",TENANT_SMS_ENABLED:"false",ALERT_CRON_SECRET:token}});
+      TWILIO_AUTH_TOKEN:env.TWILIO_AUTH_TOKEN.trim(),MODUS_OWNER_ID:binding.owner,MODUS_ALERT_MODE:live?"live":"owner",
+      TWILIO_ENABLED:"true",TENANT_SMS_ENABLED:String(live),ALERT_CRON_SECRET:token}});
   return res.status(response.status).json(await response.json());
 }

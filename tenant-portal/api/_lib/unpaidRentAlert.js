@@ -5,6 +5,7 @@
 // Roommates share one balance, so each unit appears once. Never throws.
 
 import { deliverToManagement } from "./maintenanceNotify.js";
+import { ownerAlert } from "./ownerAlert.js";
 import { escapeHtml, APP_URL } from "../../src/lib/emailSafety.js";
 
 const usd = (cents) => `$${(cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -20,7 +21,7 @@ export async function unpaidRent(db) {
     if (dueErr || !due) { unchecked++; continue; }
     const cents = Number(due.payable_cents) || 0;
     if (!due.ledger_active || cents <= 0) continue;
-    const u = units.get(t.unit_id) || { unit: t.units?.unit_number || "?", propertyId: t.units?.property_id || null, property: t.units?.properties?.name || "", names: [], cents: 0 };
+    const u = units.get(t.unit_id) || { unit: t.units?.unit_number || "?", propertyId: t.units?.property_id || null, property: t.units?.properties?.name || "", names: [], cents: 0, tenantId: t.id };
     u.names.push(t.name || "Tenant");
     u.cents = Math.max(u.cents, cents);
     units.set(t.unit_id, u);
@@ -44,6 +45,7 @@ export async function sendUnpaidRentAlert({ db, send, env, month, retryDelayMs }
     const byProperty = new Map();
     for (const u of units) byProperty.set(u.propertyId, [...(byProperty.get(u.propertyId) || []), u]);
     if (!units.length && unchecked) byProperty.set(null, []);
+    if (units.length) await ownerAlert({ db, kind: "owner_unpaid", event: `unpaid-rent:${month}`, tenantId: units[0].tenantId });
     const results = [];
     for (const [propertyId, list] of byProperty) {
       results.push(await deliverToManagement({ db, send, env, propertyId, ownerToo: true, key: `unpaid-rent:${month}:${propertyId || "none"}`, label: "unpaid rent", retryDelayMs, email: unpaidRentEmail(list, unchecked) }));

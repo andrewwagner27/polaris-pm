@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyStripeSignature } from "../_shared/security.ts";
+import { paymentNotice, sendPaymentNotice } from "../_shared/payment-emails.js";
 import { applyStripePaymentEvent, stripeGetter, STRIPE_PAYMENT_EVENTS } from "../_shared/stripe-events.js";
 
 // Destination-charge webhook architecture (two registered Stripe endpoints):
@@ -113,15 +114,12 @@ serve(async (req) => {
       console.error("[stripe-webhook]", event.type, (err as Error).message);
       return new Response("Processing failed", { status: 500 });   // Stripe retries; handling is idempotent
     }
-    const payment = result.action === "paid" ? result.payment : null;
-    if (payment) {
-      await supabase.functions.invoke("send-email", {
-        body: {
-          type: "payment_received",
-          tenant_id: payment.tenant_id,
-          amount: payment.amount_cents / 100,
-        }
-      });
+    // The payment is already recorded; an e-mail problem is logged and never makes Stripe repeat the event.
+    try {
+      const notice = await paymentNotice(result, supabase);
+      if (notice) await sendPaymentNotice(notice, { apiKey: Deno.env.get("RESEND_API_KEY") });
+    } catch (err) {
+      console.error("[stripe-webhook] tenant e-mail failed:", (err as Error).message);
     }
   }
 
