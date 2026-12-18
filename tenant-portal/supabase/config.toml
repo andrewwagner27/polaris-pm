@@ -4,3 +4,7 @@ verify_jwt = false
 
 [functions.send-sms]
 verify_jwt = true
+
+# Dedicated random cron bearer checked before calling any RPC.
+[functions.dispatch-alerts]
+verify_jwt = false

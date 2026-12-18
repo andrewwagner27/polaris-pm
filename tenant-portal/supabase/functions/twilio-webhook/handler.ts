@@ -30,6 +30,7 @@ export type Deps = {
   accountSid?: string;
   senderNumber?: string;
   allowReplies?: boolean;
+  notificationsOnly?: boolean;
   /** Route inbound SMS to the right message thread */
   routeInbound: (params: {
     from: string;    // E.164
@@ -56,7 +57,7 @@ const STOP_WORDS  = new Set(["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT
 const START_WORDS = new Set(["START","YES","UNSTOP"]);
 const HELP_WORDS  = new Set(["HELP","INFO"]);
 
-const HELP_TEXT = "Modus PM: Reply STOP to unsubscribe. Standard msg rates apply. Contact your property manager at getmodusam.com.";
+const HELP_TEXT = "Modus PM: For support, sign in at https://www.getmodusam.com and open Messages. Reply STOP to unsubscribe. Standard msg rates apply.";
 
 function twimlOk(body?: string): Response {
   const xml = body
@@ -174,7 +175,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   }
 
   // Compliance: STOP / START / HELP keywords
-  if (STOP_WORDS.has(keyword)) {
+  if (STOP_WORDS.has(keyword) || (deps.notificationsOnly &&
+      /\b(stop|unsubscribe|opt[ -]?out|remove me|no more (texts?|messages?)|do not (text|message)|don['’]?t (text|message)|cancel|revoke)\b/i.test(body))) {
     await deps.recordOptOut(from);
     // No TwiML reply — Twilio's carrier-level STOP handling already replied
     return twimlOk();
@@ -184,6 +186,9 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     await deps.recordOptIn(from);
     return twimlOk();
   }
+
+  // Provider-managed HELP and one-way alerts. Never create a support thread from a text.
+  if (deps.notificationsOnly) return twimlOk();
 
   if (HELP_WORDS.has(keyword)) {
     // Still persist the HELP message in the conversation

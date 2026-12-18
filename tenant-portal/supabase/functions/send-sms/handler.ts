@@ -146,7 +146,10 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
 
   if (willSend) {
     try {
-      const result = await deps.sendViaTwilio({ to: tenant.phone_e164, body: trimmedBody });
+      const result = await deps.sendViaTwilio({
+        to: tenant.phone_e164,
+        body: "Modus: New message. Sign in at https://www.getmodusam.com and open Messages to read or reply. Text replies aren't monitored. STOP to opt out.",
+      });
       messageSid = result.sid;
       finalStatus = "queued";
     } catch (err) {

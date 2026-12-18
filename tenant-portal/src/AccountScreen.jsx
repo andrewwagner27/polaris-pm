@@ -190,7 +190,8 @@ export default function AccountScreen() {
                         {savedPhone && <strong style={{display:"block"}}>Saved number ending in {savedPhone.replace(/\D/g,"").slice(-4)}</strong>}
                         {smsConsent
                           ? "You opted in to Modus texts. Reply STOP to unsubscribe or HELP for help."
-                          : "Optional Modus texts about property messages, maintenance and rent at your saved mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help."}
+                          : "I agree to optional Modus text alerts about new messages, maintenance updates and rent reminders at my saved mobile number. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help."}
+                        {" "}Use Modus Messages for questions. Text replies are not a support channel.
                         {" "}<a href="/privacy" target="_blank" rel="noopener noreferrer">Privacy policy</a> · <a href="/terms" target="_blank" rel="noopener noreferrer">Terms</a>
                         {smsError && <div role="alert" style={{color:C.red}}>{smsError}</div>}
                         {needsPhone && <div role="status" style={{color:C.amber,marginTop:6}}>

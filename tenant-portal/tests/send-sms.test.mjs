@@ -214,11 +214,13 @@ test("concurrent duplicate: second concurrent request gets 409 without Twilio", 
 
 // -- Body truncation ----------------------------------------------------------
 
-test("body > 1600 chars is truncated before send", async () => {
+test("long private messages stay out of the SMS notification", async () => {
   const longBody = "x".repeat(2000);
   const deps = mockDeps();
   await handle(makeReq({ tenant_id: TENANT.tenant_id, body: longBody, idempotency_key: "k-trunc" }), deps);
-  assert.equal(deps._calls.twilio[0].body.length, 1600);
+  assert.ok(deps._calls.twilio[0].body.length <= 160);
+  assert.doesNotMatch(deps._calls.twilio[0].body, /xxx/);
+  assert.match(deps._calls.twilio[0].body, /open Messages/);
 });
 
 // -- Non-POST -----------------------------------------------------------------

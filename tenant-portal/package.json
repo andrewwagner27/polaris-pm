@@ -31,6 +31,7 @@
     "stripe": "^22.2.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.65.2",
     "@types/react": "^19.2.14",

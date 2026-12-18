@@ -9,6 +9,7 @@ import { NotifyError } from "./maintenanceNotify.js";
 
 export async function smsEscalate({ db, env, caller, body }) {
   if (!isLandlord(caller)) throw new NotifyError(403, "Landlord access required");
+  if (env.MODUS_ALERT_MODE) throw new NotifyError(409, "Alerts are managed by the notification queue");
 
   const accountSid = env.TWILIO_ACCOUNT_SID;
   const authToken  = env.TWILIO_AUTH_TOKEN;
