@@ -1,4 +1,5 @@
 import { normalizeTenantPhone, passwordIssue, savedSetupStep } from "./lib/tenantSetup";
+import { saveTenantDetails } from "./lib/onboardingSave";
 import { useState, useEffect, useId, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
@@ -272,11 +273,7 @@ export default function TenantOnboarding() {
     setLoading(true); setError("");
     try {
       if (linkedTenantId) {
-        const { data: fnData, error: fnError } = await supabase.functions.invoke("update-tenant-onboarding", {
-          body: { tenant_id: linkedTenantId, name, phone: normalizedPhone },
-        });
-        if (fnError) throw new Error(fnError.message || "Tenant details were not saved");
-        if (fnData?.error) throw new Error(fnData.error);
+        await saveTenantDetails(supabase, { tenant_id: linkedTenantId, name, phone: normalizedPhone });
         if (smsConsentOnboarding) {
           const consent = await supabase.rpc("set_my_sms_consent", {
             p_tenant: linkedTenantId, p_enabled: true, p_phone: normalizedPhone, p_method: "onboarding",
@@ -284,11 +281,11 @@ export default function TenantOnboarding() {
           if (consent.error || consent.data !== true) throw new Error("Text preferences could not be saved. Check your mobile number or uncheck texts to continue.");
         }
       }
-      if (await saveStep({ data: { full_name: name, phone: normalizedPhone } })) throw new Error("Progress was not saved");
+      if (await saveStep({ data: { full_name: name, phone: normalizedPhone } })) throw new Error("Your progress was not saved. Please try again.");
       setPhone(normalizedPhone);
     } catch (err) {
       console.error("[onboarding] handlePersonalInfo failed:", err?.message || err);
-      setError("We couldn’t save your information. Please try again." + (err?.message ? ` (${err.message})` : ""));
+      setError(`We couldn’t save your information. ${err?.message || "Please try again."}`);
     } finally { setLoading(false); }
   }
 
@@ -361,15 +358,12 @@ export default function TenantOnboarding() {
     setLoading(true); setError("");
     try {
       if (linkedTenantId) {
-        const { data: fnData, error: fnError } = await supabase.functions.invoke("update-tenant-onboarding", {
-          body: { tenant_id: linkedTenantId, emergency_contact_name: ecName.trim(), emergency_contact_phone: normalizedPhone, emergency_contact_relationship: ecRelationship },
-        });
-        if (fnError || fnData?.error) throw new Error(fnError?.message || fnData?.error || "Emergency contact was not saved");
+        await saveTenantDetails(supabase, { tenant_id: linkedTenantId, emergency_contact_name: ecName.trim(), emergency_contact_phone: normalizedPhone, emergency_contact_relationship: ecRelationship });
       }
-      if (await saveStep()) throw new Error("Progress was not saved");
+      if (await saveStep()) throw new Error("Your progress was not saved. Please try again.");
     } catch (err) {
       console.error("[onboarding] handleEmergencyContact failed:", err?.message || err);
-      setError("We couldn’t save your emergency contact. Please try again.");
+      setError(`We couldn’t save your emergency contact. ${err?.message || "Please try again."}`);
     } finally { setLoading(false); }
   }
 
