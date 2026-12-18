@@ -2,12 +2,17 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, corsHeaders, getCaller, json } from "../_shared/security.ts";
 
 const MAX_AMOUNT_CENTS = 10_000_000; // $100,000 sanity cap
+// Stripe remembers an Idempotency-Key for at least 24 hours. Past that, resending it could create a second charge.
+const REPLAY_WINDOW_MS = 23 * 60 * 60 * 1000;
+const UNCONFIRMED = "We couldn't confirm your payment with Stripe. Wait a minute, then submit the same amount from the same account again. You won't be charged twice.";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
 
   let idempotencyKey: string | null = null;
+  // True once Stripe may have received the charge. From then on only a definite refusal releases the payment slot.
+  let sentToStripe = false;
   const supabase = adminClient();
 
   try {
@@ -167,6 +172,13 @@ serve(async (req) => {
     if (!tokenRows[0].is_new && tokenRows[0].context !== tokenContext) {
       return json(req, { error: "A payment is already being processed. Please wait and check your payment history before trying again." }, 409);
     }
+    if (!tokenRows[0].is_new) {
+      const { data: slot } = await supabase.from("payment_idempotency_tokens").select("created_at").eq("id", idempotencyKey).maybeSingle();
+      if (!slot?.created_at || Date.now() - new Date(slot.created_at).getTime() > REPLAY_WINDOW_MS) {
+        idempotencyKey = null;
+        return json(req, { error: "An earlier payment is still unconfirmed. Do not pay again. Contact your property manager." }, 409);
+      }
+    }
     // The balance above was read before this request held the payment slot. A co-tenant's payment can complete in
     // between (its payments row is written before its slot is released), so two $1,000 payments could both pass a
     // $1,500 check. Re-read now that the slot is ours; only a new slot needs it (a reused slot is the same request).
@@ -202,29 +214,35 @@ serve(async (req) => {
       params["metadata[platform_fee_cents]"] = String(platformFee);
     }
 
-    const paymentRes = await fetch("https://api.stripe.com/v1/payment_intents", {
+    // A dropped connection or a Stripe 5xx doesn't say whether the charge was made. The same Idempotency-Key returns
+    // the original result, so ask again; if it is still unknown, the slot stays 'pending' and a later try replays it.
+    const submitCharge = () => fetch("https://api.stripe.com/v1/payment_intents", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${stripeSecretKey}`,
         "Content-Type": "application/x-www-form-urlencoded",
-        "Idempotency-Key": idempotencyKey,
+        "Idempotency-Key": idempotencyKey as string,
       },
       body: new URLSearchParams(params),
     });
-
-    // Guard against non-JSON Stripe responses (HTML error page during outage,
-    // truncated body). We don't know if the charge was created, so keep the token
-    // 'pending' — the client's "do not pay again" message prevents a double charge.
-    let paymentIntent: Record<string, unknown>;
-    try {
-      paymentIntent = await paymentRes.json();
-    } catch {
-      console.error("[create-payment-intent] non-JSON Stripe response", paymentRes.status);
-      return json(req, { error: "Your payment was submitted, but the response was unreadable. Do not pay again. Contact your property manager." }, 503);
+    let paymentIntent: Record<string, any> | null = null;
+    let paymentStatus = 0;
+    sentToStripe = true;
+    for (let attempt = 0; attempt < 3 && !paymentIntent; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+      try {
+        const paymentRes = await submitCharge();
+        paymentStatus = paymentRes.status;
+        const body = await paymentRes.json();
+        if (paymentRes.status < 500 && paymentRes.status !== 409 && body?.error?.type !== "idempotency_error") paymentIntent = body;
+      } catch (err) {
+        console.error("[create-payment-intent] no usable Stripe answer", paymentStatus, (err as Error).message);
+      }
     }
-    if (!paymentRes.ok || paymentIntent.error) {
+    if (!paymentIntent) return json(req, { error: UNCONFIRMED }, 503);
+    if (paymentStatus >= 400 || paymentIntent.error) {
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
-      throw new Error(paymentIntent.error?.message || "Payment could not be submitted");
+      return json(req, { error: paymentIntent.error?.message || "Payment could not be submitted" }, 400);
     }
     if (!paymentIntent.id || !["processing", "succeeded"].includes(paymentIntent.status)) {
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
@@ -316,6 +334,10 @@ serve(async (req) => {
     });
 
   } catch (err) {
+    if (sentToStripe) {
+      console.error("[create-payment-intent] failed after submitting", (err as Error).message);
+      return json(req, { error: UNCONFIRMED }, 503);
+    }
     if (idempotencyKey) {
       try {
         await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);

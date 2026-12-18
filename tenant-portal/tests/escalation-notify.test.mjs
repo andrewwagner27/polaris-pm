@@ -91,7 +91,7 @@ function from(table) {
   return b;
 }
 supabaseAdmin.from = from;
-supabaseAdmin.rpc = async () => ({ data: { ledger_active: false }, error: null });
+supabaseAdmin.rpc = async (fn) => ({ data: fn === "a2_generate_charges" ? [] : { ledger_active: false }, error: null });
 const logins = { "mgr-1": "manager@example.com", "mgr-2": "other.manager@example.com" };
 supabaseAdmin.auth.admin = { getUserById: async (id) => (logins[id] ? { data: { user: { id, email: logins[id] } }, error: null } : { data: { user: null }, error: { message: "not found" } }) };
 supabaseAdmin.auth.getUser = async () => ({ data: { user: { id: U } }, error: null });
