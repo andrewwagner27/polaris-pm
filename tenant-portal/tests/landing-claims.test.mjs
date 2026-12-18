@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { contrast } from "../src/lib/tokens.js";
 
 const src = readFileSync(new URL("../src/LandingPage.jsx", import.meta.url), "utf8");
 // Visible copy only (drop the CSS block and comments).
@@ -25,36 +26,65 @@ test("no invented metrics, customer claims or testimonials", () => {
   }
 });
 
-test("homepage identifies its sample data and uses the resident screenshot", () => {
-  assert.match(src, /Three steps from a sample portfolio/);
-  assert.match(src, /import residentScreenshot from "\.\/assets\/demo-resident-home\.webp"/);
-  assert.match(src, /<img src=\{residentScreenshot\}[^>]+alt=/);
+test("homepage product visuals are labelled as sample data", () => {
+  assert.match(src, /aria-label="Sample Owner Overview"/);
+  assert.match(src, /<strong>Owner Overview<\/strong><span>Sample portfolio<\/span>/);
+  assert.match(src, /aria-label=\{"Sample " \+ item\.head\.toLowerCase\(\)\}/);
+  assert.match(src, /<strong>\{item\.head\}<\/strong><span>Sample data<\/span>/);
+  assert.equal((src.match(/<figure className="mx-frame"/g) || []).length, 2, "every product frame is one of the two labelled ones");
   assert.match(src, /<img src=\{aboutRowhouses\}[^>]+alt=/);
 });
 
+test("hero stays short: one headline of 5 to 7 words, one sentence of 12 words or fewer, one CTA pair", () => {
+  const hero = src.slice(src.indexOf('<section className="mx-hero"'), src.indexOf('<section className="mx-proof"'));
+  const words = (re) => { const m = [...hero.matchAll(re)]; assert.equal(m.length, 1, String(re)); return m[0][1].trim().split(/\s+/).length; };
+  const headline = words(/<h1[^>]*><span>([^<]+)<\/span><\/h1>/g);
+  assert.ok(headline >= 5 && headline <= 7, "headline has " + headline + " words");
+  assert.ok(words(/<p className="mx-sub">([^<]+)<\/p>/g) <= 12);
+  assert.deepEqual([...hero.matchAll(/className="lp-btn [^"]+" href="([^"]+)">([^<]+)</g)].map((m) => [m[1], m[2]]),
+    [["#request-access", "Request Access"], ["#maintenance-tour", "See how it works"]]);
+});
+
 test("interactive homepage and access form are connected through the existing routes", () => {
-  assert.match(src, /See what needs your attention across your rentals\./);
-  assert.match(src, /<PortfolioWalkthrough\/>/);
+  assert.match(src, /<RepairWalkthrough\/>/);
   assert.match(src, /id="maintenance-tour"[^>]+aria-labelledby="maintenance-tour-title"/);
   assert.match(src, /id="request-access"[^>]+aria-labelledby="mx-pilot-title"/);
   assert.match(src, /<ContactModus pilot\/>/);
   assert.match(src, /fetch\("\/api\/contact"/);
-  assert.match(src, /mx-walkthrough-slide\[data-active=false\]\{visibility:hidden\}/);
   assert.match(src, /href="\/login" onClick=\{go\("\/login"\)\}>Resident login/);
 });
 
-test("mobile header: accessible menu button holds both logins; desktop links hide on phones", () => {
+test("repair walkthrough is an accessible tab set; hidden panels leave the tab order", () => {
+  assert.match(src, /role="tablist" aria-labelledby="maintenance-tour-title" onKeyDown=\{onKeyDown\}/);
+  assert.match(src, /role="tab" id=\{"tour-tab-" \+ item\.key\} aria-controls=\{"tour-panel-" \+ item\.key\} aria-selected=\{index === step\}/);
+  assert.match(src, /role="tabpanel" id=\{"tour-panel-" \+ item\.key\} aria-labelledby=\{"tour-tab-" \+ item\.key\}/);
+  for (const key of ["ArrowRight", "ArrowLeft", "Home", "End"]) assert.ok(src.includes(key + ":"), key);
+  assert.match(src, /\.mx-panel\[data-active=false\] \{ visibility: hidden;/);
+});
+
+test("header: accessible phone menu and desktop login menu both hold every login; desktop links hide on phones", () => {
   assert.match(src, /className="lp-burger" aria-label="Menu" aria-expanded=\{menuOpen\} aria-controls="lp-menu"/);
-  assert.match(src, /<div id="lp-menu"[^>]*>\s*<a href="\/landlord\/login"[^>]*>Landlord login<\/a>\s*<a href="\/login"[^>]*>Tenant login<\/a>/);
+  assert.match(src, /<div id="lp-menu"[^>]*>\s*<a href="\/landlord\/login"[^>]*>Owner login<\/a>\s*<a href="\/manager\/login"[^>]*>Property Manager login<\/a>\s*<a href="\/login"[^>]*>Resident login<\/a>/);
   assert.match(src, /if \(e\.key === "Escape"\) \{ setMenuOpen\(false\); menuBtn\.current\?\.focus\(\); \}/);
-  assert.match(src, /@media \(max-width: 720px\) \{ \.lp-nav-desktop \{ display: none; \} \.lp-burger \{ display: flex; \} \}/);
+  assert.match(src, /aria-expanded=\{loginOpen\} aria-controls="lp-login-links"/);
+  assert.match(src, /<div id="lp-login-links"[^>]*>\s*<a href="\/landlord\/login"[^>]*>Owner<\/a>\s*<a href="\/manager\/login"[^>]*>Property Manager<\/a>\s*<a href="\/login"[^>]*>Resident<\/a>/);
+  assert.match(src, /if \(e\.key === "Escape"\) \{ setLoginOpen\(false\); loginBtn\.current\?\.focus\(\); \}/);
+  assert.match(src, /@media \(max-width: 720px\) \{ \.lp-nav-desktop, \.lp-login \{ display: none; \} \.lp-burger \{ display: flex; \}/);
   assert.match(src, /\.lp-burger \{ display: none; width: 44px; height: 44px;/);
 });
 
-test("layout collapses on phones and respects reduced motion", () => {
-    assert.match(src, /\.mx-hero-inner\{grid-template-columns:1fr/);
-  assert.match(src, /\.lp-cta \.lp-btn \{ flex: 1 1 100%; \}/);
-  assert.match(src, /\.lp-split, \.lp-split-rev \{ grid-template-columns: minmax\(0, 1fr\);/);
-  assert.match(src, /@media \(prefers-reduced-motion: reduce\)/);
+test("layout collapses on phones, keeps the CTA pair side by side, and respects reduced motion", () => {
+  const phones = src.slice(src.indexOf("/* Phones */"), src.indexOf("/* Entrance"));
+  assert.match(phones, /\.mx-overview \{ grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(phones, /\.lp-cta \.lp-btn \{ flex: 1 1 0; min-width: 0;/);
+  assert.match(phones, /\.lp-about-hero-grid, \.lp-about-perspectives \{ grid-template-columns: 1fr; \}/);
+  assert.match(src, /@media \(prefers-reduced-motion: reduce\) \{ \.lp, \.lp \*, \.lp \*::before, \.lp \*::after \{ animation: none !important; transition: none !important; \} \}/);
 });
 
+test("light theme text colours are AA on both canvases and the gold buttons are gone", () => {
+  const hex = (name) => src.match(new RegExp("\\b" + name + ' = "(#[0-9A-F]{6})"'))[1];
+  for (const bg of ["WHITE", "ALABASTER"]) for (const fg of ["INK", "SLATE"]) {
+    assert.ok(contrast(hex(fg), hex(bg)) >= 4.5, fg + " on " + bg);
+  }
+  assert.doesNotMatch(src, /#C7A86C|#C9A968|#7A5C12|lp-btn-gold/i);
+});

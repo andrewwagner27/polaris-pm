@@ -1,46 +1,131 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import aboutRowhouses from "./assets/about-rowhouses.webp";
-import residentScreenshot from "./assets/demo-resident-home.webp";
 
-// Marketing page. The owner preview uses sample data and the resident visual uses the approved demo asset.
-// About and FAQ describe online payments only
-// where enabled. The homepage makes no availability claim (tests/landing-claims.test.mjs).
-const INK = "#0E1116", INK2 = "#161A21", INK3 = "#1E232C", LINE = "#262B33";
-const IVORY = "#F5F3EE", WHITE = "#FFFFFF", PAPER_LINE = "#E7E2D8";
-const GOLD = "#C7A86C", GOLD_DEEP = "#7A5C12";
-const TXT = "#F5F2EB", TXT2 = "#B7BBC4", TXT3 = "#9298A3";
-const DARK_TXT = "#18181B", DARK_TXT2 = "#52525B";
+// Public marketing pages (home, About, FAQ, Contact): light theme, scoped to .lp so the signed-in portals are untouched.
+// Every product visual on the home page is a drawn example with sample data, never a real tenant or building.
+// About and FAQ describe online payments only where enabled. The homepage makes no availability claim
+// (tests/landing-claims.test.mjs).
+const INK = "#111111", SLATE = "#52525B", HAIRLINE = "#E4E4E7", ALABASTER = "#F4F4F5", WHITE = "#FFFFFF";
 
-function ModusMark({ size = 28 }) {
+function Wordmark() {
   return (
-    <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <path d="M6 33V10L20 27L34 10V33" stroke={GOLD} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M6 10L20 27L34 10" stroke="rgba(199,168,108,0.45)" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-    </svg>
-  );
-}
-
-function Wordmark({ dark = true }) {
-  return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
-      <ModusMark/>
-      <span style={{ fontFamily: "var(--m-font-brand)", fontSize: 18, fontWeight: 600, letterSpacing: "0.12em", color: dark ? TXT : DARK_TXT }}>MODUS</span>
+    <span className="lp-wordmark">
+      <svg width="26" height="26" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <path d="M6 33V10L20 27L34 10V33" stroke={INK} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+      <span>MODUS</span>
     </span>
   );
 }
 
-const Icon = ({ d, size = 22, color = GOLD }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d}/></svg>
-);
-const ICONS = {
-  organize: "M4 5h16M4 12h16M4 19h10",
-  respond:  "M13 3L4 14h7l-1 7 9-11h-7l1-7z",
-  control:  "M12 3l8 4v5c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V7l8-4zM9 12l2 2 4-4",
-  building: "M4 21V8l8-5 8 5v13M9 21v-6h6v6M8 11h.01M16 11h.01",
-};
+// ── Home ──────────────────────────────────────────────────────────────────────────────────────────────────
+function OwnerOverview() {
+  return (
+    <figure className="mx-frame" aria-label="Sample Owner Overview">
+      <figcaption className="mx-frame-head"><strong>Owner Overview</strong><span>Sample portfolio</span></figcaption>
+      <div className="mx-overview">
+        <dl className="mx-metrics">
+          <div><dt>Units occupied</dt><dd>11 / 12</dd></div>
+          <div><dt>Open repairs</dt><dd>5</dd></div>
+        </dl>
+        <div className="mx-rows">
+          <div className="mx-row"><div><strong>Kitchen sink leak</strong><small>Unit 04 · Quote received</small></div><span className="mx-status mx-status-act">Needs approval</span></div>
+          <div className="mx-row"><div><strong>Rent payment</strong><small>Unit 07 · Bank transfer</small></div><span className="mx-status">Processing</span></div>
+        </div>
+      </div>
+    </figure>
+  );
+}
 
-// ── Product mockups (decorative; the real screens are behind sign-in) ─────────────────────────────────────
+const WALKTHROUGH = [
+  { key: "report", tab: "Resident reports", title: "One clear report.", body: "Residents describe the issue and can add photos.",
+    head: "Maintenance request", lines: [["Issue", "Kitchen sink leak"], ["Location", "Unit 04"], ["Details", "Water pools under the sink"]], status: "Submitted" },
+  { key: "review", tab: "You review", title: "You approve the quote.", body: "See the request and the price before work begins.",
+    head: "Contractor quote", lines: [["Job", "Replace sink drain"], ["Location", "Unit 04"], ["Quote", "$185"]], status: "Needs approval", act: true },
+  { key: "resident", tab: "Resident sees", title: "Everyone sees what’s next.", body: "The scheduled date appears in the resident portal.",
+    head: "Repair update", lines: [["Issue", "Kitchen sink leak"], ["Status", "In progress"], ["Scheduled", "Thursday"]], status: "Scheduled" },
+];
+
+function RepairWalkthrough() {
+  const [step, setStep] = useState(0);
+  const tabs = useRef([]);
+  const onKeyDown = (e) => {
+    const last = WALKTHROUGH.length - 1;
+    const next = { ArrowRight: step === last ? 0 : step + 1, ArrowLeft: step === 0 ? last : step - 1, Home: 0, End: last }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    setStep(next);
+    tabs.current[next]?.focus();
+  };
+  return (
+    <section className="mx-section mx-alabaster" id="maintenance-tour" tabIndex={-1} aria-labelledby="maintenance-tour-title">
+      <div className="lp-wrap">
+        <h2 id="maintenance-tour-title">Follow one repair.</h2>
+        <div className="mx-tabs" role="tablist" aria-labelledby="maintenance-tour-title" onKeyDown={onKeyDown}>
+          {WALKTHROUGH.map((item, index) => (
+            <button key={item.key} type="button" role="tab" id={"tour-tab-" + item.key} aria-controls={"tour-panel-" + item.key} aria-selected={index === step}
+              tabIndex={index === step ? 0 : -1} ref={(el) => { tabs.current[index] = el; }} onClick={() => setStep(index)}>{item.tab}</button>
+          ))}
+        </div>
+        <div className="mx-panels">
+          {WALKTHROUGH.map((item, index) => (
+            <div className="mx-panel" key={item.key} role="tabpanel" id={"tour-panel-" + item.key} aria-labelledby={"tour-tab-" + item.key} data-active={index === step}>
+              <div className="mx-panel-copy"><h3>{item.title}</h3><p>{item.body}</p></div>
+              <figure className="mx-frame" aria-label={"Sample " + item.head.toLowerCase()}>
+                <figcaption className="mx-frame-head"><strong>{item.head}</strong><span>Sample data</span></figcaption>
+                <dl className="mx-lines">{item.lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+                <p className="mx-frame-foot"><span className={item.act ? "mx-status mx-status-act" : "mx-status"}>{item.status}</span></p>
+              </figure>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function FlagshipHome() {
+  return (
+    <>
+      <section className="mx-hero" aria-labelledby="mx-hero-title">
+        <div className="lp-wrap mx-hero-inner">
+          <div className="mx-hero-copy">
+            <p className="mx-eyebrow">Property management</p>
+            <h1 id="mx-hero-title"><span>See what your rentals need today.</span></h1>
+            <div className="mx-hero-lift">
+              <p className="mx-sub">Rent, repairs, and messages in one place.</p>
+              <div className="lp-cta">
+                <a className="lp-btn lp-btn-primary" href="#request-access">Request Access</a>
+                <a className="lp-btn lp-btn-secondary" href="#maintenance-tour">See how it works</a>
+              </div>
+            </div>
+          </div>
+          <div className="mx-hero-preview"><OwnerOverview/></div>
+        </div>
+      </section>
+      <section className="mx-proof" id="platform" aria-labelledby="mx-platform-title">
+        <div className="lp-wrap">
+          <h2 id="mx-platform-title" className="mx-sr-only">What Modus keeps together</h2>
+          <div className="mx-proof-row">
+            <div><h3>Rent</h3><p>See what’s paid, pending, or due.</p></div>
+            <div><h3>Repairs</h3><p>Follow each request to resolution.</p></div>
+            <div><h3>Residents</h3><p>Keep messages and leases together.</p></div>
+          </div>
+        </div>
+      </section>
+      <RepairWalkthrough/>
+      <section className="mx-section" id="request-access" aria-labelledby="mx-pilot-title">
+        <div className="lp-wrap mx-pilot-grid">
+          <div><p className="mx-eyebrow">Founding Operator Pilot</p><h2 id="mx-pilot-title">Start with one property.</h2><p className="mx-sub">We’ll help with setup and review pricing and any fees before you decide.</p></div>
+          <ContactModus pilot/>
+        </div>
+      </section>
+    </>
+  );
+}
+
+// ── About, FAQ, Contact ───────────────────────────────────────────────────────────────────────────────────
 const PUBLIC_PAGES = [
   { key: "about", label: "About Us" },
   { key: "faq", label: "FAQ" },
@@ -90,7 +175,7 @@ function AboutModus() {
         <div className="lp-wrap lp-about-example-inner">
           <h2 id="about-example-title">What happens when a faucet leaks?</h2>
           <p>A resident reports the leak in their portal. The manager sees the request, reviews the contractor’s quote, and approves the repair. When management adds the appointment, the resident can see when the contractor is coming.</p>
-          <a className="lp-btn lp-btn-gold" href="/#maintenance-tour">Try the maintenance walkthrough</a>
+          <a className="lp-btn lp-btn-primary" href="/#maintenance-tour">Try the maintenance walkthrough</a>
         </div>
       </section>
     </div>
@@ -99,7 +184,7 @@ function AboutModus() {
 
 function ModusFaq() {
   return (
-      <section className="lp-light lp-white lp-faq" aria-labelledby="faq-title">
+      <section className="lp-light lp-faq" aria-labelledby="faq-title">
         <div className="lp-wrap lp-about-copy">
           <h1 id="faq-title">Frequently Asked Questions</h1>
           <details>
@@ -151,99 +236,6 @@ function ModusFaq() {
   );
 }
 
-const WALKTHROUGH = [
-  { label: "Spot what needs action", title: "Start with what needs you.", body: "A repair needs a reply. A rent payment is still processing. See which item calls for action before opening the details.", visual: "overview" },
-  { label: "Open the details", title: "See the request and its history.", body: "Open the kitchen sink request to see what the resident reported and what management shared next.", visual: "request" },
-  { label: "See the resident view", title: "Give residents a place to follow up.", body: "The resident sees the scheduled repair window. They can return to the portal to check progress or message management.", visual: "resident" },
-];
-const REPAIR_UPDATE = "A plumber is scheduled for Thursday, 10 am–noon.";
-
-function OwnerOverview() {
-  return (
-    <div className="mx-dashboard">
-      <div className="mx-dashboard-head"><Wordmark/><span>Sample portfolio</span></div>
-      <div className="mx-dashboard-body">
-        <p className="mx-kicker">Owner overview</p>
-        <h3>Needs your attention</h3>
-        <div className="mx-preview-row"><div><strong>Kitchen sink leak</strong><small>Unit 04 · Owner reply needed</small></div><span>Repair</span></div>
-        <div className="mx-preview-row"><div><strong>Rent payment processing</strong><small>Unit 07 · Check payment status</small></div><span>Pending</span></div>
-        <div className="mx-glance"><div><strong>11 / 12</strong><span>Units occupied</span></div><div><strong>5</strong><span>Open repairs</span></div></div>
-      </div>
-    </div>
-  );
-}
-
-function PortfolioWalkthrough() {
-  const [step, setStep] = useState(0);
-  return (
-    <section className="mx-platform" id="maintenance-tour" tabIndex={-1} aria-labelledby="maintenance-tour-title">
-      <div className="lp-wrap">
-        <h2 id="maintenance-tour-title">From the alert to the details.</h2>
-        <p className="mx-section-intro">Three steps from a sample portfolio.</p>
-        <div className="mx-walkthrough">
-          <div className="mx-walkthrough-stage" aria-live="polite">
-            {WALKTHROUGH.map((item, index) => (
-              <article className="mx-walkthrough-slide" key={item.visual} data-active={index === step} aria-hidden={index !== step}>
-                <div><span className="mx-kicker">{item.label}</span><h3>{item.title}</h3><p>{item.body}</p></div>
-                {item.visual === "overview" && <OwnerOverview/>}
-                {item.visual === "request" && <div className="mx-dashboard mx-request"><h3>Unit 04 · Kitchen sink leak</h3><p><strong>Resident report</strong><br/>Water pools under the sink whenever we run the tap.</p><p><strong>Management update</strong><br/>{REPAIR_UPDATE}</p></div>}
-                {item.visual === "resident" && <div className="mx-resident-step"><img className="mx-walkthrough-image" src={residentScreenshot} width="600" height="346" alt="Modus Resident Home with repair and messaging shortcuts"/><p><strong>Sample repair update</strong><br/>{REPAIR_UPDATE}</p></div>}
-              </article>
-            ))}
-          </div>
-          <div className="mx-walkthrough-controls">
-            <button type="button" aria-disabled={step === 0} onClick={() => setStep(Math.max(0, step - 1))}>Back</button>
-            <span role="status">Step {step + 1} of {WALKTHROUGH.length}</span>
-            <button type="button" aria-disabled={step === WALKTHROUGH.length - 1} onClick={() => setStep(Math.min(WALKTHROUGH.length - 1, step + 1))}>Next</button>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function FlagshipHome() {
-  return (
-    <>
-      <section className="mx-hero">
-        <div className="lp-wrap mx-hero-inner">
-          <div>
-            <h1>See what needs your attention across your rentals.</h1>
-            <p>Open any item for the details, or step back to see how your portfolio is doing. Keep payments, repairs, and resident communication in one place.</p>
-            <div className="lp-cta">
-              <a className="lp-btn lp-btn-gold" href="#request-access">Request Access</a>
-              <a className="lp-btn lp-btn-quiet" href="#maintenance-tour">See how it works <span aria-hidden="true">↓</span></a>
-            </div>
-          </div>
-          <figure className="mx-static-preview">
-            <OwnerOverview/>
-            <img src={residentScreenshot} width="600" height="346" alt="Modus Resident Home with repair and messaging shortcuts"/>
-            <figcaption>Illustrative owner overview · Modus resident screen</figcaption>
-          </figure>
-        </div>
-      </section>
-      <PortfolioWalkthrough/>
-      <section className="mx-platform mx-platform-summary" id="platform" aria-labelledby="mx-platform-title">
-        <div className="lp-wrap">
-          <h2 id="mx-platform-title">The rest of your portfolio is right there.</h2>
-          <div className="mx-bento">
-            <article className="mx-tile"><h3>Rent and balances</h3><p>See what’s paid, pending, or still due. Open a lease ledger when you need the payment history.</p></article>
-            <article className="mx-tile"><h3>Property overview</h3><p>Review occupancy, open repairs, and upcoming lease expirations across your rentals.</p></article>
-            <article className="mx-tile"><h3>Resident operations</h3><p>Keep maintenance requests, resident messages, and lease documents together.</p></article>
-          </div>
-        </div>
-      </section>
-      <section className="mx-pilot" id="request-access" aria-labelledby="mx-pilot-title">
-        <div className="lp-wrap mx-pilot-grid">
-          <div><h2 id="mx-pilot-title">Early Access &amp; Founding Operator Pilot</h2><p>Start with one property and work directly with Modus on setup. We’ll walk through per-unit pricing and any applicable fees before you decide.</p></div>
-          <ContactModus pilot/>
-        </div>
-      </section>
-    </>
-  );
-}
-
-
 function ContactModus({ pilot = false }) {
   const [sending, setSending] = useState(false);
   const [result, setResult] = useState(null);
@@ -280,7 +272,7 @@ function ContactModus({ pilot = false }) {
   }
 
   return (
-    <section className={pilot ? "mx-intake" : "lp-light lp-ivory"} aria-label={pilot ? "Request access form" : undefined}>
+    <section className={pilot ? undefined : "lp-light"} aria-label={pilot ? "Request access form" : undefined}>
       <div className={pilot ? "lp-contact" : "lp-wrap lp-about-copy lp-contact"}>
         {!pilot && <><h1>Contact Us</h1>
         <p>Have a question about Modus? Send us a message. For help with your rental or a maintenance request, contact your property manager in the <a href="/login">resident portal</a>.</p></>}
@@ -290,9 +282,9 @@ function ContactModus({ pilot = false }) {
           <label htmlFor="contact-email">Email address</label>
           <input id="contact-email" name="email" type="email" autoComplete="email" maxLength={254} required/>
           <label htmlFor="contact-message">{pilot ? "Tell us about your portfolio" : "Message"}</label>
-          <textarea id="contact-message" name="message" rows={6} maxLength={3000} required/>
+          <textarea id="contact-message" name="message" rows={pilot ? 4 : 6} maxLength={3000} required/>
           <div hidden><label htmlFor="contact-website">Leave this field empty</label><input id="contact-website" name="website" tabIndex={-1} autoComplete="off"/></div>
-          <button type="submit" className="lp-btn lp-btn-gold" disabled={sending}>{sending ? "Sending…" : pilot ? "Request Access" : "Send message"}</button>
+          <button type="submit" className="lp-btn lp-btn-primary" disabled={sending}>{sending ? "Sending…" : pilot ? "Request Access" : "Send message"}</button>
           <div role="status">{result?.message}</div>
           {result?.error && <p role="alert" className="lp-contact-error">{result.error}</p>}
         </form>
@@ -304,19 +296,30 @@ function ContactModus({ pilot = false }) {
 export default function LandingPage({ page = "home" }) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);
   const menuBtn = useRef(null);
   const menuRef = useRef(null);
+  const loginBtn = useRef(null);
+  const loginRef = useRef(null);
 
   useEffect(() => {
     const title = document.title;
     const publicPage = PUBLIC_PAGES.find(item => item.key === page);
     if (publicPage) document.title = publicPage.label + " | Modus";
-    if (page === "home" && window.location.hash === "#maintenance-tour") {
-      document.getElementById("maintenance-tour")?.scrollIntoView();
+    if (page === "home" && ["#maintenance-tour", "#platform", "#request-access"].includes(window.location.hash)) {
+      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
     }
     if (page === "about" && window.location.hash === "#faq") window.location.replace("/faq");
     return () => { document.title = title; };
   }, [page]);
+
+  // Phone browser bar matches the light page while a public page is open, and goes back for the dark portals.
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const before = meta?.content;
+    if (meta) meta.content = WHITE;
+    return () => { if (meta) meta.content = before; };
+  }, []);
 
   // Mobile menu: Escape closes and returns focus to the button; the first link takes focus on open.
   useEffect(() => {
@@ -327,43 +330,49 @@ export default function LandingPage({ page = "home" }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  const go = (path) => (e) => { e.preventDefault(); setMenuOpen(false); navigate(path); };
+  // Desktop login menu: Escape, a click elsewhere, or tabbing out closes it.
+  useEffect(() => {
+    if (!loginOpen) return undefined;
+    const onKey = (e) => { if (e.key === "Escape") { setLoginOpen(false); loginBtn.current?.focus(); } };
+    const onAway = (e) => { if (!loginRef.current?.contains(e.target)) setLoginOpen(false); };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onAway);
+    document.addEventListener("focusin", onAway);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onAway);
+      document.removeEventListener("focusin", onAway);
+    };
+  }, [loginOpen]);
+
+  const go = (path) => (e) => { e.preventDefault(); setMenuOpen(false); setLoginOpen(false); navigate(path); };
 
   return (
-    <div className="lp">
+    <div className={page === "home" ? "lp mx-enter" : "lp"}>
       <style>{CSS}</style>
 
       {/* ── Header ── */}
       <header className="lp-header">
-        {page === "home" ? <div className="lp-wrap mx-nav">
-          <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
-          <nav aria-label="Main navigation"><a href="#platform">Platform</a><a href="#maintenance-tour">How It Works</a><a href="#request-access">Pricing</a></nav>
-          <div className="mx-nav-actions">
-            <div className="lp-login-menu">
-              <button type="button" className="lp-login-btn" aria-haspopup="true">Log in ▾</button>
-              <div className="lp-login-dropdown" role="menu">
-                <a href="/landlord/login" onClick={go("/landlord/login")} role="menuitem">Owner</a>
-                <a href="/manager/login" onClick={go("/manager/login")} role="menuitem">Property Manager</a>
-                <a href="/login" onClick={go("/login")} role="menuitem">Resident</a>
-              </div>
-            </div>
-            <a href="#request-access" className="lp-btn lp-btn-gold">Request Access</a>
-          </div>
-          <button ref={menuBtn} type="button" className="lp-burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="lp-menu" onClick={() => setMenuOpen(v => !v)}><span/><span/><span/></button>
-        </div> : <>
         <div className="lp-wrap lp-header-row">
           <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
           <nav className="lp-nav-desktop" aria-label="Main navigation">
-            <PublicLinks page={page}/>
-            <a href="/login" onClick={go("/login")}>Tenant login</a>
-            <a href="/landlord/login" onClick={go("/landlord/login")} className="lp-nav-strong">Landlord login</a>
+            {page === "home"
+              ? <><a href="#platform">Platform</a><a href="#maintenance-tour">How It Works</a><a href="#request-access">Pricing</a></>
+              : <PublicLinks page={page}/>}
           </nav>
+          <div ref={loginRef} className="lp-login">
+            <button ref={loginBtn} type="button" aria-expanded={loginOpen} aria-controls="lp-login-links" onClick={() => setLoginOpen((v) => !v)}>Log in</button>
+            <div id="lp-login-links" className="lp-login-links" hidden={!loginOpen}>
+              <a href="/landlord/login" onClick={go("/landlord/login")}>Owner</a>
+              <a href="/manager/login" onClick={go("/manager/login")}>Property Manager</a>
+              <a href="/login" onClick={go("/login")}>Resident</a>
+            </div>
+          </div>
           <button ref={menuBtn} type="button" className="lp-burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="lp-menu"
             onClick={() => setMenuOpen((v) => !v)}>
-            <span/><span/><span/>
+            <span/><span/>
           </button>
         </div>
-        </>}
         {menuOpen && (
           <div id="lp-menu" ref={menuRef} className="lp-menu">
             <a href="/landlord/login" onClick={go("/landlord/login")}>Owner login</a>
@@ -394,365 +403,205 @@ export default function LandingPage({ page = "home" }) {
 }
 
 const CSS = `
-.lp { font-family: var(--m-font); color: ${TXT}; background: ${INK}; min-height: 100vh; min-height: 100dvh; }
+html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; color-scheme: light; }
+.lp { font-family: var(--m-font); color: ${INK}; background: ${WHITE}; min-height: 100vh; min-height: 100dvh; }
 .lp a { color: inherit; }
 .lp-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
-.lp h1, .lp h2, .lp h3 { font-family: var(--m-font); margin: 0; }
-.lp-about-copy { max-width: 800px; }
-.lp-about-copy h1 { font-size: clamp(38px, 7vw, 68px); letter-spacing: -0.05em; line-height: 1.05; }
-.lp-about-copy p { color: #52525B; font-size: 17px; line-height: 1.65; }
-.lp-about-copy .lp-btn { margin-top: 10px; }
-.lp-about { color: #24211C; background: #FFFFFF; }
-.lp-about-hero { padding: 72px 0 56px; background: #F5F3EE; }
-.lp-about-hero-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr); gap: clamp(28px, 5.5vw, 88px); align-items: center; }
-.lp-about-label { margin: 0 0 18px; color: #7A5C12; font-size: 14px; font-weight: 600; }
-.lp .lp-about-headline h1, .lp .lp-about h2 { font-family: var(--m-font-brand); font-weight: 600; letter-spacing: -.035em; }
-.lp .lp-about-headline h1 { max-width: 11ch; font-size: clamp(47px, 6.1vw, 88px); line-height: .97; }
-.lp-about-headline > p:last-child { max-width: 40ch; margin: 24px 0 0; font-size: 17px; line-height: 1.62; color: #514A40; }
-.lp-about-photo { margin: 0; }
-.lp-about-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: 46% center; }
-.lp .lp-about-photo figcaption { margin-top: 8px; color: #5E584D; font-size: 12px; text-align: right; }
-.lp-about-story { padding: 66px 0; }
-.lp-about-story .lp-wrap, .lp-about-example-inner { max-width: 960px; }
-.lp-about-perspectives { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 7vw, 96px); }
-.lp-about-perspectives > div { border-top: 1px solid #B5A886; padding-top: 20px; }
-.lp .lp-about h2 { font-size: clamp(33px, 4vw, 51px); line-height: 1.05; }
-.lp-about-perspectives p, .lp-about-example p { margin: 12px 0 0; color: #514A40; font-size: 17px; line-height: 1.65; }
-.lp-about-bridge { max-width: 62ch; margin: 34px 0 0; font-size: 17px; line-height: 1.65; }
-.lp-about-example { padding: 55px 0 66px; background: #F5F3EE; }
-.lp-about-example p { max-width: 62ch; margin-bottom: 22px; }
-@media (max-width: 720px) {
-  .lp-about-hero { padding: 38px 0 26px; }
-  .lp-about-hero-grid, .lp-about-perspectives { grid-template-columns: 1fr; }
-  .lp .lp-about-headline h1 { font-size: clamp(46px, 10vw, 64px); }
-  .lp-about-headline > p:last-child { margin-top: 18px; }
-  .lp-about-photo img { aspect-ratio: 3 / 2; }
-  .lp-about-story, .lp-about-example { padding: 44px 0; }
-}
-.lp-faq { scroll-margin-top: 75px; }
-.lp-faq h1 { margin-bottom: 18px; }
-.lp-faq details { border-bottom: 1px solid #E7E2D8; }
-.lp-faq summary { padding: 16px 2px; min-height: 48px; font-size: 17px; font-weight: 600; cursor: pointer; }
-.lp-faq details p { margin: 0 0 18px; }
-.lp-contact form { display: grid; gap: 10px; max-width: 620px; padding: clamp(16px, 4vw, 30px); background: white; border: 1px solid #E7E2D8; border-radius: 16px; }
-.lp-contact label { font-weight: 600; }
-.lp-contact input, .lp-contact textarea { width: 100%; min-height: 44px; margin-bottom: 8px; padding: 10px 12px; border: 1px solid #8C857A; border-radius: 8px; font: inherit; }
-.lp-contact textarea { resize: vertical; }
-.lp-contact input:focus-visible, .lp-contact textarea:focus-visible { outline: 2px solid #7A5C12; outline-offset: 2px; }
-.lp-contact button { justify-self: start; border: 0; font-family: inherit; cursor: pointer; }
-.lp-contact button:disabled { opacity: .7; cursor: wait; }
-.lp-contact .lp-contact-error { margin: 0; color: #9F2424; }
-.lp-footer-row nav { display: flex; gap: 18px; }
-.lp-footer-row nav a { display: inline-flex; align-items: center; min-height: 44px; }
+.lp h1, .lp h2, .lp h3 { font-family: var(--m-font); font-weight: 600; letter-spacing: -0.03em; margin: 0; }
+.lp figure, .lp dl, .lp dd { margin: 0; }
+.lp a:focus-visible, .lp button:focus-visible { outline: 2px solid ${INK}; outline-offset: 3px; }
 
 /* Header */
-.lp-header { position: sticky; top: 0; z-index: 50; background: rgba(14,17,22,0.88); backdrop-filter: blur(10px); border-bottom: 1px solid rgba(255,255,255,0.05); }
-.lp-header-row { display: flex; align-items: center; justify-content: space-between; min-height: 72px; }
-.lp-logo { text-decoration: none; display: inline-flex; min-height: 44px; align-items: center; }
-.lp-nav-desktop { display: flex; gap: 8px; align-items: center; }
-.lp-nav-desktop a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: 10px; font-size: 14px; font-weight: 500; color: ${TXT2}; text-decoration: none; }
-.lp-nav-desktop a:hover { color: ${TXT}; background: rgba(255,255,255,0.04); }
-.lp-nav-desktop a.lp-nav-strong { color: ${GOLD}; border: 1px solid rgba(199,168,108,0.35); }
-.lp-burger { display: none; width: 44px; height: 44px; border: 0; background: transparent; border-radius: 10px; cursor: pointer; padding: 13px 11px; flex-direction: column; justify-content: space-between; }
-.lp-burger span { display: block; height: 2px; border-radius: 2px; background: ${TXT}; }
-.lp-menu { border-top: 1px solid rgba(255,255,255,0.06); padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 4px; background: ${INK}; }
-.lp-menu a { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border-radius: 10px; font-size: 16px; font-weight: 500; text-decoration: none; color: ${TXT}; }
-.lp-menu a:first-child { color: ${GOLD}; }
-@media (max-width: 720px) { .lp-nav-desktop { display: none; } .lp-burger { display: flex; } }
+.lp-header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,0.9); backdrop-filter: blur(12px); border-bottom: 1px solid ${HAIRLINE}; }
+.lp-header-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; height: 64px; }
+.lp-logo { text-decoration: none; display: inline-flex; min-height: 44px; align-items: center; justify-self: start; }
+.lp-wordmark { display: inline-flex; align-items: center; gap: 10px; }
+.lp-wordmark > span { font-family: var(--m-font-brand); font-size: 18px; font-weight: 600; letter-spacing: 0.12em; color: ${INK}; }
+.lp-nav-desktop { display: flex; gap: 4px; align-items: center; }
+.lp-nav-desktop a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 500; color: ${SLATE}; text-decoration: none; white-space: nowrap; }
+.lp-nav-desktop a:hover, .lp-nav-desktop a[aria-current="page"] { color: ${INK}; }
+.lp-login { position: relative; justify-self: end; }
+.lp-login button { min-height: 44px; padding: 0 2px 0 14px; border: 0; background: transparent; font-size: 14px; font-weight: 500; color: ${INK}; cursor: pointer; }
+.lp-login button::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.lp-login-links { position: absolute; top: calc(100% + 6px); right: 0; min-width: 190px; padding: 6px; background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 12px; box-shadow: 0 16px 40px -12px rgba(0,0,0,0.12); }
+.lp-login-links a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 500; text-decoration: none; }
+.lp-login-links a:hover { background: ${ALABASTER}; }
+.lp-burger { display: none; width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer; padding: 17px 11px; margin-right: -11px; flex-direction: column; justify-content: space-between; }
+.lp-burger span { display: block; height: 2px; border-radius: 2px; background: ${INK}; }
+.lp-menu { max-height: calc(100vh - 65px); max-height: calc(100dvh - 65px); overflow-y: auto; padding: 8px 20px 20px; border-top: 1px solid ${HAIRLINE}; background: ${WHITE}; }
+.lp-menu a { display: flex; align-items: center; min-height: 48px; font-size: 16px; font-weight: 500; text-decoration: none; border-bottom: 1px solid ${HAIRLINE}; }
+@media (max-width: 720px) { .lp-nav-desktop, .lp-login { display: none; } .lp-burger { display: flex; } .lp-header-row { grid-template-columns: 1fr auto; } }
 @media (min-width: 721px) { .lp-menu { display: none; } }
 
 /* Buttons */
-.lp-tour { scroll-margin-top: 90px; }
-.lp-tour-heading { max-width: 650px; margin: 0 auto 28px; text-align: center; }
-.lp-tour-heading p { color: #52525B; line-height: 1.6; }
-.lp-tour-shell { display: grid; grid-template-columns: minmax(190px, 1fr) minmax(0, 2.4fr); gap: 16px; background: #0E1116; padding: clamp(12px, 3vw, 28px); border-radius: 22px; color: #F5F2EB; }
-.lp-tour-steps { display: grid; align-content: start; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.lp-tour-steps button { display: flex; align-items: center; gap: 10px; min-height: 48px; width: 100%; padding: 8px 12px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.lp-tour-steps button[aria-current="step"] { background: #262B33; border-color: #62646A; }
-.lp-tour-steps button span { color: #C7A86C; font-variant-numeric: tabular-nums; }
-.lp-tour-panel { background: #161A21; border-radius: 14px; border: 1px solid #363C45; padding: clamp(16px, 4vw, 32px); }
-.lp-tour-meta { display: flex; flex-wrap: wrap; gap: 8px 16px; justify-content: space-between; font-size: 13px; color: #C7A86C; }
-.lp-tour-panel h3 { margin: 22px 0 8px; font-size: clamp(20px, 3vw, 28px); }
-.lp-tour-panel p { margin: 0; color: #B7BBC4; }
-.lp-tour-panel blockquote { margin: 18px 0; padding: 12px; border-left: 2px solid #C7A86C; background: #1E232C; }
-.lp-tour-panel .lp-btn { border: 0; cursor: pointer; font-family: inherit; }
-.lp-tour-preview { display: grid; justify-items: center; margin-top: 24px; }
-.lp-tour-preview .lp-window { width: 100%; max-width: 560px; }
-.lp-tour button:focus-visible { outline: 2px solid #C7A86C; outline-offset: 3px; }
-@media (max-width: 720px) { .lp-tour-shell { grid-template-columns: 1fr; } }
-.lp-cta { display: flex; flex-wrap: wrap; gap: 12px; }
-.lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: 12px; font-size: 15px; font-weight: 600; text-decoration: none; transition: filter .15s, background .15s; }
-.lp-btn-gold { background: ${GOLD}; color: ${INK} !important; }
-.lp-btn-gold:hover { filter: brightness(1.07); }
-.lp-btn-quiet { color: ${TXT} !important; border: 1px solid rgba(255,255,255,0.14); }
-.lp-btn-quiet:hover { background: rgba(255,255,255,0.05); }
+.lp-cta { display: flex; gap: 10px; }
+.lp-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border-radius: 10px; border: 1px solid transparent; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; transition: background .15s, border-color .15s; }
+.lp .lp-btn-primary { background: ${INK}; color: ${WHITE}; }
+.lp .lp-btn-primary:hover { background: #2B2B2E; }
+.lp .lp-btn-secondary { background: ${WHITE}; color: ${INK}; border-color: ${HAIRLINE}; }
+.lp .lp-btn-secondary:hover { background: ${ALABASTER}; }
 
-/* Hero */
-.lp-hero { padding: 88px 0 72px; background: radial-gradient(1200px 500px at 50% -10%, rgba(199,168,108,0.08), transparent 70%), ${INK}; }
-.lp-hero-copy { max-width: 760px; margin: 0 auto; text-align: center; }
-.lp-hero h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.07; font-weight: 600; letter-spacing: -0.02em; }
-.lp-hero p { margin: 22px auto 32px; max-width: 600px; font-size: clamp(16px, 2vw, 19px); line-height: 1.6; color: ${TXT2}; }
-.lp-hero .lp-cta { justify-content: center; }
-.lp .lp-hero-visual { margin: 64px auto 0; max-width: 1080px; }
-.lp figure { margin: 0; }
-.lp figcaption { margin-top: 14px; font-size: 13px; color: ${TXT3}; text-align: center; }
+/* Hero: header + hero fill one screen; the preview's open bottom edge sits on the hero's bottom edge. */
+.mx-hero { overflow: hidden; background: ${WHITE}; }
+.mx-hero-inner { display: flex; flex-direction: column; align-items: center; min-height: min(calc(100vh - 65px), 980px); min-height: min(calc(100dvh - 65px), 980px); }
+.mx-hero-copy { margin: auto; padding: 40px 0 48px; text-align: center; }
+.mx-eyebrow { margin: 0; font-size: 13px; font-weight: 500; color: ${SLATE}; }
+/* The inner span slides up behind the heading's edge; the padding keeps descenders inside that edge. */
+.lp .mx-hero h1 { margin: 14px 0 0; padding-bottom: .16em; overflow: hidden; font-size: clamp(44px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance; }
+.mx-hero h1 > span { display: block; max-width: 18ch; margin: 0 auto; }
+.mx-sub { margin: 0; font-size: clamp(16px, 1.4vw, 19px); line-height: 1.5; color: ${SLATE}; }
+.mx-hero .mx-sub { margin-top: 8px; }
+.mx-hero .lp-cta { justify-content: center; margin-top: 26px; }
+.mx-hero-preview { width: 100%; max-width: 1040px; perspective: 1400px; }
 
-/* Product window mockups */
-.lp-window { background: ${INK2}; border: 1px solid ${LINE}; border-radius: 16px; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,0.45); text-align: left; color: ${TXT}; }
-.lp-window-bar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid ${LINE}; font-size: 13px; color: ${TXT2}; }
-.lp-window-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2C323C; }
-.lp-window-bar span:first-of-type { margin-left: 10px; font-weight: 600; color: ${TXT}; }
-.lp-scope { margin-left: auto; padding: 6px 12px; border: 1px solid ${LINE}; border-radius: 8px; font-size: 12px; }
-.lp-window-body { display: grid; grid-template-columns: 200px minmax(0, 1fr); }
-.lp-side { padding: 20px 14px; border-right: 1px solid ${LINE}; display: flex; flex-direction: column; gap: 4px; }
-.lp-side > span { margin: 0 6px 16px; }
-.lp-side-item { padding: 9px 12px; border-radius: 8px; font-size: 13px; color: ${TXT2}; }
-.lp-side-item.on { background: rgba(199,168,108,0.10); color: ${GOLD}; }
-.lp-main { padding: 28px; min-width: 0; }
-.lp-h1 { font-size: 24px; font-weight: 600; }
-.lp-sub { font-size: 13px; color: ${TXT3}; margin: 4px 0 18px; }
-.lp-queue { background: ${INK3}; border-radius: 12px; overflow: hidden; }
-.lp-row { display: flex; align-items: center; gap: 14px; padding: 16px 18px; border-top: 1px solid ${LINE}; }
-.lp-row:first-child { border-top: 0; }
-.lp-row.urgent { box-shadow: inset 3px 0 0 #F07070; }
-.lp-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.lp-row-text b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.lp-row-text span { font-size: 12px; color: ${TXT3}; }
-.lp-tag { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
-.lp-act { font-size: 12px; font-weight: 600; padding: 8px 12px; border-radius: 8px; border: 1px solid ${LINE}; color: ${GOLD}; white-space: nowrap; }
-.lp-act.primary { background: ${GOLD}; color: ${INK}; border-color: ${GOLD}; }
-.lp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
-.lp-stat { padding: 14px 16px; border-radius: 12px; background: ${INK3}; display: flex; flex-direction: column; gap: 4px; }
-.lp-stat span { font-size: 12px; color: ${TXT3}; }
-.lp-stat b { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Sample product frames */
+.mx-frame { background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 16px; box-shadow: 0 24px 60px -15px rgba(0,0,0,0.08); font-variant-numeric: tabular-nums; text-align: left; }
+.mx-hero-preview .mx-frame { border-bottom: 0; border-radius: 16px 16px 0 0; }
+.mx-frame-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid ${HAIRLINE}; font-size: 14px; }
+.mx-frame-head strong { font-weight: 600; letter-spacing: -0.01em; }
+.mx-frame-head span { font-size: 12px; color: ${SLATE}; white-space: nowrap; }
+.mx-overview { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
+.mx-metrics { display: grid; border-right: 1px solid ${HAIRLINE}; }
+.mx-metrics > div { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 20px 24px; }
+.mx-metrics > div + div { border-top: 1px solid ${HAIRLINE}; }
+.mx-metrics dt, .mx-lines dt { font-size: 13px; color: ${SLATE}; }
+.mx-metrics dd { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; }
+.mx-rows { display: grid; }
+.mx-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; }
+.mx-row + .mx-row { border-top: 1px solid ${HAIRLINE}; }
+.mx-row strong { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.mx-row small { display: block; margin-top: 3px; font-size: 13px; color: ${SLATE}; }
+.mx-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: ${SLATE}; white-space: nowrap; }
+.mx-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid ${SLATE}; }
+.mx-status-act { color: ${INK}; }
+.mx-status-act::before { background: ${INK}; border-color: ${INK}; }
 
-/* Light sections */
-.lp-light { color: ${DARK_TXT}; padding: 104px 0; }
-.lp-ivory { background: ${IVORY}; }
-.lp-white { background: #FBFAF7; }
-.lp-light figcaption { color: #6B6B73; }
-.lp-split { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: 72px; align-items: center; }
-.lp-split-rev { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-.lp-eyebrow { display: inline-block; font-size: 13px; font-weight: 600; color: ${GOLD_DEEP}; margin-bottom: 14px; }
-.lp-light h2 { font-size: clamp(28px, 4vw, 42px); line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
-.lp-split-copy p { margin-top: 18px; font-size: 17px; line-height: 1.65; color: ${DARK_TXT2}; max-width: 460px; }
-.lp-points { list-style: none; padding: 0; margin: 28px 0 0; display: flex; flex-direction: column; gap: 12px; }
-.lp-points li { position: relative; padding-left: 26px; font-size: 15px; color: ${DARK_TXT}; }
-.lp-points li::before { content: ""; position: absolute; left: 0; top: 7px; width: 12px; height: 7px; border-left: 2px solid ${GOLD_DEEP}; border-bottom: 2px solid ${GOLD_DEEP}; transform: rotate(-45deg); }
-.lp-window-tight { box-shadow: 0 24px 60px rgba(24,24,27,0.18); }
-.lp-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.lp-chips span { font-size: 12px; padding: 6px 12px; border-radius: 999px; color: ${TXT2}; background: ${INK3}; }
-.lp-chips span.on { color: ${INK}; background: ${GOLD}; font-weight: 600; }
-.lp-ticket { background: ${INK3}; border-radius: 14px; padding: 20px; }
-.lp-ticket-head { display: flex; align-items: center; gap: 10px; }
-.lp-muted { font-size: 12px; color: ${TXT3}; }
-.lp-ticket-title { font-size: 18px; font-weight: 600; margin: 12px 0 16px; }
-.lp-quote { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 10px; background: ${INK2}; }
-.lp-quote div:first-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.lp-quote b { font-size: 14px; font-weight: 500; }
-.lp-amount { font-size: 22px; font-weight: 600; color: ${GOLD}; font-variant-numeric: tabular-nums; }
-.lp-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 16px 0; }
-.lp-steps span { font-size: 12px; color: ${TXT3}; display: inline-flex; align-items: center; gap: 6px; }
-.lp-steps span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #3A414C; }
-.lp-steps span.done::before { background: #5DBB63; }
-.lp-steps span.next { color: ${TXT}; }
-.lp-steps span.next::before { background: ${GOLD}; }
-.lp-ticket-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+/* Proof strip */
+.mx-proof { border-top: 1px solid ${HAIRLINE}; scroll-margin-top: 64px; }
+.mx-proof-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 72px 0; }
+.mx-proof-row > div { padding: 4px 32px; }
+.mx-proof-row > div + div { border-left: 1px solid ${HAIRLINE}; }
+.mx-proof-row > div:first-child { padding-left: 0; }
+.mx-proof-row h3 { font-size: 20px; }
+.mx-proof-row p { margin-top: 6px; font-size: 16px; line-height: 1.5; color: ${SLATE}; }
+.mx-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Phone mockup */
-.lp-phone-wrap { display: flex; flex-direction: column; align-items: center; }
-.lp-phone { width: 300px; max-width: 100%; padding: 12px; border-radius: 44px; background: #1B1E24; box-shadow: 0 30px 70px rgba(24,24,27,0.22); position: relative; }
-.lp-phone-notch { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); width: 84px; height: 22px; border-radius: 12px; background: #1B1E24; z-index: 2; }
-.lp-phone-screen { background: ${IVORY}; border-radius: 34px; padding: 52px 14px 12px; display: flex; flex-direction: column; gap: 10px; color: ${DARK_TXT}; }
-.lp-home-card { position: relative; padding: 18px; border-radius: 18px; background: linear-gradient(160deg, #FBF7EE, #F1EADB); border: 1px solid #E6DCC6; }
-.lp-home-badge { position: absolute; top: 14px; right: 14px; font-size: 10px; font-weight: 600; color: ${GOLD_DEEP}; background: rgba(122,92,18,0.08); padding: 3px 8px; border-radius: 999px; }
-.lp-home-unit { margin-top: 10px; font-size: 20px; font-weight: 600; }
-.lp-home-prop { font-size: 12px; color: ${DARK_TXT2}; }
-.lp-p-card { background: ${WHITE}; border-radius: 14px; padding: 12px 14px; box-shadow: 0 1px 2px rgba(24,24,27,0.05); }
-.lp-p-label { font-size: 11px; color: #6B6B73; margin-bottom: 3px; }
-.lp-p-title { font-size: 14px; font-weight: 600; }
-.lp-p-status { margin-top: 6px; font-size: 12px; color: ${DARK_TXT2}; display: flex; align-items: center; gap: 6px; }
-.lp-p-status i { width: 7px; height: 7px; border-radius: 50%; background: ${GOLD_DEEP}; }
-.lp-bubble { font-size: 12px; line-height: 1.45; background: ${IVORY}; border-radius: 4px 12px 12px 12px; padding: 8px 10px; color: ${DARK_TXT}; }
-.lp-p-row { display: flex; align-items: center; justify-content: space-between; }
-.lp-p-link { font-size: 12px; font-weight: 600; color: ${GOLD_DEEP}; }
-.lp-p-nav { display: flex; justify-content: space-around; padding: 10px 0 4px; border-top: 1px solid ${PAPER_LINE}; margin-top: 2px; }
-.lp-p-nav span { font-size: 11px; color: #6B6B73; }
-.lp-p-nav span.on { color: ${GOLD_DEEP}; font-weight: 600; }
+/* Sections */
+.mx-section { padding: 128px 0; scroll-margin-top: 64px; }
+.mx-alabaster { background: ${ALABASTER}; border-block: 1px solid ${HAIRLINE}; }
+.mx-section h2 { font-size: clamp(34px, 4.4vw, 56px); line-height: 1.06; }
+#maintenance-tour:focus:not(:focus-visible) { outline: none; }
+.mx-tabs { display: flex; gap: 32px; margin-top: 36px; border-bottom: 1px solid ${HAIRLINE}; }
+.mx-tabs button { min-height: 48px; padding: 0; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; color: ${SLATE}; white-space: nowrap; cursor: pointer; transition: color .15s, border-color .15s; }
+.mx-tabs button:hover { color: ${INK}; }
+.mx-tabs button[aria-selected=true] { color: ${INK}; border-bottom-color: ${INK}; }
+/* Panels share one grid cell, so switching never changes the page height. */
+.mx-panels { display: grid; margin-top: 64px; }
+.mx-panel { grid-area: 1 / 1; min-width: 0; display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: 64px; align-items: center; opacity: 1; transform: none; transition: opacity .35s ease, transform .5s cubic-bezier(0.22, 1, 0.36, 1); }
+.mx-panel[data-active=false] { visibility: hidden; opacity: 0; transform: translateY(10px); transition: none; }
+.mx-panel h3 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; }
+.mx-panel-copy p { margin-top: 12px; font-size: 17px; line-height: 1.5; color: ${SLATE}; }
+.mx-lines > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 0 24px; padding: 17px 0; border-bottom: 1px solid ${HAIRLINE}; }
+.mx-lines dd { font-size: 15px; font-weight: 500; text-align: right; }
+.mx-frame-foot { padding: 17px 24px; }
+.mx-pilot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
+.mx-pilot-grid h2 { margin: 14px 0 16px; }
+.mx-pilot-grid .mx-sub { max-width: 40ch; }
 
-/* Benefits */
-.lp-benefits { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 24px; }
-.lp-benefit { background: ${WHITE}; border-radius: 18px; padding: 32px 28px; box-shadow: 0 1px 2px rgba(24,24,27,0.04), 0 8px 24px rgba(24,24,27,0.04); }
-.lp-benefit-icon { display: inline-flex; width: 48px; height: 48px; border-radius: 14px; align-items: center; justify-content: center; background: rgba(122,92,18,0.07); margin-bottom: 20px; }
-.lp-benefit h3 { font-size: 19px; font-weight: 600; }
-.lp-benefit p { margin-top: 8px; font-size: 15px; line-height: 1.6; color: ${DARK_TXT2}; }
+/* Contact form */
+.lp-contact form { display: grid; gap: 8px; max-width: 620px; }
+.lp-contact label { font-size: 14px; font-weight: 500; }
+.lp-contact input, .lp-contact textarea { width: 100%; min-height: 48px; margin-bottom: 12px; padding: 11px 13px; color: ${INK}; background: ${WHITE}; border: 1px solid #85858F; border-radius: 10px; font: inherit; font-size: 16px; }
+.lp-contact textarea { resize: vertical; }
+.lp-contact input:focus-visible, .lp-contact textarea:focus-visible { outline: 2px solid ${INK}; outline-offset: 1px; }
+.lp-contact button { justify-self: start; font-family: inherit; cursor: pointer; }
+.lp-contact button:disabled { opacity: .7; cursor: wait; }
+.lp-contact .lp-contact-error { margin: 0; color: #9F2424; }
 
-/* Final CTA + footer */
-.lp-final { padding: 112px 0; text-align: center; background: radial-gradient(900px 400px at 50% 120%, rgba(199,168,108,0.10), transparent 70%), ${INK}; }
-.lp-final h2 { font-size: clamp(30px, 5vw, 48px); font-weight: 600; letter-spacing: -0.02em; margin-bottom: 32px; }
-.lp-final-links { margin-top: 28px; font-size: 14px; color: ${TXT3}; }
-.lp-final-links a { color: ${TXT2}; display: inline-block; padding: 12px 4px; }
-.lp-footer { background: ${INK}; border-top: 1px solid rgba(255,255,255,0.06); }
-.lp-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; min-height: 88px; font-size: 13px; color: ${TXT3}; }
+/* Footer */
+.lp-footer { border-top: 1px solid ${HAIRLINE}; background: ${WHITE}; }
+.lp-footer .lp-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; min-height: 96px; padding-block: 20px; font-size: 13px; color: ${SLATE}; }
+.lp-footer-row nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.lp-footer-row nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.lp-footer-row nav a:hover { color: ${INK}; }
 
-/* Focus */
-.lp a:focus-visible, .lp button:focus-visible { outline: 2px solid ${GOLD}; outline-offset: 3px; }
-.lp-light a:focus-visible { outline-color: ${GOLD_DEEP}; }
+/* FAQ and Contact pages */
+.lp-light { padding: 104px 0; }
+.lp-about-copy { max-width: 800px; }
+.lp-about-copy h1 { font-size: clamp(38px, 7vw, 68px); line-height: 1.05; }
+.lp-about-copy p { color: ${SLATE}; font-size: 17px; line-height: 1.65; }
+.lp-about-copy .lp-btn { margin-top: 10px; }
+.lp-contact > h1 + p { margin: 18px 0 32px; }
+.lp-faq h1 { margin-bottom: 18px; }
+.lp-faq details { border-bottom: 1px solid ${HAIRLINE}; }
+.lp-faq summary { padding: 16px 2px; min-height: 48px; font-size: 17px; font-weight: 600; cursor: pointer; }
+.lp-faq details p { margin: 0 0 18px; }
+
+/* About page */
+.lp-about-hero { padding: 72px 0 56px; background: ${ALABASTER}; }
+.lp-about-hero-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.15fr); gap: clamp(28px, 5.5vw, 88px); align-items: center; }
+.lp-about-label { margin: 0 0 18px; color: ${SLATE}; font-size: 14px; font-weight: 600; }
+.lp .lp-about-headline h1 { max-width: 12ch; font-size: clamp(42px, 5.2vw, 72px); line-height: 1.02; }
+.lp-about-headline > p:last-child { max-width: 40ch; margin: 24px 0 0; font-size: 17px; line-height: 1.62; color: ${SLATE}; }
+.lp-about-photo img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; object-position: 46% center; border-radius: 12px; }
+.lp-about-photo figcaption { margin-top: 8px; color: ${SLATE}; font-size: 12px; text-align: right; }
+.lp-about-story { padding: 66px 0; }
+.lp-about-story .lp-wrap, .lp-about-example-inner { max-width: 960px; }
+.lp-about-perspectives { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(24px, 7vw, 96px); }
+.lp-about-perspectives > div { border-top: 1px solid ${HAIRLINE}; padding-top: 20px; }
+.lp .lp-about h2 { font-size: clamp(30px, 3.6vw, 44px); line-height: 1.08; }
+.lp-about-perspectives p, .lp-about-example p { margin: 12px 0 0; color: ${SLATE}; font-size: 17px; line-height: 1.65; }
+.lp-about-bridge { max-width: 62ch; margin: 34px 0 0; font-size: 17px; line-height: 1.65; }
+.lp-about-example { padding: 55px 0 66px; background: ${ALABASTER}; }
+.lp-about-example p { max-width: 62ch; margin-bottom: 22px; }
 
 /* Tablet */
 @media (max-width: 1024px) {
-  .lp-split, .lp-split-rev { grid-template-columns: minmax(0, 1fr); gap: 48px; }
-  .lp-split-rev .lp-phone-wrap { order: 2; }
+  .mx-panel, .mx-pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .mx-panel { align-content: start; }
   .lp-light { padding: 80px 0; }
 }
 /* Phones */
 @media (max-width: 720px) {
   .lp-wrap { padding: 0 20px; }
-  .lp-header-row { min-height: 60px; }
-  .lp-hero { padding: 40px 0 48px; }
-  .lp-hero-copy { text-align: left; }
-  .lp-hero p { margin: 16px 0 24px; }
-  .lp-hero .lp-cta { justify-content: flex-start; }
-  .lp-cta .lp-btn { flex: 1 1 100%; }
-  .lp .lp-hero-visual { margin-top: 36px; }
-  .lp-window-body { grid-template-columns: minmax(0, 1fr); }
-  .lp-side { display: none; }
-  .lp-main { padding: 18px; }
-  .lp-row { flex-wrap: wrap; gap: 8px 12px; padding: 14px; }
-  .lp-row-text { flex-basis: calc(100% - 90px); }
-  .lp-row .lp-act { display: none; }
-  .lp-row.urgent .lp-act { display: inline-flex; }
-  .lp-stats { grid-template-columns: minmax(0, 1fr); }
+  .mx-hero-copy { width: 100%; padding: 28px 0 32px; }
+  .mx-hero .lp-cta { margin-top: 22px; }
+  .lp-cta .lp-btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
+  .mx-overview { grid-template-columns: minmax(0, 1fr); }
+  .mx-metrics { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid ${HAIRLINE}; }
+  .mx-metrics > div { padding: 14px 18px; }
+  .mx-metrics > div + div { border-top: 0; border-left: 1px solid ${HAIRLINE}; }
+  .mx-metrics dd { font-size: 24px; }
+  .mx-frame-head { padding: 14px 18px; }
+  .mx-row { padding: 15px 18px; gap: 10px; }
+  .mx-proof-row { grid-template-columns: minmax(0, 1fr); padding: 24px 0; }
+  .mx-proof-row > div, .mx-proof-row > div:first-child { padding: 24px 0; }
+  .mx-proof-row > div + div { border-left: 0; border-top: 1px solid ${HAIRLINE}; }
+  .mx-section { padding: 80px 0; }
+  .mx-tabs { gap: 8px; justify-content: space-between; margin-top: 24px; }
+  .mx-tabs button { font-size: 14px; }
+  .mx-panels { margin-top: 36px; }
+  .mx-lines > div { margin: 0 18px; }
+  .mx-frame-foot { padding: 15px 18px; }
   .lp-light { padding: 64px 0; }
-  .lp-final { padding: 80px 0; }
+  .lp-about-hero { padding: 38px 0 26px; }
+  .lp-about-hero-grid, .lp-about-perspectives { grid-template-columns: 1fr; }
+  .lp-about-headline > p:last-child { margin-top: 18px; }
+  .lp-about-photo img { aspect-ratio: 3 / 2; }
+  .lp-about-story, .lp-about-example { padding: 44px 0; }
 }
-@media (prefers-reduced-motion: reduce) { .lp * { transition: none !important; } }
 
-/* Homepage */
-.mx-nav{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:22px;min-height:72px}
-.mx-nav nav,.mx-nav-actions{display:flex;align-items:center;gap:20px}
-.mx-nav a{text-decoration:none;font-size:14px;white-space:nowrap}
-.mx-nav-actions{justify-self:end}
-.mx-nav-actions .lp-btn{min-height:42px;padding:0 16px;color:#0E1116}
-.lp-login-menu{position:relative}
-.lp-login-btn{background:transparent;border:0;cursor:pointer;font-size:14px;font-weight:500;color:#9B9FA8;padding:0 8px;min-height:44px;border-radius:10px;white-space:nowrap;transition:color .15s}
-.lp-login-btn:hover{color:#E8EAF0;background:rgba(255,255,255,0.04)}
-.lp-login-dropdown{display:none;position:absolute;top:calc(100% + 6px);right:0;background:#15181E;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:6px;min-width:180px;box-shadow:0 8px 24px rgba(0,0,0,.45);z-index:200}
-.lp-login-menu:hover .lp-login-dropdown,.lp-login-menu:focus-within .lp-login-dropdown{display:flex;flex-direction:column}
-.lp-login-dropdown a{display:flex;align-items:center;min-height:40px;padding:0 14px;border-radius:8px;font-size:14px;font-weight:500;color:#9B9FA8;text-decoration:none;white-space:nowrap;transition:background .12s,color .12s}
-.lp-login-dropdown a:hover{background:rgba(255,255,255,0.06);color:#E8EAF0}
-.mx-hero{position:relative;isolation:isolate;overflow:hidden;background:#0E1116}
-.mx-hero::before{content:"";position:absolute;inset:0;z-index:-1;opacity:.1;background-image:linear-gradient(#929075 1px,transparent 1px),linear-gradient(90deg,#929075 1px,transparent 1px);background-size:52px 52px;mask-image:linear-gradient(90deg,transparent,#000 70%)}
-.mx-hero::after{content:"";position:absolute;inset:0;z-index:-1;background:radial-gradient(ellipse at 76% 47%,rgba(199,168,108,0.12),transparent 58%)}
-.mx-hero-inner{display:grid;grid-template-columns:minmax(0,.86fr) minmax(0,1.14fr);gap:clamp(26px,4vw,64px);align-items:center;padding-block:76px}
-.mx-hero h1{font-size:clamp(40px,5.4vw,72px);letter-spacing:-.065em;line-height:1.02;text-wrap:balance}
-.mx-hero p{color:#B7BBC4;line-height:1.6}
-.mx-hero-inner>div:first-child>p{max-width:39ch;margin:21px 0 26px;font-size:17px}
-.mx-showcase,.mx-desktop,.mx-stage>*{min-width:0}
-.mx-stage{display:grid;gap:10px;margin:12px 0}
-.mx-stage.mx-sync{grid-template-columns:minmax(0,1fr) minmax(0,.68fr);align-items:start}
-.mx-stage .lp-window{background:#15191F}
-.mx-sync .lp-side,.mx-sync .lp-act,.mx-sync .lp-stats{display:none}
-.mx-sync .lp-window-body{display:block}
-.mx-sync .lp-row{grid-template-columns:auto minmax(0,1fr)}
-.mx-phone{max-width:255px;width:100%;justify-self:center;padding:6px;border:1px solid #5c574a;border-radius:19px;background:#1C2129}
-.mx-phone img{width:100%;display:block;border-radius:13px;margin-bottom:6px}
-.mx-panel{display:grid;gap:6px;padding:13px;border-radius:9px;border:1px solid #ffffff22;min-width:0}
-.mx-panel p{margin:0;font-size:13px}
-.mx-owner{background:#15191F;color:#F5F2EB}
-.mx-owner p{color:#B7BBC4}
-.mx-owner .mx-label{color:#C9A968}
-.mx-desktop>.mx-panel{margin-top:8px}
-.mx-resident{background:#F5F3EE;color:#18181B;border-color:#ddd5c7}
-.mx-resident p{color:#52525B}
-.mx-label{font-size:11px;font-weight:700;color:#7A5C12}
-.mx-status{width:max-content;font-size:11px;padding:3px 7px;border:1px solid #C9A968;border-radius:999px}
-.mx-choices{display:flex;gap:5px;flex-wrap:wrap}
-.mx-choices button{font:inherit;font-size:12px;cursor:pointer;padding:7px 10px;min-height:40px;border:1px solid #8e847264;background:transparent;border-radius:999px;color:inherit}
-.mx-choices button[aria-pressed=true]{background:#C7A86C;color:#0E1116;border-color:#C7A86C;font-weight:700}
-.mx-choices button:focus-visible,.mx-nav a:focus-visible{outline:2px solid #9d7937;outline-offset:3px}
-.mx-caption{font-size:12px;margin:9px 0 0}
-.mx-platform{background:#F5F3EE;color:#18181B;padding-block:72px;border-top:1px solid #E7E2D8;scroll-margin-top:72px}
-.mx-platform h2,.mx-pilot h2{font-size:clamp(30px,4vw,50px);letter-spacing:-.055em;line-height:1.06}
-.mx-section-intro,.mx-tile>p,.mx-tile>div>p{color:#52525B;line-height:1.55}
-.mx-bento{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:22px}
-.mx-tile{background:#fff;border:1px solid #E7E2D8;border-radius:12px;padding:clamp(16px,3vw,30px);display:grid;align-content:start;gap:13px}
-.mx-tile h3{font-size:clamp(20px,2.3vw,27px);letter-spacing:-.04em;line-height:1.17}
-.mx-tile p{margin:0}
-.mx-wide{grid-column:1/-1}
-.mx-feed-pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.mx-financials{margin:0;padding:12px;background:#15191F;color:#F5F2EB;border-radius:8px}
-.mx-financials div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 5px}
-.mx-financials div+div{border-top:1px solid #ffffff22}
-.mx-financials dd{margin:0;font-weight:700;font-variant-numeric:tabular-nums}
-.mx-financials div:last-child{color:#C9A968}
-.mx-announcement{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.mx-pilot{background:#0E1116;border-top:1px solid #32343a;padding-block:72px;scroll-margin-top:72px}
-.mx-pilot-grid{display:grid;grid-template-columns:1fr 1fr;gap:32px;align-items:start}
-.mx-pilot p{color:#B7BBC4;line-height:1.65;max-width:42ch}
-.mx-intake{color:#18181B}
-.mx-intake form{border-radius:12px;background:#F5F3EE}
-@media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:52px}.mx-hero h1{max-width:16ch}.mx-nav nav,.mx-nav-actions{gap:12px}}
-@media(max-width:720px){.mx-nav{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}.mx-nav nav,.lp-login-menu{display:none}.mx-pilot-grid,.mx-bento{grid-template-columns:1fr}}
-@media(max-width:470px){.mx-stage.mx-sync,.mx-feed-pair{grid-template-columns:1fr}.mx-hero-inner{padding-block:38px}.mx-platform,.mx-pilot{padding-block:45px}}
+@media (max-width: 360px) { .mx-tabs { gap: 4px; } .mx-tabs button { font-size: 13px; } }
 
-/* Stable showcase dimensions across all three demo states. */
-.mx-hero::before{opacity:.045}
-.mx-hero-inner{max-width:1140px;grid-template-columns:minmax(0,.98fr) minmax(0,1.02fr);gap:clamp(28px,5vw,72px);padding-block:62px}
-.mx-hero h1{font-size:clamp(37px,4.15vw,58px);letter-spacing:-.06em;line-height:1.045;text-wrap:initial;max-width:15ch}
-.mx-hero-inner>div:first-child>p{font-size:16px}
-.mx-stage,.mx-stage.mx-sync{box-sizing:border-box;block-size:352px;padding:12px;gap:10px;place-items:center;background:#101318;border:1px solid #303038;border-radius:14px;overflow:auto}
-.mx-stage.mx-sync{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.mx-dashboard{width:min(100%,390px);border:1px solid #383833;background:#15191F;border-radius:10px;box-shadow:0 8px 24px #0003;min-width:0}
-.mx-dashboard-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid #ffffff15}
-.mx-dashboard-head>span:last-child,.mx-kicker,.mx-glance span{font-size:11px;color:#B7BBC4}
-.mx-dashboard-body{padding:12px}
-.mx-glance{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:7px 0 10px}
-.mx-glance>div{display:grid;gap:3px;padding:8px;background:#1C2129;border-radius:6px}
-.mx-glance strong{font-size:17px;line-height:1.05}
-.mx-dashboard .mx-panel{padding:8px}
-.mx-dashboard .mx-panel strong,.mx-phone .mx-panel strong{font-size:13px;line-height:1.2}
-.mx-stage .mx-panel p{font-size:11px;line-height:1.35}
-.mx-sync .mx-dashboard-head>span:last-child{display:none}
-.mx-phone{width:min(100%,224px);max-width:none}
-.mx-phone img{height:auto;aspect-ratio:600/346;object-fit:contain}
-.mx-phone .mx-panel{padding:8px}
-.mx-notice{display:grid}
-.mx-notice>p{grid-area:1/1}
-.mx-notice-measure{visibility:hidden}
-.mx-showcase>.mx-choices:first-child button{font-size:11px}
-@media(max-width:920px){.mx-hero-inner{grid-template-columns:1fr;padding-block:44px;gap:30px}.mx-hero h1{max-width:18ch}.mx-showcase{width:min(100%,580px)}}
-@media(max-width:470px){.mx-hero h1{font-size:clamp(32px,9vw,43px)}.mx-stage,.mx-stage.mx-sync{block-size:440px}.mx-stage.mx-sync{grid-template-columns:1fr;gap:8px;align-content:center}.mx-sync .mx-dashboard{max-width:280px}.mx-sync .mx-phone{max-width:225px}.mx-sync .mx-dashboard-head{display:none}.mx-sync .mx-dashboard-body{padding:7px}.mx-sync .mx-glance{margin:4px 0 6px}.mx-sync .mx-glance>div{padding:5px}.mx-sync .mx-phone img{max-height:105px}.mx-showcase>.mx-choices:first-child button{padding-inline:7px}}
-
-.mx-static-preview{margin:0;display:grid;grid-template-columns:1fr;justify-items:end;padding-bottom:4px}
-.mx-static-preview .mx-dashboard{width:100%}
-.mx-static-preview>img{width:min(54%,265px);height:auto;margin:-12px 12px 0 0;z-index:1;border:4px solid #1C2129;border-radius:10px;box-shadow:0 8px 20px #0005}
-.mx-static-preview figcaption{font-size:11px;color:#B7BBC4;margin-top:8px}
-.mx-hero-inner{padding-block:clamp(44px,6vw,82px)}
-.mx-dashboard h3{font-size:19px;letter-spacing:-.025em;margin:2px 0 10px}
-.mx-dashboard .mx-kicker{color:#C9A968;margin:0;font-weight:650}
-.mx-preview-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px;border-top:1px solid #ffffff18;font-size:13px}
-.mx-preview-row strong,.mx-preview-row small{display:block}
-.mx-preview-row small{margin-top:3px;color:#B7BBC4}
-.mx-preview-row>span{font-size:11px;color:#C9A968;white-space:nowrap}
-.mx-walkthrough{border:1px solid #E7E2D8;border-radius:14px;background:white;overflow:hidden;margin-top:24px}
-.mx-walkthrough-stage{display:grid}
-.mx-walkthrough-slide{grid-area:1/1;min-width:0;display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);align-items:center;gap:24px;padding:clamp(18px,3vw,36px)}
-.mx-walkthrough-slide[data-active=false]{visibility:hidden}
-.mx-walkthrough-slide>.mx-dashboard{color:#F5F2EB;justify-self:center}
-.mx-walkthrough-slide>div:first-child>p{line-height:1.55;color:#52525B}
-.mx-walkthrough-slide>div:first-child>.mx-kicker{color:#7A5C12}
-.mx-walkthrough-slide h3{font-size:clamp(21px,3vw,30px);line-height:1.12;margin-top:8px}
-.mx-walkthrough-image{display:block;width:min(100%,440px);height:auto;justify-self:center;border:1px solid #E7E2D8;border-radius:8px}
-.mx-resident-step{width:min(100%,440px);justify-self:center}
-.mx-resident-step p{margin:8px 0 0;padding:10px 12px;background:#F5F3EE;border:1px solid #E7E2D8;border-radius:8px;font-size:14px;line-height:1.45}
-.mx-request{padding:16px}
-.mx-request p{font-size:14px;line-height:1.5;color:#B7BBC4}
-.mx-walkthrough-controls{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid #E7E2D8}
-.mx-walkthrough-controls button{min-height:44px;min-width:80px;font:inherit;background:#1E352B;color:white;border:1px solid #1E352B;border-radius:7px;cursor:pointer}
-.mx-walkthrough-controls button[aria-disabled=true]{background:#F5F3EE;color:#52525B;border-color:#E7E2D8;cursor:default}
-.mx-platform-summary .mx-bento{grid-template-columns:repeat(3,minmax(0,1fr))}
-#maintenance-tour:focus:not(:focus-visible){outline:none}
-@media(max-width:640px){.mx-walkthrough-slide,.mx-platform-summary .mx-bento{grid-template-columns:1fr}.mx-walkthrough-slide{gap:12px}.mx-static-preview>img{width:min(62%,230px)}}
-
+/* Entrance (home only): nav, headline, subcopy + buttons, preview. No bounce. */
+@keyframes mx-settle { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes mx-reveal { from { transform: translateY(116%); } }
+@keyframes mx-lift { from { opacity: 0; transform: translateY(14px); } }
+@keyframes mx-rise { from { opacity: 0; transform: translateY(64px) rotateX(9deg); } }
+.mx-enter .lp-header-row { animation: mx-settle .6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.mx-enter .mx-hero .mx-eyebrow { animation: mx-lift .6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.mx-enter .mx-hero h1 > span { animation: mx-reveal .8s cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards; }
+.mx-enter .mx-hero-lift { animation: mx-lift .7s cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards; }
+.mx-enter .mx-hero-preview .mx-frame { transform-origin: 50% 0; animation: mx-rise 1s cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards; }
+@media (prefers-reduced-motion: reduce) { .lp, .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; } }
 `;
