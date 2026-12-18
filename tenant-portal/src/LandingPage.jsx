@@ -101,7 +101,7 @@ function FlagshipHome() {
               </div>
             </div>
           </div>
-          <div className="mx-hero-preview"><OwnerOverview/></div>
+          <div className="mx-hero-preview"><img src={aboutRowhouses} width={1400} height={928} fetchPriority="high" alt=""/><OwnerOverview/></div>
         </div>
       </section>
       <section className="mx-proof" id="platform" aria-labelledby="mx-platform-title">
@@ -115,7 +115,7 @@ function FlagshipHome() {
         </div>
       </section>
       <RepairWalkthrough/>
-      <section className="mx-section" id="request-access" aria-labelledby="mx-pilot-title">
+      <section className="mx-section mx-obsidian" id="request-access" aria-labelledby="mx-pilot-title">
         <div className="lp-wrap mx-pilot-grid">
           <div><p className="mx-eyebrow">Founding Operator Pilot</p><h2 id="mx-pilot-title">Start with one property.</h2><p className="mx-sub">We’ll help with setup and review pricing and any fees before you decide.</p></div>
           <ContactModus pilot/>
@@ -452,11 +452,13 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .mx-sub { margin: 0; font-size: clamp(16px, 1.4vw, 19px); line-height: 1.5; color: ${SLATE}; }
 .mx-hero .mx-sub { margin-top: 8px; }
 .mx-hero .lp-cta { justify-content: center; margin-top: 26px; }
-.mx-hero-preview { width: 100%; max-width: 1040px; perspective: 1400px; }
+.mx-hero-preview { position: relative; width: 100%; padding: clamp(40px, 9vh, 96px) 88px 0; overflow: hidden; border-radius: 20px 20px 0 0; perspective: 1400px; }
+.mx-hero-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
+.mx-hero-preview .mx-frame { position: relative; }
 
 /* Sample product frames */
 .mx-frame { background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 16px; box-shadow: 0 24px 60px -15px rgba(0,0,0,0.08); font-variant-numeric: tabular-nums; text-align: left; }
-.mx-hero-preview .mx-frame { border-bottom: 0; border-radius: 16px 16px 0 0; }
+.mx-hero-preview .mx-frame { border: 0; border-radius: 14px 14px 0 0; }
 .mx-frame-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid ${HAIRLINE}; font-size: 14px; }
 .mx-frame-head strong { font-weight: 600; letter-spacing: -0.01em; }
 .mx-frame-head span { font-size: 12px; color: ${SLATE}; white-space: nowrap; }
@@ -471,10 +473,10 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .mx-row + .mx-row { border-top: 1px solid ${HAIRLINE}; }
 .mx-row strong { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
 .mx-row small { display: block; margin-top: 3px; font-size: 13px; color: ${SLATE}; }
-.mx-status { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 500; color: ${SLATE}; white-space: nowrap; }
-.mx-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid ${SLATE}; }
-.mx-status-act { color: ${INK}; }
-.mx-status-act::before { background: ${INK}; border-color: ${INK}; }
+.mx-status { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: #E8EFFD; font-size: 13px; font-weight: 500; color: #1E40AF; white-space: nowrap; }
+.mx-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2563EB; }
+.mx-status-act { background: #FDECC8; color: #7C2D12; }
+.mx-status-act::before { background: #C2410C; }
 
 /* Proof strip */
 .mx-proof { border-top: 1px solid ${HAIRLINE}; scroll-margin-top: 64px; }
@@ -507,6 +509,10 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .mx-pilot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
 .mx-pilot-grid h2 { margin: 14px 0 16px; }
 .mx-pilot-grid .mx-sub { max-width: 40ch; }
+
+.mx-obsidian { background: ${INK}; color: ${WHITE}; }
+.mx-obsidian .mx-eyebrow, .mx-obsidian .mx-sub { color: #D4D4D8; }
+.mx-obsidian .lp-contact { padding: 32px; border-radius: 16px; background: ${WHITE}; color: ${INK}; }
 
 /* Contact form */
 .lp-contact form { display: grid; gap: 8px; max-width: 620px; }
@@ -559,6 +565,8 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 @media (max-width: 1024px) {
   .mx-panel, .mx-pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .mx-panel { align-content: start; }
+  .mx-hero-preview { padding-inline: 32px; }
+  .mx-overview { grid-template-columns: 200px minmax(0, 1fr); }
   .lp-light { padding: 80px 0; }
 }
 /* Phones */
@@ -566,6 +574,8 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
   .lp-wrap { padding: 0 20px; }
   .mx-hero-copy { width: 100%; padding: 28px 0 32px; }
   .mx-hero .lp-cta { margin-top: 22px; }
+  .mx-hero-preview { width: calc(100% + 40px); margin: 0 -20px; padding: clamp(32px, 8vh, 72px) 20px 0; border-radius: 0; }
+  .mx-obsidian .lp-contact { padding: 24px 20px; }
   .lp-cta .lp-btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
   .mx-overview { grid-template-columns: minmax(0, 1fr); }
   .mx-metrics { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid ${HAIRLINE}; }
@@ -597,11 +607,13 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 @keyframes mx-settle { from { opacity: 0; transform: translateY(-8px); } }
 @keyframes mx-reveal { from { transform: translateY(116%); } }
 @keyframes mx-lift { from { opacity: 0; transform: translateY(14px); } }
+@keyframes mx-fade { from { opacity: 0; } }
 @keyframes mx-rise { from { opacity: 0; transform: translateY(64px) rotateX(9deg); } }
 .mx-enter .lp-header-row { animation: mx-settle .6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .mx-enter .mx-hero .mx-eyebrow { animation: mx-lift .6s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .mx-enter .mx-hero h1 > span { animation: mx-reveal .8s cubic-bezier(0.22, 1, 0.36, 1) 80ms backwards; }
 .mx-enter .mx-hero-lift { animation: mx-lift .7s cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards; }
+.mx-enter .mx-hero-preview { animation: mx-fade .7s ease-out 160ms backwards; }
 .mx-enter .mx-hero-preview .mx-frame { transform-origin: 50% 0; animation: mx-rise 1s cubic-bezier(0.22, 1, 0.36, 1) 240ms backwards; }
 @media (prefers-reduced-motion: reduce) { .lp, .lp *, .lp *::before, .lp *::after { animation: none !important; transition: none !important; } }
 `;
