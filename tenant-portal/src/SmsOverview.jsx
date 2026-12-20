@@ -65,11 +65,12 @@ export default function SmsOverview() {
     setNotice("");
     try {
       const {data,error}=await supabase.rpc("modus_alert_preferences",{action});
-      if(error || !data?.last4) throw new Error();
+      if(error || !data?.last4) throw new Error(error?.message);
       setNotice(action==="test" ? "One test queued. Refresh to check for a delivery receipt." : "Preference saved.");
       refresh(n=>n+1);
-    } catch {
-      setNotice(action==="test" ? "Could not queue a test. Only one test per hour is allowed." : "Could not save. If you previously stopped texts, reply START and try again.");
+    } catch (e) {
+      setNotice(action==="test" ? "Could not queue a test. Only one test per hour is allowed." :
+        /blocked/.test(e.message) ? "This mobile has stopped Modus texts. Text START to the Modus number, then try again." : "Could not save. Nothing was changed. Please try again.");
     } finally { setWorking(false); }
   }
   async function switchTenants(on) {
