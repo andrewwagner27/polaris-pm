@@ -176,13 +176,16 @@ export function balancePresentation(balance) {
 // Which Home rent card to show. `balance` is the resolveBalance() result ({ state, cents }); `due` is the
 // a2_pay_rent_due result (undefined while loading, null if it failed). The amount owed comes from
 // balance.cents: balancePresentation() only carries display text, so it must not be used for the comparison.
-// → "loading" | "processing" | "verified_due" | "paid_up" | "unavailable" (never implies $0).
+// → "loading" | "processing" | "verified_due" | "open_early" | "paid_up" | "unavailable" (never implies $0).
+// "open_early": rent opens for payment 10 days before it is due, while today's balance is still $0. Without it, Home
+// said "You're paid up" and offered no way to pay the rent that Pay Rent was already showing.
 export function rentCardState(balance, due) {
   if (!balance || balance.state === "loading" || due === undefined) return "loading";
   const pendingCents = due?.ledger_active ? Number(due.pending_cents) || 0 : 0;
   if (pendingCents > 0) return "processing";
   if (balance.state !== "available" || !Number.isFinite(balance.cents)) return "unavailable";
-  return balance.cents > 0 ? "verified_due" : "paid_up";
+  if (balance.cents > 0) return "verified_due";
+  return due?.ledger_active && Number(due.payable_cents) > 0 ? "open_early" : "paid_up";
 }
 
 // What the Activity balance card adds while a payment is in flight. `due` is the a2_pay_rent_due result
