@@ -23,6 +23,7 @@ import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { sendRentDueSoon } from "./_lib/rentDueSoon.js";
+import { assessLateFees } from "./_lib/lateFees.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
 
@@ -43,6 +44,7 @@ async function handleDailyRecap(req, res) {
   if (hasCronSecret(req)) {
     await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
     await sendRentDueSoon({ db: supabaseAdmin, send: sendEmailReliably });
+    await assessLateFees({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
   }
 
   try {
