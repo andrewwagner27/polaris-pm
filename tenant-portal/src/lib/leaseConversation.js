@@ -148,3 +148,28 @@ export function threadIdForMessage(msg, threads) {
   const byTenant = threads.find((t) => t.memberIds.includes(msg.tenant_id));
   return byTenant ? byTenant.id : msg.tenant_id;
 }
+
+// Past (archived) tenants stay out of the inbox unless they are open, have an unread message, or are searched for.
+export function inboxShows(thread, { activeId, unread = 0, search = "" } = {}) {
+  return !thread.archived || thread.id === activeId || unread > 0 || search.trim() !== "";
+}
+
+// Add or update messages by id, oldest first. A message still being sent ("temp-…") stays last, and a message already
+// read is never turned back to unread by a copy fetched earlier.
+export function mergeMessages(prev, rows) {
+  const byId = new Map(prev.map((m) => [m.id, m]));
+  for (const m of rows || []) byId.set(m.id, byId.get(m.id)?.read && !m.read ? { ...m, read: true } : m);
+  const temp = (m) => String(m.id).startsWith("temp-");
+  return [...byId.values()].sort((a, b) => temp(a) - temp(b) || (Date.parse(a.created_at) || 0) - (Date.parse(b.created_at) || 0));
+}
+
+// The newest message and the number unread by this person, per conversation. messages: oldest first.
+export function threadSummaries(messages, threads, userId) {
+  const last = {}, unread = {};
+  for (const m of messages) {
+    const key = threadIdForMessage(m, threads);
+    last[key] = m;
+    if (userId && m.recipient_id === userId && !m.read) unread[key] = (unread[key] || 0) + 1;
+  }
+  return { last, unread };
+}
