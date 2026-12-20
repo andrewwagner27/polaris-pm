@@ -99,7 +99,7 @@ export default function SmsOverview() {
       <label style={{display:"flex",alignItems:"start",gap:10}}>
         <input type="checkbox" checked={!!prefs.enabled} disabled={working}
           style={{marginTop:5,accentColor:"#C9A968"}} onChange={e=>change(e.target.checked?"enable":"disable")}/>
-        I agree to optional Modus text alerts for new maintenance tickets, resident emergencies, unpaid rent, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
+        I agree to optional Modus text alerts for new maintenance tickets, tenant messages, ticket replies, resident emergencies, unpaid rent, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
       </label>
       <p>Use Modus Messages for support. Text replies are not a support channel.{" "}
         <a style={{color:"#C9A968"}} href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a> ·{" "}
