@@ -5,7 +5,7 @@ import { ownerDispatch } from "./_lib/ownerDispatch.js";
 //
 // Routing (via vercel.json cron paths):
 //   /api/cron?job=daily-recap        (runs at 12:00 UTC daily)
-//   /api/cron?job=late-rent-reminder  (runs at 14:00 UTC on 4th, 3 days after rent is due)
+//   /api/cron?job=late-rent-reminder  (runs at 14:00 UTC on 5th, 4 days after rent is due)
 //   /api/cron?job=autopay-collect     (runs at 14:00 UTC on 1st)
 //
 // ENV: CRON_SECRET, RESEND_API_KEY, STRIPE_SECRET_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -111,8 +111,8 @@ async function handleLateRentReminder(req, res) {
   }
 
   const nyDate = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", day: "numeric" });
-  if (nyDate !== "4" && req.query.force !== "true") {
-    return res.status(200).json({ skipped: true, reason: `Not the 4th (today is the ${nyDate})` });
+  if (nyDate !== "5" && req.query.force !== "true") {
+    return res.status(200).json({ skipped: true, reason: `Not the 5th (today is the ${nyDate})` });
   }
 
   const month = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit" });
@@ -162,7 +162,7 @@ async function handleLateRentReminder(req, res) {
                     <span style="font-size:14px;font-weight:600;color:#E05252;">$${dollars}</span>
                   </div>
                 </div>
-                <p style="color:#9095A0;font-size:13px;margin:0 0 24px;">If rent isn't paid in full by the 5th, a $50 late fee is added on the 6th. Please log in to pay online, or message your property manager if you have questions or have already paid.</p>
+                <p style="color:#9095A0;font-size:13px;margin:0 0 24px;">If rent isn't paid in full by the end of today, the 5th, a $50 late fee is added on the 6th. Please log in to pay online, or message your property manager if you have questions or have already paid.</p>
                 <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">Pay rent →</a>
               </div>
               <div style="padding:16px 32px;border-top:1px solid #252930;">

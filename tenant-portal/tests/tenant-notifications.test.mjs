@@ -37,7 +37,7 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
     insert into properties values ('${uuid(5)}','${owner}'); insert into units values ('${uuid(4)}','${uuid(5)}'); insert into leases values ('${uuid(6)}','${uuid(4)}',current_date-5,null);
     insert into tenants(id,user_id,unit_id,phone_e164) values ('${uuid(2)}','${uuid(12)}','${uuid(4)}','${resident}'),('${uuid(3)}','${uuid(13)}','${uuid(4)}','+16145550103');
     update tenants set sms_consent=false where id='${uuid(3)}'; insert into lease_tenants select '${uuid(6)}',id from tenants;`);
-  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox", "STAGED_20261220010000_rent_text_on_the_4th"]) await run(mig(m));
+  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox", "STAGED_20261220010000_rent_text_on_the_5th"]) await run(mig(m));
   await run(`insert into modus_alerts.config(owner_id,phone,mode,tested_at,consent_at) values ('${owner}','${phone}','owner',now(),now()); insert into modus_alerts.owner_dispatch default values;`);
 
   let sids = 0; const sent = [], kinds = async () => (await db.query("select kind from modus_alerts.jobs where state='pending' order by kind")).rows.map((r) => r.kind);
@@ -76,7 +76,7 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
   assert.deepEqual(await kinds(), ["maintenance", "message"]); await cycle();
   assert.deepEqual(sent.map((s) => s.To), [resident, resident], "only the tenant who agreed is texted");
 
-  for (const [days, expected] of [[-3, true], [3, false], [1, false], [0, false], [-1, false], [-2, false], [-4, false]]) {
+  for (const [days, expected] of [[-4, true], [3, false], [1, false], [0, false], [-1, false], [-2, false], [-3, false], [-5, false]]) {
     await run(`delete from ledger; insert into ledger select jsonb_build_object('ledger_active',true,'pending_cents',0,'stale_pending_cents',0,'payable_cents',200,'rent_lines',jsonb_build_array(jsonb_build_object('due_date',current_date+${days},'open_cents',200)))`);
     assert.equal(await val(`modus_alerts.rent_due('${uuid(2)}')`), expected, `due in ${days} days`);
   }
@@ -113,10 +113,10 @@ test("payment e-mails: receipt and failure, escaped, and only for a changed paym
   const api = readFileSync(new URL("../api/stripe-webhook.js", import.meta.url), "utf8"); assert.match(api, /paymentNotice\(result, supabase\)/);
 });
 
-test("rent reminders: nothing before rent is due; e-mail and the owner's alert on the 4th, before the late fee", () => {
+test("rent reminders: nothing before rent is due; e-mail and the owner's alert on the 5th, before the late fee", () => {
   const cron = readFileSync(new URL("../api/cron.js", import.meta.url), "utf8"), jobs = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
-  assert.equal(jobs.find((c) => c.path.includes("late-rent-reminder")).schedule, "0 14 4 * *");
-  assert.match(cron, /nyDate !== "4"/); assert.doesNotMatch(cron, /rentDueSoon/i); assert.match(cron, /by the 5th, a \$50 late fee is added on the 6th/);
+  assert.equal(jobs.find((c) => c.path.includes("late-rent-reminder")).schedule, "0 14 5 * *");
+  assert.match(cron, /nyDate !== "5"/); assert.doesNotMatch(cron, /rentDueSoon/i); assert.match(cron, /by the end of today, the 5th, a \$50 late fee is added on the 6th/);
 });
 
 test("payout status explains the usual reasons money hasn't arrived", () => {

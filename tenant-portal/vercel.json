@@ -16,7 +16,7 @@
   ],
   "crons": [
     { "path": "/api/cron?job=daily-recap",        "schedule": "0 12 * * *" },
-    { "path": "/api/cron?job=late-rent-reminder", "schedule": "0 14 4 * *" },
+    { "path": "/api/cron?job=late-rent-reminder", "schedule": "0 14 5 * *" },
     { "path": "/api/cron?job=autopay-collect",    "schedule": "0 14 1 * *" }
   ]
 }
