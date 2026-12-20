@@ -1,13 +1,14 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { supabase, sessionUser } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, pageEpoch, peekPageState, seedPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import LandlordLayout from "./LandlordLayout";
 import { PrimaryBtn } from "./ui/Button";
 import { useMessageScroll } from "./lib/messageScroll";
 import { usePropertyScope, ALL } from "./lib/propertyScope";
 import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
-import { buildHouseholdThreads, threadIdForMessage } from "./lib/leaseConversation";
+import { buildHouseholdThreads, threadIdForMessage, inboxShows, mergeMessages, threadSummaries } from "./lib/leaseConversation";
 import { notifyHouseholdMessage } from "./notifications";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
@@ -128,6 +129,46 @@ function BroadcastModal({ tenants, threads, properties, landlordId, onClose, onS
   );
 }
 
+// Everything the inbox shows, in one round of requests. Opening the screen while the background load is still running
+// shares that load. messages: the newest ones (the API caps a read); opening a conversation loads its full history.
+let inbox = null;   // { epoch, promise }
+async function readInbox() {
+  const { user } = await sessionUser();
+  if (!user) throw new Error("Not signed in");
+  const [t, p, leases, m] = await Promise.all([
+    supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
+    supabase.from("properties").select("*"),
+    supabase.from("lease_tenants").select("tenant_id, lease_id, leases(start_date, created_at)"),
+    supabase.from("messages").select("*").order("created_at", { ascending: false }),
+  ]);
+  const failed = t.error || p.error || leases.error || m.error;
+  if (failed) throw failed;
+  const tenants = (t.data || []).map((x, i) => ({
+    ...x,
+    unit_number:   x.units?.unit_number || "—",
+    property_id:   x.units?.properties?.id,
+    property_name: x.units?.properties?.name || "—",
+    accentColor:   AVATAR_COLORS[i % AVATAR_COLORS.length],
+    initials:      (x.name || "?").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(),
+  }));
+  return { landlordId: user.id, tenants, leaseRows: leases.data || [], properties: p.data || [], messages: mergeMessages([], m.data) };
+}
+function loadInbox() {
+  const epoch = pageEpoch();
+  if (inbox?.epoch !== epoch) {
+    const mine = { epoch, promise: readInbox().finally(() => { if (inbox === mine) inbox = null; }) };
+    inbox = mine;
+  }
+  return inbox.promise;
+}
+registerPreload("landlord", async () => {
+  if (peekPageState("l.messages:loaded")) return;
+  const born = pageEpoch();
+  const d = await loadInbox();
+  const activeId = buildHouseholdThreads(d.tenants, d.leaseRows).find((th) => !th.archived)?.id ?? null;
+  seedPage("l.messages", Object.fromEntries(Object.entries({ ...d, activeId }).map(([k, v]) => [`l.messages.${k}`, v])), born);
+}, { first: true });
+
 // ─── Main ──────────────────────────────────────────────────────────────────
 export default function LandlordMessages() {
   const navigate  = useNavigate();
@@ -154,8 +195,8 @@ export default function LandlordMessages() {
   const [broadcastSent, setBroadcastSent] = useState(null);
   const [loading, setLoading]           = usePageLoading("l.messages");
   const [sending, setSending]           = useState(false);
-  const [unreadCounts, setUnreadCounts] = usePageState("l.messages.unreadCounts", {});
-  const [lastMessages, setLastMessages] = usePageState("l.messages.lastMessages", {});
+  const [loadFailed, setLoadFailed]     = useState(false);
+  const { last: lastMessages, unread: unreadCounts } = useMemo(() => threadSummaries(messages, threads, landlordId), [messages, threads, landlordId]);
   // Phones show one pane at a time: the conversation list, or the open conversation with a back button.
   const [mobileThreadOpen, setMobileThreadOpen] = useState(false);
   const openThread = (id) => { setActiveId(id); setMobileThreadOpen(true); };
@@ -221,62 +262,37 @@ export default function LandlordMessages() {
     if (location.state?.tenantId && threads.length > 0) {
       const th = threads.find(t => t.memberIds.includes(location.state.tenantId));
       if (th) { setActiveId(th.id); setMobileThreadOpen(true); }
-    } else if (!activeId && threads.length > 0) setActiveId(threads[0].id);
+    } else if (!activeId) { const first = threads.find(t => !t.archived); if (first) setActiveId(first.id); }
   }, [location.state, threads]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
   async function fetchAll() {
     setLoading(true);
-    const { user } = await sessionUser();
-    setLandlordId(user?.id);
-    landlordIdRef.current = user?.id;
-    const [{ data: tenantsData }, { data: propsData }, household] = await Promise.all([
-      supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
-      supabase.from("properties").select("*"),
-      supabase.rpc("my_unread_message_count"),
-    ]);
-    if (!household.error) {
-      const { data: rows } = await supabase.from("lease_tenants").select("tenant_id, lease_id, leases(start_date, created_at)");
-      setLeaseRows(rows || []);
-    }
-    const enriched = (tenantsData || []).map((t, i) => ({
-      ...t,
-      unit_number:   t.units?.unit_number || "—",
-      property_id:   t.units?.properties?.id,
-      property_name: t.units?.properties?.name || "—",
-      accentColor:   AVATAR_COLORS[i % AVATAR_COLORS.length],
-      initials:      t.name.split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(),
-    }));
-    setTenants(enriched);
-    setProperties(propsData || []);
-    setLoading(false);
+    const born = pageEpoch();
+    try {
+      const d = await loadInbox();
+      if (born !== pageEpoch()) return;
+      landlordIdRef.current = d.landlordId;
+      setLandlordId(d.landlordId);
+      setTenants(d.tenants);
+      setLeaseRows(d.leaseRows);
+      setProperties(d.properties);
+      setMessages(prev => mergeMessages(prev, d.messages));
+      setLoadFailed(false);
+      setLoading(false);
+    } catch { setLoadFailed(true); }   // what is already on screen stays
   }
 
   useEffect(() => {
-    if (!landlordId || threads.length === 0) return;
-    async function loadThreadMeta() {
-      const { data } = await supabase.from("messages").select("*").order("created_at", { ascending: false });
-      if (!data) return;
-      const counts = {}, lasts = {};
-      data.forEach(msg => {
-        const key = threadIdForMessage(msg, threads);
-        if (!lasts[key]) lasts[key] = msg;
-        if (msg.recipient_id === landlordId && !msg.read) counts[key] = (counts[key] || 0) + 1;
-      });
-      setUnreadCounts(counts);
-      setLastMessages(lasts);
-    }
-    loadThreadMeta();
-  }, [landlordId, threads, messages]);
+    if (activeId && landlordId) fetchMessages();
+  }, [activeId, landlordId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // New messages in any conversation, so the list and unread counts stay current too.
   useEffect(() => {
-    if (!activeId || !landlordId) return;
-    fetchMessages();
-    // Use activeId directly in closure — avoids stale tenants reference
-    const channel = supabase.channel(`messages-${activeId}`)
+    if (!landlordId) return;
+    const channel = supabase.channel("landlord-inbox")
       .on("postgres_changes", { event: "INSERT", schema: "public", table: "messages" }, payload => {
         const msg = payload.new;
-        if (threadIdForMessage(msg, threadsRef.current) !== activeId) return;
         setMessages(prev => {
           // Ignore if already in list (real record replacing optimistic)
           const alreadyExists = prev.some(m => m.id === msg.id);
@@ -284,7 +300,7 @@ export default function LandlordMessages() {
           // Replace optimistic temp message if body + sender match
           const hasOptimistic = prev.some(m => m.id?.toString().startsWith("temp-") && m.body === msg.body && m.sender_id === msg.sender_id);
           if (hasOptimistic) return prev.map(m => m.id?.toString().startsWith("temp-") && m.body === msg.body ? msg : m);
-          return [...prev, msg];
+          return mergeMessages(prev, [msg]);
         });
       })
       .on("postgres_changes", { event:"UPDATE", schema:"public", table:"messages" }, ({new: updated}) => {
@@ -293,7 +309,7 @@ export default function LandlordMessages() {
           ? {...m, sms_delivery_status:updated.sms_delivery_status} : m));
       }).subscribe();
     return () => supabase.removeChannel(channel);
-  }, [activeId, landlordId]);
+  }, [landlordId, setMessages]);
 
   const threadsRef = useRef(threads);
   useEffect(() => { threadsRef.current = threads; }, [threads]);
@@ -305,8 +321,15 @@ export default function LandlordMessages() {
   async function fetchMessages() {
     const th = threadsRef.current.find(t => t.id === activeId);
     if (!th || !landlordId) return;
-    const { data } = await supabase.from("messages").select("*").or(threadQuery(th)).order("created_at", { ascending: true });
-    setMessages(data || []);
+    const mine = (m) => threadIdForMessage(m, threadsRef.current) === th.id;
+    const born = pageEpoch();
+    const { data, error } = await supabase.from("messages").select("*").or(threadQuery(th)).order("created_at", { ascending: true });
+    if (error || born !== pageEpoch()) return;   // keep what is on screen
+    const fresh = data.map(m => m.recipient_id === landlordId ? { ...m, read: true } : m);
+    const sinceAsked = new Set(data.map(m => m.id));
+    const newest = data.at(-1)?.created_at || "";
+    // The server's copy replaces this conversation; keep messages still being sent or that arrived meanwhile.
+    setMessages(prev => mergeMessages(prev.filter(m => !mine(m) || sinceAsked.has(m.id) || String(m.id).startsWith("temp-") || m.created_at > newest), fresh));
     await supabase.from("messages").update({ read: true }).or(threadQuery(th)).eq("recipient_id", landlordId).eq("read", false);
   }
 
@@ -329,14 +352,14 @@ export default function LandlordMessages() {
     if (error) {
       setMessages(prev => prev.filter(m => m.id !== optimistic.id));
     } else if (data) {
-      setMessages(prev => prev.map(m => m.id === optimistic.id ? data : m));
+      setMessages(prev => mergeMessages(prev.filter(m => m.id !== optimistic.id), [data]));
       notifyHouseholdMessage({ messageId: data.id });   // email every member of the household; never throws
     }
   }
 
   const activeTenant = threads.find(t => t.id === activeId);
   const totalUnread  = Object.values(unreadCounts).reduce((s, n) => s + n, 0);
-  const activeMessages = activeTenant ? messages.filter(m => m.id?.toString().startsWith("temp-") || threadIdForMessage(m, threads) === activeId) : [];
+  const activeMessages = activeTenant ? messages.filter(m => threadIdForMessage(m, threads) === activeId) : [];
   const tenantByUser = new Map(tenants.filter(t => t.user_id).map(t => [t.user_id, t]));
   const tenantById = new Map(tenants.map(t => [t.id, t]));
   const household = (activeTenant?.members?.length || 0) > 1;
@@ -354,7 +377,7 @@ export default function LandlordMessages() {
                         t.property_name.toLowerCase().includes(search.toLowerCase());
     const matchFilter = filter === "all" || (filter === "unread" && unreadCounts[t.id] > 0);
     const matchProp   = propFilter === "all" || t.property_id === propFilter;
-    return matchSearch && matchFilter && matchProp;
+    return matchSearch && matchFilter && matchProp && inboxShows(t, { activeId, unread: unreadCounts[t.id], search });
   });
 
   function groupMessages(msgs) {
@@ -418,7 +441,8 @@ export default function LandlordMessages() {
 
           {/* Thread items */}
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {loading && <div style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Loading…</div>}
+            {loading && !loadFailed && <div style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Loading…</div>}
+            {loadFailed && <div role="alert" style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Couldn’t refresh messages. <GhostBtn small onClick={fetchAll}>Try again</GhostBtn></div>}
             {!loading && filteredThreads.length === 0 && <div style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>No tenants yet.</div>}
             {!loading && filteredThreads.map(t => {
               const last   = lastMessages[t.id];
@@ -437,7 +461,7 @@ export default function LandlordMessages() {
                       </div>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: unread > 0 ? 700 : 500, color: C.text }}>{t.name}</div>
-                        <div style={{ fontSize: 11, color: C.textMuted }}>{t.property_name} · Unit {t.unit_number}</div>
+                        <div style={{ fontSize: 11, color: C.textMuted }}>{t.property_name} · Unit {t.unit_number}{t.archived ? " · Past tenant" : ""}</div>
                       </div>
                     </div>
                     <div style={{ fontSize: 10, color: C.textMuted, flexShrink: 0 }}>
@@ -602,7 +626,7 @@ export default function LandlordMessages() {
       </div>
 
       {showBroadcast && (
-        <BroadcastModal tenants={tenants} threads={threads} properties={properties} landlordId={landlordId}
+        <BroadcastModal tenants={tenants.filter(t => !t.archived)} threads={threads.filter(t => !t.archived)} properties={properties} landlordId={landlordId}
           onClose={() => setShowBroadcast(false)}
           onSent={count => { setShowBroadcast(false); setBroadcastSent(count); setTimeout(() => setBroadcastSent(null), 4000); }}
         />

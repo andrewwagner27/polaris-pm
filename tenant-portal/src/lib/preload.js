@@ -4,7 +4,8 @@
 // A failure is ignored: the screen loads normally when it is opened.
 const jobs = { landlord: [], tenant: [] };
 
-export function registerPreload(portal, job) { jobs[portal].push(job); }
+// first: run it before the other screens of that portal.
+export function registerPreload(portal, job, { first = false } = {}) { if (first) jobs[portal].unshift(job); else jobs[portal].push(job); }
 
 export function runPreloads(portal, context, { delay = 1200, together = false, wait = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   let active = true;
