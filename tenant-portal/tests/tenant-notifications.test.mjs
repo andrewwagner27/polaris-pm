@@ -38,7 +38,7 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
     insert into properties values ('${uuid(5)}','${owner}'); insert into units values ('${uuid(4)}','${uuid(5)}'); insert into leases values ('${uuid(6)}','${uuid(4)}',current_date-5,null);
     insert into tenants(id,user_id,unit_id,phone_e164) values ('${uuid(2)}','${uuid(12)}','${uuid(4)}','${resident}'),('${uuid(3)}','${uuid(13)}','${uuid(4)}','+16145550103');
     update tenants set sms_consent=false where id='${uuid(3)}'; insert into lease_tenants select '${uuid(6)}',id from tenants;`);
-  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules"]) await run(mig(m));
+  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox"]) await run(mig(m));
   await run(`insert into modus_alerts.config(owner_id,phone,mode,tested_at,consent_at) values ('${owner}','${phone}','owner',now(),now()); insert into modus_alerts.owner_dispatch default values;`);
 
   let sids = 0; const sent = [], kinds = async () => (await db.query("select kind from modus_alerts.jobs where state='pending' order by kind")).rows.map((r) => r.kind);
@@ -82,6 +82,16 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
     assert.equal(await val(`modus_alerts.rent_due('${uuid(2)}')`), expected, `${days} days before`);
   }
   assert.equal((await val("modus_tenant_texts(false)")).mode, "owner"); sent.length = 0; await managementSays(); assert.deepEqual(await kinds(), []);
+
+  // The owner's own checkbox. Production refuses an UPDATE or DELETE without WHERE from the app, and PGlite does not, so check the text too.
+  assert.equal((await val("modus_alert_preferences('disable')")).enabled, false);
+  assert.equal((await val("modus_alert_preferences('read')")).enabled, false);
+  await run(`insert into sms_opt_outs values ('${phone}',null)`); await assert.rejects(val("modus_alert_preferences('enable')"), /blocked/);
+  await run("update sms_opt_outs set opted_in_at=now()"); assert.equal((await val("modus_alert_preferences('enable')")).enabled, true);
+  const callable = (await db.query("select proname, prosrc from pg_proc where pronamespace='public'::regnamespace and proname like '%modus_%'")).rows;
+  assert.ok(callable.some((f) => f.proname === "modus_alert_preferences"));
+  for (const f of callable) for (const s of f.prosrc.replace(/--.*/g, "").split(";")) if (/\bupdate\s+[\w.]+(\s+\w+)?\s+set\b|\bdelete\s+from\b/i.test(s)) assert.match(s, /\bwhere\b/i, f.proname);
+
   await run("update modus_alerts.config set tested_at=null where false; delete from modus_alerts.config"); await assert.rejects(val("modus_tenant_texts(true)"), /Not available/);
   for (const f of ["modus_owner_alert(text,text,uuid)", "owner_dispatch_start(uuid)"]) assert.equal(await val(`has_function_privilege('authenticated','public.${f}','execute')`), false);
   assert.equal(await val("has_function_privilege('anon','public.modus_tenant_texts(boolean)','execute')"), false);
