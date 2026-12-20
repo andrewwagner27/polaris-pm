@@ -76,5 +76,6 @@ test("the morning job waits for January 6, then e-mails the household and manage
   const b = await go(make([fee]), undefined, (m) => m.to !== "ben@example.test"); assert.match(b.sent.at(-1).text, /Not e-mailed.*Ben/);
   const c = await go(make(null, { message: "down" })); assert.equal(c.out.status, "failed"); assert.match(c.sent[0].subject, /could not be checked/);
   assert.deepEqual((await go(make([{ outcome: "already charged" }]))).sent, [], "a quiet day sends nothing");
-  const cron = read("../api/cron.js"); assert.match(cron, /if \(hasCronSecret\(req\)\) \{[^}]*\}[^}]*\}[^}]*assessLateFees\(/s);
+  const cron = read("../api/cron.js"); // Only the scheduled run charges fees; the landlord's "send recap now" does not.
+  const gated = cron.slice(cron.indexOf("if (hasCronSecret(req)) {"), cron.indexOf("await runSafetySweeps(")); assert.match(gated, /\n    await assessLateFees\(/); assert.equal(cron.match(/await assessLateFees\(/g).length, 1);
 });

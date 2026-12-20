@@ -5,7 +5,7 @@ import { ownerDispatch } from "./_lib/ownerDispatch.js";
 //
 // Routing (via vercel.json cron paths):
 //   /api/cron?job=daily-recap        (runs at 12:00 UTC daily)
-//   /api/cron?job=late-rent-reminder  (runs at 14:00 UTC on 5th)
+//   /api/cron?job=late-rent-reminder  (runs at 14:00 UTC on 5th, 4 days after rent is due)
 //   /api/cron?job=autopay-collect     (runs at 14:00 UTC on 1st)
 //
 // ENV: CRON_SECRET, RESEND_API_KEY, STRIPE_SECRET_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
@@ -22,7 +22,6 @@ import { sendSms, smsBody } from "./_lib/sms.js";
 import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
-import { sendRentDueSoon } from "./_lib/rentDueSoon.js";
 import { assessLateFees } from "./_lib/lateFees.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
@@ -43,7 +42,6 @@ async function handleDailyRecap(req, res) {
   // Rent charges exist before tenants can pay early, and a missed run is caught up the next morning.
   if (hasCronSecret(req)) {
     await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
-    await sendRentDueSoon({ db: supabaseAdmin, send: sendEmailReliably });
     await assessLateFees({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
   }
 
@@ -164,7 +162,7 @@ async function handleLateRentReminder(req, res) {
                     <span style="font-size:14px;font-weight:600;color:#E05252;">$${dollars}</span>
                   </div>
                 </div>
-                <p style="color:#9095A0;font-size:13px;margin:0 0 24px;">Please log in to pay online or contact your property manager if you have questions.</p>
+                <p style="color:#9095A0;font-size:13px;margin:0 0 24px;">If rent isn't paid in full by the end of today, the 5th, a $50 late fee is added on the 6th. Please log in to pay online, or message your property manager if you have questions or have already paid.</p>
                 <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">Pay rent →</a>
               </div>
               <div style="padding:16px 32px;border-top:1px solid #252930;">
