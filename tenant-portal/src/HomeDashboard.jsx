@@ -1,5 +1,5 @@
 import { useNavigate } from "react-router-dom";
-import { fetchTenantBalance, fetchRentDue, balancePresentation, monthlyChargesSummary, formatCents, rentCardState } from "./lib/tenantFinancials";
+import { fetchTenantBalance, fetchRentDue, balancePresentation, monthlyChargesSummary, formatCents, rentCardState, totalPayableCents } from "./lib/tenantFinancials";
 import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 import { registerPreload } from "./lib/preload";
 import { useTenant } from "./useTenant";
@@ -67,7 +67,7 @@ function nextRentDate(dueDay, today = new Date()) {
 function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUntilDue }) {
   const bal         = balancePresentation(balance);
   const pendingCents = due?.ledger_active ? Number(due.pending_cents) || 0 : 0;
-  const payableCents = Number(due?.payable_cents) || 0;
+  const payableCents = totalPayableCents(due);
   const onlinePay    = !!due?.ledger_active && due.online_available !== false;
 
   // Derive state

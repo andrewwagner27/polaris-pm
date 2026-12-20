@@ -389,7 +389,7 @@ export default function Receivables({ tenants, onChanged }) {
         </Card>
       )}
 
-      <Card title="Late fees" sub="$50 per eligible rent charge, at most once. From January 6, 2027, Modus adds them every month starting on the 6th (New York time) and emails the tenant. To waive one, void it in the tenant's ledger. Rent covered by a Stripe payment still settling is deferred; if that payment fails, the next run assesses it. Every decision is logged. Late fees are paid offline.">
+      <Card title="Late fees" sub="$50 per eligible rent charge, at most once. From January 6, 2027, Modus adds them every month starting on the 6th (New York time) and emails the tenant. To waive one, void it in the tenant's ledger. Rent covered by a Stripe payment still settling is deferred; if that payment fails, the next run assesses it. Every decision is logged. Tenants can pay the fee with their rent in Modus.">
         <div style={{ fontSize:12,fontWeight:600,color:C.text,marginBottom:8 }}>Authorized exemptions</div>
         <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(130px,1fr))",gap:8,alignItems:"center" }}>
           <select aria-label="Exemption tenant" value={ex.tenant_id} onChange={e=>setEx(o=>({...o,tenant_id:e.target.value}))} style={field}>

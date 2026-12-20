@@ -25,7 +25,7 @@ function harness(options = {}) {
     rpc: async (fn, params) => {
       if (fn === 'a2_pay_rent_internal') {
         const payable = options.payableCentsOverride ?? 150000;
-        return { data: { ledger_active: true, payable_cents: payable, open_rent_cents: 150000, pending_cents: 150000 - payable }, error: options.ledgerError ? { message: 'unavailable' } : null };
+        return { data: { ledger_active: true, payable_cents: payable, open_rent_cents: 150000, pending_cents: 150000 - payable, ...(options.otherCents ? { other_payable_cents: options.otherCents, total_payable_cents: payable + options.otherCents } : {}) }, error: options.ledgerError ? { message: 'unavailable' } : null };
       }
       if (fn === 'lease_current_for_tenant') {
         // STAGED_20261208 lookup of the applicable lease. leaseFn: 'missing' = database before the migration.
@@ -250,4 +250,17 @@ test('frontend accepts only publishable keys, blocks live keys outside productio
   assert.equal(stripePublishableKey('pk_live_fixture', 'production'), 'pk_live_fixture');
   for (const env of ['preview', 'development', 'unknown', undefined]) assert.equal(stripePublishableKey('pk_live_fixture', env), null);
   for (const key of ['', undefined, 'sk_live_fixture', 'rk_test_fixture', 'garbage']) assert.equal(stripePublishableKey(key, 'production'), null);
+});
+
+// Rent plus a late fee is one bank debit; the database splits it across the charges when the row is recorded.
+test('rent and a $50 late fee: one charge for the total, one Rent payment row', async () => {
+  const h = harness({ otherCents: 5000 }); const r = await h.run({ amount_cents: 155000 });
+  assert.equal(r.status, 200);
+  const charges = h.requests.filter(x => x.method === 'POST');
+  assert.equal(charges.length, 1); assert.equal(charges[0].body.get('amount'), '155000');
+  assert.equal(h.records.length, 1); assert.equal(h.records[0].amount_cents, 155000); assert.equal(h.records[0].category, 'Rent');
+});
+test('more than everything due is still refused; a fee alone can be paid', async () => {
+  const over = harness({ otherCents: 5000 }); assert.equal((await over.run({ amount_cents: 155001 })).status, 409); assert.equal(over.records.length, 0);
+  const feeOnly = harness({ payableCentsOverride: 0, otherCents: 5000 }); assert.equal((await feeOnly.run({ amount_cents: 5000 })).status, 200);
 });

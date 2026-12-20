@@ -70,7 +70,7 @@ test("the morning job waits for January 6, then e-mails the household and manage
   const early = make([fee]); assert.equal((await go(early, "2026-12-20T12:00Z")).out.status, "not_due"); assert.deepEqual(early.calls, [], "nothing is checked or charged before the start");
   const a = await go(make([fee, { tenant_name: "Cal", outcome: "deferred: payment in progress" }, { outcome: "already charged" }]));
   assert.deepEqual(a.sent.map((m) => String(m.to)), ["ana@example.test", "ben@example.test", "boss@example.test"]);
-  assert.match(a.sent[0].text, /January 1 .*\$50\.00[\s\S]*\$1,200\.00[\s\S]*can't be paid online[\s\S]*one fee for your whole home/);
+  assert.match(a.sent[0].text, /January 1 .*\$50\.00[\s\S]*\$1,200\.00[\s\S]*late fee together in Modus[\s\S]*one fee for your whole home/);
   assert.doesNotMatch(a.sent[1].html, /<b>/); assert.equal(new Set(a.sent.map((m) => m.idempotencyKey)).size, 3);
   assert.match(a.sent[2].text, /Unit 4, Ana Sample: \$50\.00 added[\s\S]*Cal: no fee yet[\s\S]*void it/);
   const b = await go(make([fee]), undefined, (m) => m.to !== "ben@example.test"); assert.match(b.sent.at(-1).text, /Not e-mailed.*Ben/);
