@@ -2,8 +2,10 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
-import { EXPENSE_CATEGORIES, paidAtFromDate, paymentCents, paymentAmountConflict, expenseRowFromForm, expenseStatus, fmtCents, todayNY, paymentChannel, isCollected, netPaymentCents, refundsByPayment, receiptLinesFromForm } from "./lib/accounting";
+import { EXPENSE_CATEGORIES, paidAtFromDate, paymentCents, paymentAmountConflict, expenseRowFromForm, expenseStatus, fmtCents, todayNY, paymentChannel, isCollected, netPaymentCents, refundsByPayment, receiptLinesFromForm, centsToDecimal } from "./lib/accounting";
 import Receivables from "./Receivables";
+import RentRequests from "./RentRequests";
+import { scheduleEnded, shortMonth } from "./lib/rentRequests";
 import Collections from "./Collections";
 import OwnerCash from "./OwnerCash";
 import { A3_ENABLED } from "./lib/release";
@@ -93,8 +95,8 @@ const fmtDay  = (d) => d ? fmtDate(`${String(d).slice(0,10)}T12:00:00`) : "—";
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : "—";
 
 // ─── Record Payment Modal ──────────────────────────────────────────────────
-function RecordPaymentModal({ tenants, initialTenant, onClose, onSaved }) {
-  const [form, setForm]   = useState({ tenant_id:initialTenant||"", lines:[{ category:"", amount:"" }], paid_at:"", method:"ach" });
+function RecordPaymentModal({ tenants, initialTenant, initialLines, onClose, onSaved }) {
+  const [form, setForm]   = useState({ tenant_id:initialTenant||"", lines:initialLines||[{ category:"", amount:"" }], paid_at:"", method:"ach" });
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState("");
   const update = (k,v) => setForm(f=>({...f,[k]:v}));
@@ -443,7 +445,11 @@ function BillingReconciliationPanel({ charges, units, tenantMap, onRefresh }) {
 
 // ─── Recurring Charges Tab ─────────────────────────────────────────────────
 function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) {
-  const activeCharges = charges;
+  const [showEnded, setShowEnded] = useState(false);
+  const today = todayNY();
+  const activeCharges = charges.filter(c => !scheduleEnded(c, today));
+  const endedCount = charges.length - activeCharges.length;
+  const listed = showEnded ? charges : activeCharges;
 
   async function deleteCharge(id) {
     if (!window.confirm("Delete this recurring charge?")) return;
@@ -467,7 +473,8 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
   });
   const chargeUnitLabel = (c) => {
     const tenant = tenantMap[c.tenant_id];
-    if (!tenant?.unit_id) return tenant?.name || "—";
+    if (!tenant) return "Past tenant";
+    if (!tenant.unit_id) return tenant.name || "—";
     const unit = unitMap[tenant.unit_id];
     const names = (unitTenantNames[tenant.unit_id]||[tenant.name]).sort().join(" & ");
     return `Unit ${unit?.unit_number||"?"} · ${names}`;
@@ -480,12 +487,13 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
         <div>
           <div style={{ fontSize:13,color:C.textSub }}>
             {activeCharges.length} charges · <span style={{ color:C.gold,fontWeight:600 }}>{fmt(totalMonthly)}/mo</span> total
+            {endedCount>0&&<> · <button type="button" onClick={()=>setShowEnded(v=>!v)} style={{ background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>{showEnded?"Hide":"Show"} {endedCount} ended</button></>}
           </div>
         </div>
         <PrimaryBtn small onClick={()=>setShowAdd(true)}>+ Add charge</PrimaryBtn>
       </div>
 
-      {activeCharges.length===0?(
+      {listed.length===0?(
         <div style={{ textAlign:"center",padding:"40px 20px",color:C.textSub,fontSize:13 }}>
           No recurring charges yet. Add one above.
         </div>
@@ -498,7 +506,7 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
               </tr>
             </thead>
             <tbody>
-              {activeCharges.map(c=>{
+              {listed.map(c=>{
                 return (
                   <tr key={c.id}
                     style={{ transition:"background 0.1s" }}
@@ -509,9 +517,9 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
                     <TD bold label="Amount">{fmt(c.amount)}/mo</TD>
                     <TD label="Period">
                       <span style={{ fontSize:11 }}>
-                        {c.start_date?new Date(c.start_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"—"}
+                        {shortMonth(c.start_date)}
                         {" → "}
-                        {c.end_date?new Date(c.end_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"Ongoing"}
+                        {c.end_date?shortMonth(c.end_date):"Ongoing"}
                       </span>
                     </TD>
                     <TD label="">
@@ -920,9 +928,9 @@ export default function LandlordFinancials() {
   const payments = data?.payments || [], recurringCharges = data?.recurringCharges || [], expenses = data?.expenses || [], refunds = data?.refunds || [];
   const balances = data?.balances || { mode: "loading", byTenant: new Map() };
 
-  const [activeTab,        setActiveTab]        = useState("payments");
+  const [activeTab,        setActiveTab]        = useState(paramTenantId?"payments":"requests");
   const [tenantChoice,     setTenantFilter]     = useState(paramTenantId||"all");
-  const [recordFor,        setRecordFor]        = useState(null);   // Collections → Record payment
+  const [recordFor,        setRecordFor]        = useState(null);   // { tenantId, tenants, lines } from Requests or Collections
   // A tenant filter only survives a scope change if that tenant is still in scope.
   const tenantFilter = tenantChoice === "all" || tenants.some(t => t.id === tenantChoice) || loading ? tenantChoice : "all";
 
@@ -971,7 +979,7 @@ export default function LandlordFinancials() {
     return d.getFullYear()===now.getFullYear() && d.getMonth()===now.getMonth();
   });
   const collectedThisMonth = thisMonth.reduce((s,p)=>s+netPaymentCents(p,refunded),0)/100;
-  const monthlyRecurring   = recurringCharges.reduce((s,c)=>s+parseFloat(c.amount||0),0);
+  const monthlyRecurring   = recurringCharges.filter(c=>!scheduleEnded(c,todayNY())).reduce((s,c)=>s+parseFloat(c.amount||0),0);
   // Balances come only from the receivables ledger. Without it Modus doesn't know who owes what, so nothing is inferred
   // from "no payment recorded this month".
   const ledger = balances.mode === "ledger";
@@ -996,8 +1004,8 @@ export default function LandlordFinancials() {
     ...(unpaidExpenses.length ? [{ key: "unpaid", tone: C.amber, text: `${unpaidExpenses.length} unpaid expense${unpaidExpenses.length === 1 ? "" : "s"} (${fmtCents(unpaidExpenses.reduce((s,e)=>s+Math.round(parseFloat(e.amount||0)*100),0))})`, action: "Expenses", go: () => setActiveTab("expenses") }] : []),
   ];
 
-  const TABS = ["payments","collections","receivables","recurring","expenses","owner"].filter(t => A3_ENABLED || !["collections","owner"].includes(t));
-  const TAB_LABELS = { payments:"Payments", collections:"Collections", receivables:"Receivables", recurring:"Scheduled charges", expenses:"Expenses", owner:"Owner & Cash" };
+  const TABS = ["requests","payments","collections","receivables","recurring","expenses","owner"].filter(t => A3_ENABLED || !["collections","owner"].includes(t));
+  const TAB_LABELS = { requests:"Requests", payments:"Payments", collections:"Collections", receivables:"Receivables", recurring:"Scheduled charges", expenses:"Expenses", owner:"Owner & Cash" };
 
   return (
     <LandlordLayout>
@@ -1108,6 +1116,13 @@ export default function LandlordFinancials() {
 
         {loading?(
           <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
+        ):activeTab==="requests"?(
+          ledger ? (
+            <RentRequests tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} tenantId={tenantFilter}
+              onRecordPayment={r=>setRecordFor({ tenantId:r.members.length===1?r.members[0].id:"", tenants:r.members, lines:[{ category:r.category, amount:centsToDecimal(r.openCents-r.processingCents) }] })}/>
+          ) : (
+            <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>{balances.mode==="inactive"?"Receivables aren't active, so there are no requests yet.":"Requests couldn't load. Refresh the page to try again."}</div>
+          )
         ):activeTab==="payments"?(
           <>
             {leaseCoTenants.length > 1 && (
@@ -1120,7 +1135,7 @@ export default function LandlordFinancials() {
             <PaymentsTab payments={filteredPayments} refunds={refunds} tenantMap={tenantMap} tenants={tenants} onRefresh={fetchAll}/>
           </>
         ):activeTab==="collections"?(
-          <Collections onRecordPayment={setRecordFor}/>
+          <Collections onRecordPayment={tenantId=>setRecordFor({ tenantId })}/>
         ):activeTab==="owner"?(
           <OwnerCash properties={properties} tenants={tenants} units={units} onChanged={fetchAll}/>
         ):activeTab==="receivables"?(
@@ -1131,7 +1146,7 @@ export default function LandlordFinancials() {
           <RecurringChargesTab charges={filteredCharges} tenantMap={tenantMap} units={units} tenants={tenants} onRefresh={fetchAll}/>
         )}
         {recordFor&&(
-          <RecordPaymentModal tenants={tenants} initialTenant={recordFor} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>
+          <RecordPaymentModal tenants={recordFor.tenants||tenants} initialTenant={recordFor.tenantId} initialLines={recordFor.lines} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>
         )}
         {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
       </div>
