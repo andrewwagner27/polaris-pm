@@ -61,7 +61,7 @@ export default function PaymentLinesField({ tenantId, lines, onChange }) {
         </div>
       ))}
       <button type="button" onClick={add} style={{ background:"none",border:"none",color:C.gold,fontSize:12,cursor:"pointer",fontFamily:"var(--m-font)",padding:0 }}>+ Add another category</button>
-      <div style={{ fontSize:11,color:C.textSub,marginTop:6,lineHeight:1.5 }}>You are recording money received offline. Each line applies only to charges of its category. Online Pay Rent payments arrive through Stripe and apply to Rent only; late fees are paid offline for now.</div>
+      <div style={{ fontSize:11,color:C.textSub,marginTop:6,lineHeight:1.5 }}>You are recording money received offline. Each line applies only to charges of its category. Online payments arrive through Stripe and cover rent first, then late fees and other charges due.</div>
     </div>
   );
 }
