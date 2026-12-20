@@ -31,6 +31,7 @@ export const PAYMENT_CATEGORIES = [
   { value: "Laundry",          code: "4200" },
   { value: "Other",            code: "4200" },
   { value: "Security Deposit", code: "2100" },
+  { value: "Last Month's Rent", code: "2150" },   // paid ahead; held like a deposit until the final month
 ];
 
 // Plain-language reasons for reconciliation exceptions (codes come from the migration).
@@ -269,8 +270,8 @@ export function paymentAmountConflict(p) {
 }
 
 // ─── A2 receivables ────────────────────────────────────────────────────────
-// Tenant charges use the receipt categories, except deposits (a liability, never a charge).
-export const CHARGE_CATEGORIES = PAYMENT_CATEGORIES.filter(c => c.code !== "2100");
+// Tenant charges use the receipt categories, except money held for the tenant (a liability, never a charge).
+export const CHARGE_CATEGORIES = PAYMENT_CATEGORIES.filter(c => !["2100", "2150"].includes(c.code));
 
 // Money actually received and still standing: paid, not voided. (voided_at is undefined before A2.)
 export const isCollected = (p) => p?.status === "paid" && !p?.voided_at;
