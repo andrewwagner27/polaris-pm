@@ -10,6 +10,7 @@ import { useTenant } from "./useTenant";
 import { registerPreload } from "./lib/preload";
 import { peekPageState, writePageState, pageEpoch } from "./lib/pageState";
 import { A3_ENABLED } from "./lib/release";
+import { totalPayableCents } from "./lib/tenantFinancials";
 import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 
@@ -312,7 +313,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       <div style={{ background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"14px 16px",marginBottom:12,fontSize:13,color:C.amber,lineHeight:1.6 }}>
         <div style={{ fontWeight:600,marginBottom:4 }}>ACH payment in progress</div>
         <div style={{ color:C.textSub }}>
-          Your {money(pendingCents)} rent payment is being processed by your bank. ACH transfers take 2–3 business days to settle.
+          Your {money(pendingCents)} payment is being processed by your bank. ACH transfers take 2–3 business days to settle.
           If this was sent to the wrong bank account, contact your property manager — ACH payments cannot be recalled after submission.
         </div>
       </div>
@@ -501,13 +502,15 @@ export default function RentPaymentScreen() {
     }
   }, [tenant?.id]);
 
-  const payableCents = Number(due?.payable_cents) || 0;
+  const payableCents = totalPayableCents(due);
   const pendingCents = Number(due?.pending_cents) || 0;
   const creditApplied = Number(due?.credit_applied_cents) || 0;
   const creditWaiting = Number(due?.credit_waiting_cents) || 0;
   const pastDueCents = Number(due?.past_due_cents) || 0;
   const rentLines = due?.rent_lines || [];
-  const otherLines = due?.other_lines || [];
+  // Late fees and other charges this payment covers. Until the database reports them, they are listed as not included.
+  const otherCharges = due?.other_charges || [];
+  const notIncluded = due?.other_charges ? [] : due?.other_lines || [];
 
   return (
     <TenantLayout tenantName={tenant?.name}>
@@ -560,11 +563,17 @@ export default function RentPaymentScreen() {
             </div>
             {payableCents>0&&<span style={{ fontSize:10,fontWeight:600,padding:"4px 10px",background:pastDueCents>0?"rgba(220,38,38,0.1)":"rgba(240,164,48,0.13)",color:pastDueCents>0?C.red:C.amber,borderRadius:20 }}>{pastDueCents>0?"Past due":"Due 1st"}</span>}
           </div>
-          {due?.ledger_active && (rentLines.length>0 || pendingCents>0 || creditApplied>0 || creditWaiting>0 || otherLines.length>0) && (
+          {due?.ledger_active && (rentLines.length>0 || pendingCents>0 || creditApplied>0 || creditWaiting>0 || otherCharges.length>0 || notIncluded.length>0) && (
             <div style={{ marginTop:16,paddingTop:14,borderTop:`1px solid ${C.border}`,fontSize:12,color:C.textSub,lineHeight:1.7 }}>
               {rentLines.map(l=>(
                 <div key={l.charge_id} style={{ display:"flex",justifyContent:"space-between",gap:12 }}>
                   <span>{monthOf(l.due_date)} rent{l.past_due?" (past due)":""}{l.open_cents<l.amount_cents?` · ${money(l.amount_cents)} less ${money(l.amount_cents-l.open_cents)} already applied`:""}</span>
+                  <span style={{ color:C.text }}>{money(l.open_cents)}</span>
+                </div>
+              ))}
+              {otherCharges.map(l=>(
+                <div key={l.charge_id} style={{ display:"flex",justifyContent:"space-between",gap:12 }}>
+                  <span>{l.category}{l.memo && l.category!=="Late Fee"?` · ${l.memo}`:""}{l.past_due?" (past due)":""}</span>
                   <span style={{ color:C.text }}>{money(l.open_cents)}</span>
                 </div>
               ))}
@@ -573,13 +582,13 @@ export default function RentPaymentScreen() {
               )}
               {creditApplied>0&&<div style={{ color:C.green }}>Includes a {money(creditApplied)} rental credit against this month's rent.</div>}
               {creditWaiting>0&&<div style={{ color:C.green }}>A {money(creditWaiting)} credit on your account will apply to your next rent charge.</div>}
-              {otherLines.length>0&&(
+              {notIncluded.length>0&&(
                 <div style={{ marginTop:8 }}>
                   <div style={{ fontWeight:600,color:C.text }}>Not included in this payment</div>
-                  {otherLines.map(l=>(
+                  {notIncluded.map(l=>(
                     <div key={l.category} style={{ display:"flex",justifyContent:"space-between",gap:12 }}><span>{l.category}{l.past_due?" (past due)":""}</span><span style={{ color:C.text }}>{money(l.open_cents)}</span></div>
                   ))}
-                  <div style={{ color:C.textMuted,fontSize:11 }}>This screen pays rent only. Please pay these to your property manager.</div>
+                  <div style={{ color:C.textMuted,fontSize:11 }}>Please pay these to your property manager.</div>
                 </div>
               )}
             </div>

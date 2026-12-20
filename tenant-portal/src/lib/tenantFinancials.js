@@ -80,6 +80,11 @@ export function fetchTenantLedger(client) {
   return shared(client, `ledger:${getLedgerVersion()}`, () => readTenantLedger(client));
 }
 
+// Everything Pay Rent collects: rent plus late fees and other charges due. payable_cents alone is rent only.
+export function totalPayableCents(due) {
+  return Number(due?.total_payable_cents ?? due?.payable_cents) || 0;
+}
+
 // What Pay Rent would charge (a2_pay_rent_due) → { data, error }.
 export function fetchRentDue(client, tenantId) {
   return shared(client, `due:${tenantId}:${getRentDueVersion()}`, async () => client.rpc("a2_pay_rent_due", { p_tenant: tenantId }));

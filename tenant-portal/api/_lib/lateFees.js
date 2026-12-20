@@ -22,11 +22,11 @@ export function lateFeeEmail({ name, rentDue, openCents, feeCents, shared }) {
   const lines = [
     `Hi ${String(name || "").trim().split(/\s+/)[0] || "there"},`,
     `Your rent due ${day(rentDue)} has not been paid in full, so a late fee of ${usd(feeCents)} was added to your account today.`,
-    `Rent still owed: ${usd(openCents)}. You can pay the rent in Modus. The late fee can't be paid online yet, so please message management to arrange it.`,
+    `Rent still owed: ${usd(openCents)}. You can pay the rent and the late fee together in Modus.`,
     ...(shared ? ["This is one fee for your whole home, not one for each person."] : []),
     "If you have already paid, or think this is a mistake, please message management in Modus.",
   ];
-  return { subject: `A ${usd(feeCents)} late fee was added to your account`, text: [...lines, "", `Pay rent: ${APP_URL}/pay`].join("\n"), html: wrap(lines, `${APP_URL}/pay`, "Pay rent") };
+  return { subject: `A ${usd(feeCents)} late fee was added to your account`, text: [...lines, "", `Pay now: ${APP_URL}/pay`].join("\n"), html: wrap(lines, `${APP_URL}/pay`, "Pay now") };
 }
 
 export async function assessLateFees({ db, send, to, now = new Date() }) {

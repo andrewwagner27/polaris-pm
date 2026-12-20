@@ -4,10 +4,10 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const usd = (cents) => `$${((Number(cents) || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 const COPY = {
-  paid: { subject: (a) => `Rent payment confirmed: ${a}`, title: "Payment confirmed", button: "View payment history",
-    body: (a) => [`Your rent payment of ${a} has been received. Thank you.`] },
-  failed: { subject: (a) => `Your rent payment of ${a} did not go through`, title: "Payment did not go through", button: "Pay rent",
-    body: (a) => [`Your bank did not complete your rent payment of ${a}, so your rent is still due.`,
+  paid: { subject: (a) => `Payment confirmed: ${a}`, title: "Payment confirmed", button: "View payment history",
+    body: (a) => [`Your payment of ${a} has been received. Thank you.`] },
+  failed: { subject: (a) => `Your payment of ${a} did not go through`, title: "Payment did not go through", button: "Pay rent",
+    body: (a) => [`Your bank did not complete your payment of ${a}, so it is still due.`,
       "This can happen when the account has too little money, is closed, or can't accept bank debits. Check the account, then pay again in Modus or message your property manager."] },
 };
 

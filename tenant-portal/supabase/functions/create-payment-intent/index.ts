@@ -6,6 +6,8 @@ const MAX_AMOUNT_CENTS = 10_000_000; // $100,000 sanity cap
 const REPLAY_WINDOW_MS = 23 * 60 * 60 * 1000;
 const UNCONFIRMED = "We couldn't confirm your payment with Stripe. Wait a minute, then submit the same amount from the same account again. You won't be charged twice.";
 
+const totalPayable = (due: Record<string, unknown>) => Number(due.total_payable_cents ?? due.payable_cents);
+
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
@@ -60,8 +62,10 @@ serve(async (req) => {
     if (dueError || !due?.ledger_active) {
       return json(req, { error: "Online rent payment isn't available yet. Please contact your property manager." }, 409);
     }
-    const payableCents = Number(due.payable_cents);
-    if (!(payableCents > 0)) return json(req, { error: "There's no rent to pay right now." }, 409);
+    // Everything due: rent plus late fees and other charges. payable_cents is rent alone (the database splits the
+    // payment across the charges when it is recorded: a2_pin_pay_rent).
+    const payableCents = totalPayable(due);
+    if (!(payableCents > 0)) return json(req, { error: "There's nothing to pay right now." }, 409);
     if (amount_cents > payableCents) {
       return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
     }
@@ -159,7 +163,7 @@ serve(async (req) => {
     // the same token → Stripe deduplicates to one charge. If a previous token for this
     // tenant is still pending with a DIFFERENT context (another payment method or ledger
     // state), we reject before calling Stripe.
-    const tokenContext = [tenant_id, payment_method_id, amount_cents, due.open_rent_cents, due.pending_cents].join(":");
+    const tokenContext = [tenant_id, payment_method_id, amount_cents, due.open_rent_cents, due.pending_cents, due.other_payable_cents ?? 0].join(":");
     const { data: tokenRows, error: tokenErr } = await supabase.rpc("acquire_payment_token", {
       p_tenant: tenant_id,
       p_context: tokenContext,
@@ -184,7 +188,7 @@ serve(async (req) => {
     // $1,500 check. Re-read now that the slot is ours; only a new slot needs it (a reused slot is the same request).
     if (tokenRows[0].is_new) {
       const { data: dueNow, error: dueNowError } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant_id });
-      if (dueNowError || !dueNow?.ledger_active || amount_cents > Number(dueNow.payable_cents)) {
+      if (dueNowError || !dueNow?.ledger_active || amount_cents > totalPayable(dueNow)) {
         await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
         idempotencyKey = null;
         return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
