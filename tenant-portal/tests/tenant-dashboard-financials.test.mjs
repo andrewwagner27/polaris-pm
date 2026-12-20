@@ -298,7 +298,7 @@ describe("tenant Home dashboard wiring", () => {
   });
 
   test("base rent stays distinct from recurring charges; the Rent row doesn't repeat 'Rent'", () => {
-    assert.match(dashboard, /\["Base rent on file", baseRent != null \? fmt\(baseRent\) : "—"\]/);
+    assert.match(dashboard, /\["Monthly rent", baseRent != null \? fmt\(baseRent\) : "—"\]/);
     assert.match(dashboard, /c\.isRent \? null : "Additional recurring charge"/);
     assert.doesNotMatch(dashboard, /c\.isRent \? "Rent"/, "no second 'Rent' line under the Rent row");
   });

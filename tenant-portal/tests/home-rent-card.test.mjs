@@ -47,3 +47,14 @@ test("HomeDashboard derives the card from rentCardState, not from presentation t
   assert.match(src, /rentCardState\(balance, due\)/);
   assert.doesNotMatch(src, /bal\.cents/);
 });
+
+test("rent open for early payment is never shown as paid up", () => {
+  const zero = resolveBalance({ statusResult: status, ledgerResult: ledger(0) });
+  assert.equal(rentCardState(zero, due({ payable_cents: 147500 })), "open_early");
+  assert.equal(rentCardState(zero, due({ payable_cents: 0 })), "paid_up");
+  assert.equal(rentCardState(zero, null), "paid_up");
+  // Paid early and settled: the credit covers the coming rent, so there is nothing to pay.
+  assert.equal(rentCardState(resolveBalance({ statusResult: status, ledgerResult: ledger(-147500) }), due({ payable_cents: 0 })), "paid_up");
+  // Paid early and still clearing.
+  assert.equal(rentCardState(zero, due({ payable_cents: 0, pending_cents: 147500 })), "processing");
+});
