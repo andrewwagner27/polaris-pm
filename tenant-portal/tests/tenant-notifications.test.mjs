@@ -6,7 +6,6 @@ import { PGlite } from "@electric-sql/pglite";
 import { dispatch, templates } from "../supabase/functions/dispatch-alerts/worker.js";
 import { ownerDispatch } from "../api/_lib/ownerDispatch.js";
 import { paymentEmail, paymentNotice } from "../supabase/functions/_shared/payment-emails.js";
-import { sendRentDueSoon, dueSoonDate } from "../api/_lib/rentDueSoon.js";
 import { payoutSummary } from "../src/lib/payoutSummary.js";
 
 const uuid = (n) => "00000000-0000-0000-0000-" + String(n).padStart(12, "0");
@@ -38,7 +37,7 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
     insert into properties values ('${uuid(5)}','${owner}'); insert into units values ('${uuid(4)}','${uuid(5)}'); insert into leases values ('${uuid(6)}','${uuid(4)}',current_date-5,null);
     insert into tenants(id,user_id,unit_id,phone_e164) values ('${uuid(2)}','${uuid(12)}','${uuid(4)}','${resident}'),('${uuid(3)}','${uuid(13)}','${uuid(4)}','+16145550103');
     update tenants set sms_consent=false where id='${uuid(3)}'; insert into lease_tenants select '${uuid(6)}',id from tenants;`);
-  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox"]) await run(mig(m));
+  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox", "STAGED_20261220010000_rent_text_on_the_4th"]) await run(mig(m));
   await run(`insert into modus_alerts.config(owner_id,phone,mode,tested_at,consent_at) values ('${owner}','${phone}','owner',now(),now()); insert into modus_alerts.owner_dispatch default values;`);
 
   let sids = 0; const sent = [], kinds = async () => (await db.query("select kind from modus_alerts.jobs where state='pending' order by kind")).rows.map((r) => r.kind);
@@ -77,9 +76,9 @@ test("owner texts are limited to urgent things; tenant texts follow the owner's 
   assert.deepEqual(await kinds(), ["maintenance", "message"]); await cycle();
   assert.deepEqual(sent.map((s) => s.To), [resident, resident], "only the tenant who agreed is texted");
 
-  for (const [days, expected] of [[0, true], [3, true], [1, false], [10, false]]) {
+  for (const [days, expected] of [[-3, true], [3, false], [1, false], [0, false], [-1, false], [-2, false], [-4, false]]) {
     await run(`delete from ledger; insert into ledger select jsonb_build_object('ledger_active',true,'pending_cents',0,'stale_pending_cents',0,'payable_cents',200,'rent_lines',jsonb_build_array(jsonb_build_object('due_date',current_date+${days},'open_cents',200)))`);
-    assert.equal(await val(`modus_alerts.rent_due('${uuid(2)}')`), expected, `${days} days before`);
+    assert.equal(await val(`modus_alerts.rent_due('${uuid(2)}')`), expected, `due in ${days} days`);
   }
   assert.equal((await val("modus_tenant_texts(false)")).mode, "owner"); sent.length = 0; await managementSays(); assert.deepEqual(await kinds(), []);
 
@@ -114,14 +113,10 @@ test("payment e-mails: receipt and failure, escaped, and only for a changed paym
   const api = readFileSync(new URL("../api/stripe-webhook.js", import.meta.url), "utf8"); assert.match(api, /paymentNotice\(result, supabase\)/);
 });
 
-test("rent reminder e-mail: 3 days before, only to tenants who still owe that rent", async () => {
-  const now = new Date("2026-12-29T12:00:00Z"); assert.equal(dueSoonDate(now), "2027-01-01");
-  const line = [{ due_date: "2027-01-01" }], base = { ledger_active: true, online_available: true, payable_cents: 125000, pending_cents: 0, rent_lines: line };
-  const dues = { owes: base, paid: { ...base, payable_cents: 0, rent_lines: [] }, processing: { ...base, pending_cents: 5 }, offline: { ...base, online_available: false }, later: { ...base, rent_lines: [{ due_date: "2027-01-05" }] } };
-  const q = { select: () => q, eq: () => q, not: () => q, then: (r) => r({ data: Object.keys(dues).map((id) => ({ id, name: id, email: `${id}@example.test` })) }) }, mails = [];
-  const out = await sendRentDueSoon({ now, db: { from: () => q, rpc: async (_f, a) => ({ data: dues[a.p_tenant] }) }, send: async (m) => { mails.push(m); return { ok: true }; } });
-  assert.deepEqual([out.sent, out.skipped, out.errors], [1, 4, 0]); assert.equal(mails[0].to, "owes@example.test");
-  assert.equal(mails[0].subject, "Rent of $1,250.00 is due Friday, January 1"); assert.equal(mails[0].idempotencyKey, "rent-due-soon/2027-01-01/owes");
+test("rent reminders: nothing before rent is due; e-mail and the owner's alert on the 4th, before the late fee", () => {
+  const cron = readFileSync(new URL("../api/cron.js", import.meta.url), "utf8"), jobs = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
+  assert.equal(jobs.find((c) => c.path.includes("late-rent-reminder")).schedule, "0 14 4 * *");
+  assert.match(cron, /nyDate !== "4"/); assert.doesNotMatch(cron, /rentDueSoon/i); assert.match(cron, /by the 5th, a \$50 late fee is added on the 6th/);
 });
 
 test("payout status explains the usual reasons money hasn't arrived", () => {

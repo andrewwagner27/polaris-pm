@@ -111,7 +111,7 @@ export default function SmsOverview() {
     </div>}
     {prefs?.tested && ["owner","live"].includes(prefs.mode) && counts && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:10}}>
       <h3 style={{fontSize:16,color:"#F5F2EB"}}>Tenant texts · {prefs.mode==="live" ? "On" : "Off"}</h3>
-      <p>Tenants who agreed to texts are told about a new message from management, an update to their repair, and rent 3 days before it is due and on the day. Payment receipts and failed payments go by email.</p>
+      <p>Tenants who agreed to texts are told about a new message from management, an update to their repair, and rent still unpaid on the 4th. Payment receipts and failed payments go by email.</p>
       {prefs.mode==="live" ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>switchTenants(false)}>Turn off tenant texts</button>
         : !asking ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>setAsking(true)}>Turn on tenant texts</button>
         : <div role="group" aria-label="Confirm tenant texts" style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}}>

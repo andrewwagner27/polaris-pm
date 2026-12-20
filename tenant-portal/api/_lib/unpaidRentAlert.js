@@ -1,5 +1,5 @@
 // api/_lib/unpaidRentAlert.js
-// The monthly "rent still unpaid" email (5th, with the tenant reminders): one email per property to its manager(s)
+// The monthly "rent still unpaid" email (4th, with the tenant reminders): one email per property to its manager(s)
 // and one to the owner. Figures come from the same function that decides what a tenant owes on the Pay page, so this
 // never disagrees with it. Includes tenants without an email or online payments, who get no reminder themselves.
 // Roommates share one balance, so each unit appears once. Never throws.
