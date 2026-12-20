@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { supabase } from "./supabase";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
 import { fmtCents, todayNY } from "./lib/accounting";
-import { REQUEST_STATUS, SORTS, addMonths, fetchRequests, filterRequests, focusMonth, matchesStatus, monthLabel, requestTotals, unitsWithoutRent } from "./lib/rentRequests";
+import { REQUEST_STATUS, SORTS, addMonths, fetchRequests, filterRequests, focusMonth, matchesStatus, monthLabel, rentBreakdown, requestTotals, unitsWithoutRent } from "./lib/rentRequests";
 
 const C = {
   surface:"#15191F", raised:"#1C2129", border:"#262B33", text:"#F5F2EB", textSub:"#B7BBC4", gold:"#C9A968", goldDim:"#6B4F24",
@@ -16,7 +16,7 @@ const fmtDue = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US",{ mo
 const STATUS_FILTERS = [["all","All"],["unpaid","Unpaid"],["past_due","Past due"],["processing","Processing"],["paid","Paid"]];
 
 // What each household has been asked to pay, month by month. `tenantId` is the page's tenant filter.
-export default function RentRequests({ tenants, units, payments, leaseByTenant, tenantId, onRecordPayment }) {
+export default function RentRequests({ tenants, units, payments, leaseByTenant, schedules, tenantId, onRecordPayment }) {
   const today = todayNY();
   const [state, setState] = useState({ requests:null, error:"" });
   const [attempt, setAttempt] = useState(0);
@@ -116,10 +116,11 @@ export default function RentRequests({ tenants, units, payments, leaseByTenant, 
             <tbody>
               {shown.map((r) => {
                 const s = REQUEST_STATUS[r.status];
+                const breakdown = rentBreakdown(r, { schedules, tenants });
                 return (
                   <tr key={r.id}>
                     <td data-label="Unit / Tenant" style={{ ...cell,color:C.text,fontWeight:500 }}>{r.unitNumber ? `Unit ${r.unitNumber} · ` : ""}{r.members.map((t) => t.name).join(" & ")}</td>
-                    <td data-label="Type" style={cell}>{r.category}</td>
+                    <td data-label="Type" style={cell}><div>{r.category}{breakdown && <div style={{ fontSize:12,marginTop:2 }}>{breakdown}</div>}</div></td>
                     <td data-label="Due" style={{ ...cell,whiteSpace:"nowrap" }}>{fmtDue(r.dueDate)}</td>
                     <td data-label="Status" style={{ ...cell,color:C[s.tone],fontWeight:600,whiteSpace:"nowrap" }}>{s.label}</td>
                     <td data-label="Requested" style={{ ...cell,...money,textAlign:"right" }}>{fmtCents(r.amountCents)}</td>

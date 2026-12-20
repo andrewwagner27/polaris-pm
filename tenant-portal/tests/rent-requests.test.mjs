@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildRequests, fetchRequests, filterRequests, focusMonth, matchesStatus, requestTotals, scheduleEnded, shortMonth, unitsWithoutRent } from "../src/lib/rentRequests.js";
+import { buildRequests, fetchRequests, filterRequests, focusMonth, matchesStatus, rentBreakdown, requestTotals, scheduleEnded, shortMonth, unitsWithoutRent } from "../src/lib/rentRequests.js";
 
 const units = [{ id: "u10", unit_number: "10" }, { id: "u11", unit_number: "11" }, { id: "u3", unit_number: "3" }];
 const W = { id: "w", name: "Whitney", unit_id: "u10" }, D = { id: "d", name: "Daniel", unit_id: "u11" }, L = { id: "l", name: "Louie", unit_id: "u11" };
@@ -70,4 +70,12 @@ test("a schedule starting January 1 reads Jan, and a finished one stops counting
 test("one failed read fails the list instead of hiding a unit", async () => {
   const client = { rpc: async (_fn, a) => a.p_tenant === "d" ? { error: { message: "down" } } : { data: [] } };
   await assert.rejects(fetchRequests(client, { tenants: [W, D], units, leaseByTenant, today }), /down/);
+});
+
+test("the breakdown shows only on rent billed at the schedule's amount", () => {
+  const [dec, fee, jan] = build([{ tenant: W, rows: [row("dec", "2026-12-01", 142500), row("fee", "2026-12-12", 147500, 0, "Late Fee"), row("jan", "2027-01-01", 147500)] }]);
+  const ctx = { tenants: [W, D], schedules: [{ tenant_id: "d", category: "Rent", amount: 1475, note: "wrong unit" }, { tenant_id: "w", category: "Rent", amount: 1475, note: "Base rent $1,425 + parking $50" }] };
+  assert.equal(rentBreakdown(jan, ctx), "Base rent $1,425 + parking $50");
+  assert.equal(rentBreakdown(dec, ctx), "");
+  assert.equal(rentBreakdown(fee, ctx), "");
 });
