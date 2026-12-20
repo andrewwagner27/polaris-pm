@@ -189,7 +189,7 @@ function buildUnitGroups(tenants, units) {
 
 // ─── Add Recurring Charge Modal ────────────────────────────────────────────
 function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
-  const [form, setForm]     = useState({ unit_id:"", category:"Rent", amount:"", start_date:"", end_date:"" });
+  const [form, setForm]     = useState({ unit_id:"", category:"Rent", amount:"", start_date:"", end_date:"", note:"" });
   const [saving, setSaving] = useState(false);
   const [error, setError]   = useState("");
   const update = (k,v) => setForm(f=>({...f,[k]:v}));
@@ -205,6 +205,7 @@ function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
       amount:     parseFloat(form.amount),
       start_date: form.start_date||null,
       end_date:   form.end_date||null,
+      note:       form.note.trim()||null,
     });
     if (err) { setError(err.message); setSaving(false); return; }
     // Pass end_date (or 10 years out) so all months through lease end are posted immediately.
@@ -262,6 +263,10 @@ function AddRecurringChargeModal({ unitGroups, onClose, onSaved }) {
               <FieldLabel>End date</FieldLabel>
               <Input type="date" value={form.end_date} onChange={e=>update("end_date",e.target.value)}/>
             </div>
+          </div>
+          <div style={{ marginTop:12 }}>
+            <FieldLabel>What's included (optional)</FieldLabel>
+            <Input value={form.note} onChange={e=>update("note",e.target.value)} placeholder="Base rent $1,295 + parking $50"/>
           </div>
         </div>
         <div style={{ padding:"14px 24px",borderTop:`1px solid ${C.border}`,display:"flex",gap:10,justifyContent:"flex-end" }}>
@@ -513,7 +518,7 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
                     onMouseOver={e=>e.currentTarget.style.background=C.raised}
                     onMouseOut={e=>e.currentTarget.style.background="transparent"}>
                     <TD bold label="Unit / Lease">{chargeUnitLabel(c)}</TD>
-                    <TD bold label="Category">{c.category}</TD>
+                    <TD bold label="Category"><div>{c.category}{c.note&&<div style={{ fontSize:12,fontWeight:400,color:C.textSub,marginTop:2 }}>{c.note}</div>}</div></TD>
                     <TD bold label="Amount">{fmt(c.amount)}/mo</TD>
                     <TD label="Period">
                       <span style={{ fontSize:11 }}>
@@ -1118,7 +1123,7 @@ export default function LandlordFinancials() {
           <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
         ):activeTab==="requests"?(
           ledger ? (
-            <RentRequests tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} tenantId={tenantFilter}
+            <RentRequests tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} schedules={data.recurringCharges} tenantId={tenantFilter}
               onRecordPayment={r=>setRecordFor({ tenantId:r.members.length===1?r.members[0].id:"", tenants:r.members, lines:[{ category:r.category, amount:centsToDecimal(r.openCents-r.processingCents) }] })}/>
           ) : (
             <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>{balances.mode==="inactive"?"Receivables aren't active, so there are no requests yet.":"Requests couldn't load. Refresh the page to try again."}</div>

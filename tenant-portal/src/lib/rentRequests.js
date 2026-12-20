@@ -74,6 +74,15 @@ export function buildRequests(results, { units = [], leaseByTenant, payments = [
   return requests;
 }
 
+// What a rent request is made of ("Base rent $1,425 + parking $50"), from the unit's rent schedule. Shown only when the
+// amounts agree: a past month billed at another amount had a different make-up.
+export function rentBreakdown(request, { schedules, tenants }) {
+  if (!isRent(request.category)) return "";
+  const unitOf = new Map(tenants.map((t) => [t.id, t.unit_id]));
+  return schedules.find((s) => s.note && isRent(s.category) && unitOf.get(s.tenant_id) === request.unitId
+    && Math.round(Number(s.amount) * 100) === request.amountCents)?.note || "";
+}
+
 const unitOrder = (a, b) => String(a.unitNumber).localeCompare(String(b.unitNumber), "en", { numeric: true });
 export const SORTS = {
   unit:   { label: "Unit",              by: (a, b) => unitOrder(a, b) || a.dueDate.localeCompare(b.dueDate) },
