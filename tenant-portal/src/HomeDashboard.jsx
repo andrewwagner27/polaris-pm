@@ -58,10 +58,11 @@ function nextRentDate(dueDay, today = new Date()) {
 }
 
 // ── Rent card ─────────────────────────────────────────────────────────────────
-// Five display states, derived once from balance + payment read + pending:
+// Six display states, derived once from balance + payment read + pending:
 //   loading       → stable placeholder, no $0 / paid-up flicker
 //   processing    → payment in flight; remaining balance shown when verified
 //   verified_due  → confirmed amount owed, no processing payment
+//   open_early    → nothing owed yet, but the next rent can already be paid
 //   paid_up       → verified $0 or credit, no processing payment
 //   unavailable   → balance couldn't load; never implies $0
 function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUntilDue }) {
@@ -144,6 +145,23 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
           ) : (
             <button type="button" className="t-link" onClick={() => navigate("/pay")}>Payment details</button>
           )}
+          <button type="button" className="t-link" style={{ color:C.textMuted }} onClick={() => navigate("/activity")}>History</button>
+        </div>
+      </Card>
+    );
+  }
+
+  // ── Next rent open for early payment ──
+  if (rentState === "open_early") {
+    return (
+      <Card style={{ padding:"24px 22px", border:"1px solid #E8DFCB" }}>
+        <div style={{ fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 }}>Upcoming rent</div>
+        <div data-balance-state={rentState} style={{ fontSize:30,fontWeight:600,color:C.text,fontVariantNumeric:"tabular-nums",lineHeight:1.15,marginBottom:4 }}>
+          {formatCents(payableCents)}
+        </div>
+        <div style={{ fontSize:14,color:C.textSub,marginBottom:20 }}>Due {nextDueStr}.{onlinePay ? " You can pay now." : ""}</div>
+        <div style={{ display:"flex",gap:10,alignItems:"center",flexWrap:"wrap" }}>
+          {onlinePay && <button type="button" className="t-btn" onClick={() => navigate("/pay")}>Pay rent</button>}
           <button type="button" className="t-link" style={{ color:C.textMuted }} onClick={() => navigate("/activity")}>History</button>
         </div>
       </Card>
@@ -432,7 +450,7 @@ export default function HomeDashboard() {
                 {[
                   ["Lease start", fmtDate(tenant?.leaseStart)],
                   ["Lease end",   fmtDate(tenant?.leaseEnd)],
-                  ["Base rent on file", baseRent != null ? fmt(baseRent) : "—"],
+                  ["Monthly rent", baseRent != null ? fmt(baseRent) : "—"],
                 ].map(([k, v]) => (
                   <div key={k} style={{ display:"flex", justifyContent:"space-between", gap:12, padding:"9px 0" }}>
                     <span style={{ fontSize:14, color:C.textSub }}>{k}</span>

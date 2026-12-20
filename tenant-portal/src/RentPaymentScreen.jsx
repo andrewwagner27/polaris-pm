@@ -132,7 +132,7 @@ function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, pa
       )}
       {amountValid && amountCents < payableCents && (
         <div style={{ fontSize:11,color:C.amber,marginTop:3 }}>
-          Partial payment — {money(payableCents - amountCents)} will remain. Only one bank transfer can be in progress at a time; the next payment can be submitted after this one settles (2–3 business days).
+          Partial payment — {money(payableCents - amountCents)} will remain. You, or someone else on your lease, can pay the rest separately.
         </div>
       )}
     </div>
