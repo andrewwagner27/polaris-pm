@@ -131,6 +131,7 @@ test("every payment category maps to the same account in the migration; no categ
   for (const { value, code } of PAYMENT_CATEGORIES) {
     const v = value.toLowerCase();
     if (code === "2100") { assert.match(branch(/'deposit'/), /code := '2100'/, value); assert.ok(v.includes("deposit")); continue; }
+    if (code === "2150") continue;   // added later: prepaid-last-month.test.mjs
     const l = branch(new RegExp(`'${v}'`));
     assert.match(l, new RegExp(`code := '${code}'`), `${value} → ${code}`);
   }
