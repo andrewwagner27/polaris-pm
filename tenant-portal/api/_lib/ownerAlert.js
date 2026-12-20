@@ -1,5 +1,5 @@
 // api/_lib/ownerAlert.js
-// Queues a text to the owner for an emergency or unpaid rent (modus_owner_alert). The text has no names or details;
+// Queues a text to the owner for an emergency or unpaid rent (modus_owner_alert). Tickets, messages and replies are queued by the database. The text has no names or details;
 // the e-mail does. The same event is queued once. Never throws: an alert problem must not stop the request.
 export async function ownerAlert({ db, kind, event, tenantId }) {
   if (!tenantId) return false;
