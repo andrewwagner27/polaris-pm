@@ -54,7 +54,7 @@ const result = await build({
       if (id === "../TenantLayout") return "\0./TenantLayout";
       if (/^\.\.?\/supabase(\.js)?$/.test(id)) return "\0./supabase";
       if(id==="fixture") return "\0fixture";
-      if(importer?.match(/\/(AccountScreen|TenantOnboarding|SmsOverview)\.jsx$/) && Object.hasOwn(mocks,id)) return "\0"+id;
+      if(importer?.match(/\/(AccountScreen|TenantOnboarding|SmsOverview|TextAlertsPrompt)\.jsx$/) && Object.hasOwn(mocks,id)) return "\0"+id;
     },
     load(id){
       if(id==="\0fixture") return `
@@ -64,10 +64,11 @@ const result = await build({
         import Account from "/src/AccountScreen.jsx";
         import Setup from "/src/TenantOnboarding.jsx";
         import Dashboard from "/src/SmsOverview.jsx";
+        import Prompt from "/src/TextAlertsPrompt.jsx";
         import css from "/src/index.css?inline";
         document.head.appendChild(document.createElement("style")).textContent=css;
         createRoot(document.body).render(h(MemoryRouter,{initialEntries:["/setup?tenant_id=fixture"]},
-          h({account:Account,setup:Setup,dashboard:Dashboard}[window.screenName])));
+          h({account:Account,setup:Setup,dashboard:Dashboard,prompt:()=>h(Prompt,{row:window.row})}[window.screenName])));
       `;
       if(id.startsWith("\0")) return mocks[id.slice(1)];
     },
@@ -133,6 +134,23 @@ try {
     await page.locator('[role=switch][aria-checked="'+!consent+'"]').waitFor();
     assert.equal(await page.evaluate(()=>window.calls.at(-1).p_phone),"(614) 555-0127");
   }
+  for(const yes of [true,false]){
+    const page=await render("prompt");
+    await page.getByText(/ending in/).waitFor();
+    assert.equal(await page.evaluate(()=>window.calls.length),0);
+    const button=page.getByRole("button",{name:yes?"Yes, text me":"No thanks"});
+    await page.evaluate(()=>window.fail=true);
+    await button.click();
+    await page.getByRole("alert").waitFor();
+    await page.evaluate(()=>window.fail=false);
+    await button.click();
+    if(yes) await page.getByRole("status").waitFor(); else await page.getByRole("heading").waitFor({state:"detached"});
+    const call=await page.evaluate(()=>window.calls.at(-1));
+    assert.deepEqual([call.p_tenant,call.p_enabled,call.p_phone,call.p_method],["fixture",yes,"(614) 555-0127","tenant-settings"]);
+  }
+  const answered=await render("prompt",true);
+  await answered.waitForTimeout(300);
+  assert.equal(await answered.getByRole("heading").count(),0);
   const page=await render("dashboard");
   await page.getByText("3 of 8").waitFor();
   for(const n of ["4","2","1"]) await page.getByText(n,{exact:true}).waitFor();
@@ -151,7 +169,7 @@ try {
   await page.getByRole("alert").waitFor();
   assert.equal(await page.getByText("3 of 8").count(),0);
   assert.deepEqual(errors,[]);
-  console.log("SMS signup, settings, consent recovery and dashboard passed offline.");
+  console.log("SMS signup, settings, home question, consent recovery and dashboard passed offline.");
 } finally {
   if(errors.length) console.error(errors);
   await browser.close();

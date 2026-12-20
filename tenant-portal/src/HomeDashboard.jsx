@@ -8,6 +8,7 @@ import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import { loadHousehold, threadFilter, unreadCount as fetchUnreadCount } from "./lib/leaseConversation";
 import TenantLayout from "./TenantLayout";
+import TextAlertsPrompt from "./TextAlertsPrompt";
 import { getSignedStorageUrl } from "./storageUtils";
 
 const C = {
@@ -372,6 +373,8 @@ export default function HomeDashboard() {
             Lease expires in {leaseDaysLeft} days. Message management about renewal.
           </div>
         )}
+
+        <TextAlertsPrompt key={tenant.id} row={tenant.raw}/>
 
         <div className="home-grid">
           <div className="home-column">
