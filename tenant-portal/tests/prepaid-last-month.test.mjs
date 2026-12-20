@@ -8,7 +8,7 @@ import { PAYMENT_CATEGORIES, CHARGE_CATEGORIES, receiptLinesFromForm } from "../
 
 const read = (p) => readFileSync(new URL(p, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 const mig = (n) => read(`../supabase/migrations/${n}.sql`);
-const NAME = "STAGED_20261219220000_prepaid_last_month_rent";
+const NAME = "STAGED_20261219230000_prepaid_last_month_rent";
 
 test("the category can be recorded as a payment but never charged", () => {
   assert.equal(PAYMENT_CATEGORIES.find((c) => c.value === "Last Month's Rent")?.code, "2150");

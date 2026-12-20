@@ -1,4 +1,4 @@
--- Rollback of STAGED_20261219220000_prepaid_last_month_rent.sql.
+-- Rollback of STAGED_20261219230000_prepaid_last_month_rent.sql.
 -- Refuses while any payment still uses the category: reclassify those first, or they would stop posting.
 -- Account 2150 stays if it has ledger lines (the ledger is append-only).
 DO $rb$

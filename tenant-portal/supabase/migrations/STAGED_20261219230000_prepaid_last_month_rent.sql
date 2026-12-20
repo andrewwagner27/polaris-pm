@@ -5,7 +5,7 @@
 -- Like a deposit, this money is never applied to open charges on its own; it is held until the final month.
 -- The functions are edited in place so the live versions, changed by later migrations, are kept.
 -- A later migration that recreates any of these four functions must keep 2150.
--- Rollback: ROLLBACK_STAGED_20261219220000_prepaid_last_month_rent.sql
+-- Rollback: ROLLBACK_STAGED_20261219230000_prepaid_last_month_rent.sql
 
 DO $mig$
 DECLARE d text; v_fn text;
