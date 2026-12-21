@@ -135,6 +135,8 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
   .m-page { padding: 16px !important; }
 }
 .m-page { padding: 28px 32px; max-width: 1440px; }
+/* Big monitors: pages use the whole width instead of stopping at 1440px on the left. */
+@media (min-width: 1800px) { .m-page { max-width: none; } }
 @media (min-width: 721px) and (max-width: 1024px) { .m-page { padding: 24px !important; } }
 
 /* Drawer / sheet: right-hand slide-over on desktop, full-height sheet on phones. Above the menus (95), below every
