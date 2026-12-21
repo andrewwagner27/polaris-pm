@@ -37,7 +37,7 @@ describe("rentStanding: ledger-only balances", () => {
     const c = F.rentStanding(tenant(), ledger([[T1, -2500]]), { today: TODAY });
     assert.equal(c.status, "credit"); assert.equal(F.standingDisplay(c).amountText, "$25.00 credit");
     const z = F.rentStanding(tenant(), ledger([[T1, 0]]), { today: TODAY });
-    assert.equal(z.status, "current"); assert.equal(F.standingDisplay(z).amountText, "$0.00");
+    assert.equal(z.status, "current"); assert.equal(F.standingDisplay(z).amountText, "Paid up");
   });
   test("archived tenant → past tenant, no balance shown in rent rolls; vacant unit → vacant", () => {
     assert.deepEqual(F.rentStanding(tenant({ archived: true }), ledger([[T1, 5000]]), { today: TODAY }), { status: "archived", cents: null });
@@ -235,4 +235,34 @@ describe("LandlordTenantDetail standing matches the Tenants list", () => {
 test("Portfolio Overview rent collection counts rent payments only (not late fees, utilities or deposits)", () => {
   const src = readFileSync(new URL("../src/LandlordDashboard.jsx", import.meta.url), "utf8");
   assert.match(src, /return cat === "" \|\| cat === "rent";/);
+});
+
+describe("paid-up tenants (2026-12-21): not listed by the ledger but on a covered lease", () => {
+  const onLease = (entries, ids) => ({ mode: "ledger", byTenant: new Map(entries), leaseByTenant: new Map(ids.map((id) => [id, "lease-1"])) });
+  test("on a lease, nothing owed → Paid up, $0", () => {
+    const s = F.rentStanding(tenant(), onLease([], [T1]), { today: TODAY });
+    assert.deepEqual(s, { status: "current", cents: 0 });
+    const d = F.standingDisplay(s);
+    assert.equal(d.label, "Paid up"); assert.equal(d.amountText, "Paid up"); assert.equal(d.tone, "green");
+  });
+  test("not on any lease and not listed → still Not tracked (never a guessed $0)", () => {
+    const s = F.rentStanding(tenant(), onLease([], [T2]), { today: TODAY });
+    assert.equal(s.status, "untracked"); assert.equal(s.reason, "no_activity");
+  });
+  test("a listed balance still wins", () => {
+    assert.equal(F.rentStanding(tenant(), onLease([[T1, 5000]], [T1]), { today: TODAY }).status, "owes");
+    assert.equal(F.rentStanding(tenant(), onLease([[T1, -5000]], [T1]), { today: TODAY }).status, "credit");
+  });
+  test("lease not started yet → Lease upcoming", () => {
+    assert.equal(F.rentStanding(tenant({ lease_start: "2099-01-01" }), onLease([], [T1]), { today: TODAY }).status, "upcoming");
+  });
+  test("receivables off or failed → never Paid up", () => {
+    for (const mode of ["inactive", "error"]) {
+      assert.equal(F.rentStanding(tenant(), { mode, byTenant: new Map(), leaseByTenant: new Map([[T1, "lease-1"]]) }, { today: TODAY }).status, "untracked");
+    }
+  });
+  test("paid-up tenants never count toward Balance due", () => {
+    const s = F.effectiveStanding(tenant(), onLease([], [T1]), { pendingByLease: new Map(), leaseByTenant: new Map([[T1, "lease-1"]]) });
+    assert.notEqual(s.status, "owes");
+  });
 });
