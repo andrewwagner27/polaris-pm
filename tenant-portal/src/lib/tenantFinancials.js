@@ -377,7 +377,13 @@ export function rentStanding(tenant, balances, { today = new Date() } = {}) {
   if (mode !== "ledger") {
     return { status: upcoming ? "upcoming" : "untracked", cents: null, reason: mode === "inactive" ? "receivables_inactive" : "error" };
   }
-  if (!balances.byTenant?.has(tenant.id)) return { status: upcoming ? "upcoming" : "untracked", cents: null, reason: "no_activity" };
+  if (!balances.byTenant?.has(tenant.id)) {
+    if (upcoming) return { status: "upcoming", cents: null };
+    // The ledger lists only tenants who owe money or hold a credit. A tenant on a lease the ledger covers
+    // (lease charges fan out to every lease member) who is not listed owes nothing: paid up.
+    if (balances.leaseByTenant?.has(tenant.id)) return { status: "current", cents: 0 };
+    return { status: "untracked", cents: null, reason: "no_activity" };
+  }
   const cents = balances.byTenant.get(tenant.id);
   return { status: cents > 0 ? "owes" : cents < 0 ? "credit" : "current", cents };
 }
@@ -444,7 +450,7 @@ export function standingDisplay(s) {
         ? `${usd(s.cents)} processing`
         : `${usd(remaining)} remaining · ${usd(s.pendingCents)} processing`;
     } else {
-      amountText = s.cents > 0 ? `${usd(s.cents)} due` : s.cents < 0 ? `${usd(s.cents)} credit` : "$0.00";
+      amountText = s.cents > 0 ? `${usd(s.cents)} due` : s.cents < 0 ? `${usd(s.cents)} credit` : "Paid up";
     }
     return { label: cfg.label, tone: cfg.tone, amountText, note: "From the receivables ledger." };
   }
