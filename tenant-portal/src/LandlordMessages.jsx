@@ -10,6 +10,7 @@ import { usePropertyScope, ALL } from "./lib/propertyScope";
 import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
 import { buildHouseholdThreads, threadIdForMessage, inboxShows, mergeMessages, threadSummaries } from "./lib/leaseConversation";
 import { notifyHouseholdMessage } from "./notifications";
+import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel } from "./lib/broadcastAudience";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
 const C = {
@@ -68,61 +69,147 @@ function GhostBtn({ children, onClick, small }) {
 }
 
 // ─── Broadcast Modal ───────────────────────────────────────────────────────
-function BroadcastModal({ tenants, threads, properties, landlordId, onClose, onSent }) {
-  const [propFilter, setPropFilter] = useState("all");
+function Check({ checked, mixed, disabled }) {
+  return (
+    <span aria-hidden="true" style={{
+      width: 18, height: 18, borderRadius: 4, flexShrink: 0, display: "inline-flex", alignItems: "center", justifyContent: "center",
+      border: `1px solid ${checked || mixed ? C.gold : C.border}`, background: checked || mixed ? "rgba(201,169,110,0.18)" : "transparent",
+      color: C.gold, fontSize: 12, fontWeight: 600, opacity: disabled ? 0.4 : 1,
+    }}>{checked ? "✓" : mixed ? "–" : ""}</span>
+  );
+}
+
+// The "Send to" dropdown: All units, or any set of occupied units, grouped by property. Vacant units show but can't be picked.
+function UnitPicker({ groups, all, picked, onAll, onToggleUnit, onToggleProperty, isMobile }) {
+  const [open, setOpen] = useState(false);
+  const occupied = occupiedUnitIds(groups);
+  const chosen = all ? new Set(occupied) : picked;
+  const rowStyle = (disabled) => ({
+    display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: isMobile ? 48 : 40, padding: "6px 12px",
+    background: "transparent", border: "none", textAlign: "left", cursor: disabled ? "not-allowed" : "pointer",
+    fontFamily: "var(--m-font)", color: disabled ? C.textMuted : C.text, fontSize: 13,
+  });
+  return (
+    <div>
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="unit-picker"
+        style={{ width: "100%", minHeight: isMobile ? 48 : 40, padding: "10px 12px", fontSize: 13, border: `1px solid ${open ? C.goldDim : C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", fontFamily: "var(--m-font)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", textAlign: "left" }}>
+        <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selectionLabel(groups, [...chosen], { all })}</span>
+        <span style={{ color: C.textMuted, flexShrink: 0 }}>{open ? "▴" : "▾"}</span>
+      </button>
+      {open && (
+        <div role="listbox" aria-multiselectable="true" aria-label="Units"
+          style={{ marginTop: 6, border: `1px solid ${C.border}`, borderRadius: 7, background: C.bg, maxHeight: isMobile ? "45vh" : 300, overflowY: "auto" }}>
+          <button type="button" role="option" aria-selected={all} onClick={onAll} style={{ ...rowStyle(false), borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
+            <Check checked={all} />
+            <span style={{ flex: 1 }}>All units</span>
+            <span style={{ fontSize: 11, color: C.textMuted }}>{occupied.length} occupied</span>
+          </button>
+          {groups.length === 0 && <div style={{ padding: 12, fontSize: 12, color: C.textMuted }}>No units yet.</div>}
+          {groups.map(g => {
+            const live = g.units.filter(u => !u.vacant);
+            const n = live.filter(u => chosen.has(u.id)).length;
+            return (
+              <div key={g.propertyId}>
+                <button type="button" onClick={() => live.length && onToggleProperty(g)} disabled={!live.length}
+                  style={{ ...rowStyle(!live.length), background: C.surface, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, color: C.textSub, minHeight: isMobile ? 44 : 34 }}>
+                  <Check checked={live.length > 0 && n === live.length} mixed={n > 0 && n < live.length} disabled={!live.length} />
+                  <span style={{ flex: 1 }}>{g.propertyName}</span>
+                  <span style={{ textTransform: "none", fontWeight: 400, color: C.textMuted }}>{n}/{live.length}</span>
+                </button>
+                {g.units.map(u => (
+                  <button key={u.id} type="button" role="option" aria-selected={!u.vacant && chosen.has(u.id)} aria-disabled={u.vacant} disabled={u.vacant}
+                    onClick={() => !u.vacant && onToggleUnit(u.id)} style={rowStyle(u.vacant)}>
+                    <Check checked={!u.vacant && chosen.has(u.id)} disabled={u.vacant} />
+                    <span style={{ fontWeight: 600, minWidth: 56, flexShrink: 0 }}>Unit {u.unitNumber}</span>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: C.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: isMobile ? "normal" : "nowrap" }}>
+                      {u.vacant ? <span style={{ color: C.textMuted, fontStyle: "italic" }}>Vacant</span> : u.tenantNames.join(", ")}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BroadcastModal({ tenants, threads, properties, units, landlordId, onClose, onSent, isMobile }) {
+  const groups = useMemo(() => unitGroups(units, properties, tenants), [units, properties, tenants]);
+  const occupied = useMemo(() => occupiedUnitIds(groups), [groups]);
+  const [all, setAll]               = useState(true);
+  const [picked, setPicked]         = useState(() => new Set());
   const [body, setBody]             = useState("");
   const [sending, setSending]       = useState(false);
   const [error, setError]           = useState("");
 
-  const recipients = propFilter === "all" ? tenants : tenants.filter(t => t.property_id === propFilter);
+  const chosenIds = useMemo(() => (all ? occupied : [...picked]), [all, occupied, picked]);
   // One message per conversation: a household on one lease gets ONE copy (the database shares it with every
-  // member, and each member gets one email), not one per tenant.
-  const conversations = (threads || []).filter(th => propFilter === "all" || th.property_id === propFilter);
+  // member, who are each emailed once and texted only if they agreed to texts), not one per tenant.
+  const { conversations, people } = useMemo(() => broadcastAudience(threads, chosenIds), [threads, chosenIds]);
+  const reached = people.filter(p => p.reached).length;
+  const skipped = people.length - reached;
+
+  // Picking by hand starts from what is shown: leaving "All units" keeps every other unit ticked.
+  const manualFrom = () => (all ? new Set(occupied) : new Set(picked));
+  const settle = (next) => {
+    if (occupied.length && next.size === occupied.length) { setAll(true); setPicked(new Set()); }
+    else { setAll(false); setPicked(next); }
+  };
+  const toggleUnit = (id) => { const next = manualFrom(); if (next.has(id)) next.delete(id); else next.add(id); settle(next); setError(""); };
+  const toggleProperty = (g) => {
+    const live = g.units.filter(u => !u.vacant).map(u => u.id);
+    const next = manualFrom();
+    const allOn = live.every(id => next.has(id));
+    for (const id of live) { if (allOn) next.delete(id); else next.add(id); }
+    settle(next); setError("");
+  };
+  const toggleAll = () => { if (all) { setAll(false); setPicked(new Set()); } else { setAll(true); setPicked(new Set()); } setError(""); };
 
   async function send() {
     if (!body.trim()) { setError("Message cannot be empty."); return; }
-    if (recipients.length === 0) { setError("No recipients."); return; }
+    if (chosenIds.length === 0) { setError("Choose at least one unit."); return; }
+    const inserts = broadcastInserts(conversations, { landlordId, body: body.trim() });
+    if (inserts.length === 0) { setError("None of the tenants in these units have accepted their invite yet."); return; }
     setSending(true);
-    const inserts = conversations.filter(th => th.user_id).map(th => ({
-      sender_id: landlordId, recipient_id: th.user_id, tenant_id: th.primaryTenantId, body: body.trim(),
-    }));
-    if (inserts.length === 0) { setError("None of the selected tenants have accepted their invite yet."); setSending(false); return; }
     const { data, error } = await supabase.from("messages").insert(inserts).select("id");
     setSending(false);
     if (error) { setError(error.message); return; }
     for (const m of data || []) notifyHouseholdMessage({ messageId: m.id });   // emails; never throws
-    onSent(inserts.length);
+    onSent(reached);
   }
+
+  const unitCount = new Set(people.map(p => p.unitId)).size;
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.7)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }} onClick={onClose}>
-      <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, width: "min(480px, calc(100vw - 24px))", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+      <div role="dialog" aria-label="Broadcast message" style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, width: "min(480px, calc(100vw - 24px))", maxHeight: "90vh", overflowY: "auto" }} onClick={e => e.stopPropagation()}>
         <div style={{ padding: "20px 24px 16px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: C.text }}>Broadcast message</div>
-          <button onClick={onClose} style={{ background: "none", border: "none", fontSize: 16, cursor: "pointer", color: C.textSub }}>✕</button>
+          <button onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", fontSize: 16, cursor: "pointer", color: C.textSub }}>✕</button>
         </div>
-        <div style={{ padding: "20px 24px" }}>
-          {error && <div style={{ background: "rgba(224,85,85,0.1)", color: C.red, fontSize: 12, padding: "10px 12px", borderRadius: 7, marginBottom: 16, border: `1px solid rgba(224,85,85,0.2)` }}>{error}</div>}
+        <div style={{ padding: isMobile ? "16px" : "20px 24px" }}>
+          {error && <div role="alert" style={{ background: "rgba(224,85,85,0.1)", color: C.red, fontSize: 12, padding: "10px 12px", borderRadius: 7, marginBottom: 16, border: `1px solid rgba(224,85,85,0.2)` }}>{error}</div>}
           <div style={{ marginBottom: 14 }}>
             <FieldLabel>Send to</FieldLabel>
-            <select value={propFilter} onChange={e => setPropFilter(e.target.value)} style={{ width: "100%", padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" }}>
-              <option value="all">All tenants ({tenants.length})</option>
-              {properties.map(p => <option key={p.id} value={p.id}>{p.name} ({tenants.filter(t => t.property_id === p.id).length} tenants)</option>)}
-            </select>
+            <UnitPicker groups={groups} all={all} picked={picked} onAll={toggleAll} onToggleUnit={toggleUnit} onToggleProperty={toggleProperty} isMobile={isMobile} />
           </div>
           <div style={{ marginBottom: 14 }}>
             <FieldLabel>Message</FieldLabel>
-            <textarea value={body} onChange={e => setBody(e.target.value)} placeholder="Type your message to all selected tenants…"
+            <textarea value={body} onChange={e => setBody(e.target.value)} placeholder="Type your message to the tenants of the chosen units…"
               style={{ width: "100%", minHeight: 100, padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", resize: "vertical" }} />
           </div>
           <div style={{ fontSize: 12, color: C.textSub }}>
-            Will be sent to {conversations.filter(th => th.user_id).length} conversation{conversations.filter(th => th.user_id).length !== 1 ? "s" : ""} ({recipients.filter(t => t.user_id).length} tenant{recipients.filter(t => t.user_id).length !== 1 ? "s" : ""} who have accepted their invite); each is emailed.
-            {recipients.filter(t => !t.user_id).length > 0 && ` (${recipients.filter(t => !t.user_id).length} pending invite will be skipped)`}
+            {chosenIds.length === 0 ? "No units chosen." : <>
+              Goes to {reached} tenant{reached !== 1 ? "s" : ""} in {unitCount} unit{unitCount !== 1 ? "s" : ""} ({conversations.length} conversation{conversations.length !== 1 ? "s" : ""}; a shared lease gets one). Each is emailed; only tenants who agreed to texts get a text.
+              {skipped > 0 && ` ${skipped} tenant${skipped !== 1 ? "s" : ""} who ${skipped !== 1 ? "haven't" : "hasn't"} accepted an invite will be skipped.`}
+            </>}
           </div>
         </div>
         <div style={{ padding: "14px 24px", borderTop: `1px solid ${C.border}`, display: "flex", gap: 10, justifyContent: "flex-end" }}>
           <GhostBtn onClick={onClose}>Cancel</GhostBtn>
-          <PrimaryBtn onClick={send} disabled={sending}>{sending ? "Sending…" : "Send broadcast"}</PrimaryBtn>
+          <PrimaryBtn onClick={send} disabled={sending || chosenIds.length === 0}>{sending ? "Sending…" : "Send broadcast"}</PrimaryBtn>
         </div>
       </div>
     </div>
@@ -135,13 +222,14 @@ let inbox = null;   // { epoch, promise }
 async function readInbox() {
   const { user } = await sessionUser();
   if (!user) throw new Error("Not signed in");
-  const [t, p, leases, m] = await Promise.all([
+  const [t, p, leases, m, u] = await Promise.all([
     supabase.from("tenants").select("*, units(unit_number, property_id, properties(id, name))"),
     supabase.from("properties").select("*"),
     supabase.from("lease_tenants").select("tenant_id, lease_id, leases(start_date, created_at)"),
     supabase.from("messages").select("*").order("created_at", { ascending: false }),
+    supabase.from("units").select("id, unit_number, property_id"),   // the broadcast unit picker (vacant units too)
   ]);
-  const failed = t.error || p.error || leases.error || m.error;
+  const failed = t.error || p.error || leases.error || m.error || u.error;
   if (failed) throw failed;
   const tenants = (t.data || []).map((x, i) => ({
     ...x,
@@ -151,7 +239,7 @@ async function readInbox() {
     accentColor:   AVATAR_COLORS[i % AVATAR_COLORS.length],
     initials:      (x.name || "?").split(" ").map(w => w[0]).join("").slice(0, 2).toUpperCase(),
   }));
-  return { landlordId: user.id, tenants, leaseRows: leases.data || [], properties: p.data || [], messages: mergeMessages([], m.data) };
+  return { landlordId: user.id, tenants, leaseRows: leases.data || [], properties: p.data || [], units: u.data || [], messages: mergeMessages([], m.data) };
 }
 function loadInbox() {
   const epoch = pageEpoch();
@@ -183,6 +271,7 @@ export default function LandlordMessages() {
   const [leaseRows, setLeaseRows]       = usePageState("l.messages.leaseRows", []);
   const threads = useMemo(() => buildHouseholdThreads(tenants, leaseRows), [tenants, leaseRows]);
   const [properties, setProperties]     = usePageState("l.messages.properties", []);
+  const [units, setUnits]               = usePageState("l.messages.units", []);
   const [messages, setMessages]         = usePageState("l.messages.messages", []);
   const [activeId, setActiveId]         = usePageState("l.messages.activeId", null);
   const [input, setInput]               = useState("");
@@ -277,6 +366,7 @@ export default function LandlordMessages() {
       setTenants(d.tenants);
       setLeaseRows(d.leaseRows);
       setProperties(d.properties);
+      setUnits(d.units);
       setMessages(prev => mergeMessages(prev, d.messages));
       setLoadFailed(false);
       setLoading(false);
@@ -626,7 +716,7 @@ export default function LandlordMessages() {
       </div>
 
       {showBroadcast && (
-        <BroadcastModal tenants={tenants.filter(t => !t.archived)} threads={threads.filter(t => !t.archived)} properties={properties} landlordId={landlordId}
+        <BroadcastModal tenants={tenants.filter(t => !t.archived)} threads={threads.filter(t => !t.archived)} properties={properties} units={units} landlordId={landlordId} isMobile={isMobile}
           onClose={() => setShowBroadcast(false)}
           onSent={count => { setShowBroadcast(false); setBroadcastSent(count); setTimeout(() => setBroadcastSent(null), 4000); }}
         />
