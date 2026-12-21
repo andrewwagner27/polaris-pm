@@ -35,6 +35,7 @@ const CSS = `
   .fo-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
   .fo-link { background: none; border: none; color: ${C.gold}; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
   .fo-link:hover { text-decoration: underline; }
+  @media (min-width: 1800px) { .fo-wrap { max-width: none !important; } }
   @media (max-width: 1100px) { .fo-split { grid-template-columns: 1fr; } }
   @media (max-width: 900px) { .fo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fo-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) {
@@ -512,7 +513,7 @@ export default function FinancialSnapshot() {
     <LandlordLayout>
       <style>{CSS}</style>
       <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font, padding: "clamp(24px, 4vw, 44px) clamp(16px, 4vw, 44px) 64px" }}>
-        <div style={{ maxWidth: 1240, margin: "0 auto", display: "grid", gap: 24 }}>
+        <div className="fo-wrap" style={{ maxWidth: 1240, margin: "0 auto", display: "grid", gap: 24 }}>
           {!sel && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
               <div>

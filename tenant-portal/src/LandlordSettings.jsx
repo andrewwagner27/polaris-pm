@@ -392,6 +392,8 @@ function TeamAccessPanel() {
   }
 
   const statusColor = { pending: C.amber, accepted: C.green, expired: C.textMuted, revoked: C.red };
+  // Only invitations that can still be used. Revoked, accepted and expired ones stay in the database as history.
+  const pendingInvites = invitations.filter((inv) => inv.status === "pending" && new Date(inv.expires_at) > new Date());
 
   return (
     <>
@@ -434,10 +436,10 @@ function TeamAccessPanel() {
 
         {loading ? (
           <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
-        ) : invitations.length === 0 ? (
-          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No invitations sent yet.</div>
-        ) : invitations.map((inv, i) => (
-          <div key={inv.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderBottom: i < invitations.length - 1 ? `1px solid ${C.border}` : "none" }}>
+        ) : pendingInvites.length === 0 ? (
+          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No pending invitations.</div>
+        ) : pendingInvites.map((inv, i) => (
+          <div key={inv.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderBottom: i < pendingInvites.length - 1 ? `1px solid ${C.border}` : "none" }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, color: C.text }}>{inv.email}</div>
               <div style={{ fontSize: 11, color: C.textSub }}>Sent {new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · Expires {new Date(inv.expires_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
