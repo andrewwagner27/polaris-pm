@@ -16,49 +16,49 @@ function ModusMark({ size = 32 }) {
   );
 }
 
-// Desktop sidebar. Order puts daily operations first.
-const NAV = [
-  { section: "OPERATIONS", items: [
-    { label: "Home",         path: "/landlord"              },
-    { label: "Maintenance",  path: "/landlord/maintenance"  },
-    { label: "Messages",     path: "/landlord/messages"     },
-    { label: "Agent",        path: "/landlord/agent"        },
-    { label: "Inspections",  path: "/landlord/inspections"  },
+// Desktop sidebar: six main pages, in the order an owner uses them day to day. Related pages sit under their parent.
+export const NAV = [
+  { label: "Home",        path: "/landlord" },
+  { label: "Messages",    path: "/landlord/messages", children: [
+    { label: "AI assistant",  path: "/landlord/agent" },
   ]},
-  { section: "PORTFOLIO", items: [
-    { label: "Properties",   path: "/landlord/properties"   },
-    { label: "Tenants",      path: "/landlord/tenants"      },
-    { label: "Applications", path: "/landlord/applications" },
-    { label: "Leasing",      path: "/landlord/leasing"      },
+  { label: "Maintenance", path: "/landlord/maintenance" },
+  { label: "Tenants",     path: "/landlord/tenants", children: [
+    { label: "Properties",    path: "/landlord/properties"   },
+    { label: "Leasing",       path: "/landlord/leasing"      },
+    { label: "Applications",  path: "/landlord/applications" },
+    { label: "Inspections",   path: "/landlord/inspections"  },
   ]},
-  { section: "FINANCE", items: [
-    { label: "Financials",         path: "/landlord/financials" },
-    { label: "Financial Overview", path: "/landlord/snapshot"   },
-    { label: "Budget vs Actual",   path: "/landlord/budgets"    },
-    { label: "Reports",            path: "/landlord/reports"    },
+  { label: "Money",       path: "/landlord/financials", children: [
+    { label: "Overview",      path: "/landlord/snapshot" },
+    { label: "Reports",       path: "/landlord/reports"  },
+    { label: "Budgets",       path: "/landlord/budgets"  },
   ]},
-  { section: "ACCOUNT", items: [
-    { label: "Settings",     path: "/landlord/settings"     },
-  ]},
+  { label: "Settings",    path: "/landlord/settings" },
 ];
-const ALL_ITEMS = NAV.flatMap((s) => s.items);
+const ALL_ITEMS = NAV.flatMap((i) => [i, ...(i.children || [])]);
 
 // Phone bottom bar: the four destinations used most, plus More for everything else.
 const ICON = {
   home:  "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5Z",
   props: "M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 9h4a1 1 0 0 1 1 1v11M3 21h18M8 8h3M8 12h3M8 16h3",
+  msgs:  "M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9l-5 4V6a1 1 0 0 1 1-1Z",
   maint: "M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4 2.6-2.6Z",
   fin:   "M4 20h16M6 16V10M10 16V6M14 16v-4M18 16V8",
   more:  "M5 12h.01M12 12h.01M19 12h.01",
 };
 const BOTTOM = [
   { label: "Home",        path: "/landlord",             icon: ICON.home  },
-  { label: "Properties",  path: "/landlord/properties",  icon: ICON.props },
+  { label: "Messages",    path: "/landlord/messages",    icon: ICON.msgs,  badgeKey: "msgs" },
   { label: "Maintenance", path: "/landlord/maintenance", icon: ICON.maint, badgeKey: "maint" },
-  { label: "Financials",  path: "/landlord/financials",  icon: ICON.fin   },
+  { label: "Money",       path: "/landlord/financials",  icon: ICON.fin   },
 ];
-const SECONDARY = ["/landlord/tenants", "/landlord/messages", "/landlord/agent", "/landlord/applications", "/landlord/leasing", "/landlord/inspections",
-  "/landlord/snapshot", "/landlord/budgets", "/landlord/reports", "/landlord/settings"];
+// The More sheet: every menu page not on the bottom bar, grouped under its main page.
+const BOTTOM_PATHS = BOTTOM.map((t) => t.path);
+const MORE_GROUPS = NAV
+  .map((i) => ({ label: i.children ? i.label : null, items: [...(BOTTOM_PATHS.includes(i.path) ? [] : [i]), ...(i.children || [])] }))
+  .filter((g) => g.items.length);
+const SECONDARY = MORE_GROUPS.flatMap((g) => g.items.map((i) => i.path));
 
 function Icon({ d, size = 22 }) {
   return (
@@ -99,19 +99,19 @@ function SidebarContents({ isActive, onNavigate, openMaintenance, unreadMessages
         </div>
       </div>
       <nav aria-label="Main navigation" style={{ padding: "8px 10px", flex: 1 }}>
-        {NAV.map((section) => (
-          <div key={section.section} style={{ marginBottom: 14 }}>
-            <div style={{ fontSize: 10, fontWeight:600, color: C.textMuted, letterSpacing: "0.14em", padding: "6px 10px 4px" }}>{section.section}</div>
-            {section.items.map((item) => {
+        {NAV.map((group) => (
+          <div key={group.path} style={{ marginBottom: group.children ? 10 : 2 }}>
+            {[group, ...(group.children || [])].map((item) => {
+              const sub = item !== group;
               const active = isActive(item.path);
-              const badge = item.label === "Maintenance" && openMaintenance > 0 ? openMaintenance
-                          : item.label === "Messages" && unreadMessages > 0 ? unreadMessages : 0;
+              const badge = item.path === "/landlord/maintenance" && openMaintenance > 0 ? openMaintenance
+                          : item.path === "/landlord/messages" && unreadMessages > 0 ? unreadMessages : 0;
               return (
                 <a key={item.path} href={item.path} className="l-nav" aria-current={active ? "page" : undefined}
                   onClick={(e) => { e.preventDefault(); onNavigate(item.path); }}
-                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 36, padding: "8px 10px", borderRadius: 6, fontSize: 13, fontWeight: active ? 600 : 400, color: active ? C.action : C.textSub, background: active ? "rgba(201,169,104,0.10)" : "transparent", borderLeft: `2px solid ${active ? C.action : "transparent"}`, textDecoration: "none", marginBottom: 1 }}>
+                  style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: sub ? 32 : 38, padding: sub ? "6px 10px 6px 22px" : "8px 10px", borderRadius: 6, fontSize: sub ? 12.5 : 14, fontWeight: active ? 600 : sub ? 400 : 500, color: active ? C.action : sub ? C.textMuted : C.textSub, background: active ? "rgba(201,169,104,0.10)" : "transparent", borderLeft: `2px solid ${active ? C.action : "transparent"}`, textDecoration: "none", marginBottom: 1 }}>
                   <span>{item.label}</span>
-                  {badge > 0 && <span aria-label={`${badge} open`} style={{ fontSize: 11, fontWeight:600, padding: "1px 7px", borderRadius: 8, background: item.label === "Messages" ? C.blue : C.amber, color: C.onGold, minWidth: 20, textAlign: "center" }}>{badge}</span>}
+                  {badge > 0 && <span aria-label={item.path === "/landlord/messages" ? `${badge} unread` : `${badge} open`} style={{ fontSize: 11, fontWeight:600, padding: "1px 7px", borderRadius: 8, background: item.path === "/landlord/messages" ? C.blue : C.amber, color: C.onGold, minWidth: 20, textAlign: "center" }}>{badge}</span>}
                 </a>
               );
             })}
@@ -264,20 +264,20 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
       <nav className="l-bottom" aria-label="Main navigation">
         {BOTTOM.map((t) => {
           const active = isActive(t.path);
-          const badge = t.badgeKey === "maint" && openMaintenance > 0 ? openMaintenance : 0;
+          const badge = t.badgeKey === "maint" && openMaintenance > 0 ? openMaintenance
+                      : t.badgeKey === "msgs" && unreadMessages > 0 ? unreadMessages : 0;
           return (
             <a key={t.path} href={t.path} className="l-tab" aria-current={active ? "page" : undefined}
               onClick={(e) => { e.preventDefault(); go(t.path); }}>
               <Icon d={t.icon}/>
               <span>{t.label}</span>
-              {badge > 0 && <span className="l-tab-badge" aria-label={`${badge} open`}>{badge}</span>}
+              {badge > 0 && <span className="l-tab-badge" style={t.badgeKey === "msgs" ? { background: C.blue } : undefined} aria-label={t.badgeKey === "msgs" ? `${badge} unread messages` : `${badge} open`}>{badge}</span>}
             </a>
           );
         })}
         <button ref={moreBtnRef} type="button" className={`l-tab${secondaryActive ? " l-tab-on" : ""}`} aria-haspopup="dialog" aria-expanded={moreOpen} onClick={() => setMoreOpen(true)}>
           <Icon d={ICON.more}/>
           <span>More</span>
-          {unreadMessages > 0 && <span className="l-tab-badge" style={{ background: C.blue }} aria-label={`${unreadMessages} unread messages`}>{unreadMessages}</span>}
         </button>
       </nav>
 
@@ -291,20 +291,22 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
               <div style={{ fontSize: 15, fontWeight: 600 }}>More</div>
               <button type="button" onClick={() => setMoreOpen(false)} aria-label="Close" style={{ width: 44, height: 44, background: "transparent", border: "none", color: C.textSub, fontSize: 18, cursor: "pointer", borderRadius: 10 }}>✕</button>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              {SECONDARY.map((p) => {
-                const item = ALL_ITEMS.find((i) => i.path === p);
-                const active = isActive(p);
-                const badge = p === "/landlord/messages" && unreadMessages > 0 ? unreadMessages : 0;
-                return (
-                  <a key={p} href={p} aria-current={active ? "page" : undefined} onClick={(e) => { e.preventDefault(); go(p); }}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", minHeight: 48, padding: "0 14px", borderRadius: 10, border: `1px solid ${active ? C.action : C.border}`, background: C.raised, color: active ? C.action : C.text, fontSize: 14, fontWeight: active ? 600 : 500, textDecoration: "none" }}>
-                    {item.label}
-                    {badge > 0 && <span style={{ fontSize: 11, fontWeight:600, padding: "1px 7px", borderRadius: 8, background: C.blue, color: C.onGold }}>{badge}</span>}
-                  </a>
-                );
-              })}
-            </div>
+            {MORE_GROUPS.map((g) => (
+              <div key={g.items[0].path} style={{ marginBottom: 10 }}>
+                {g.label && <div style={{ fontSize: 11, fontWeight: 600, color: C.textMuted, letterSpacing: "0.08em", textTransform: "uppercase", padding: "4px 6px 6px" }}>{g.label}</div>}
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+                  {g.items.map((item) => {
+                    const active = isActive(item.path);
+                    return (
+                      <a key={item.path} href={item.path} aria-current={active ? "page" : undefined} onClick={(e) => { e.preventDefault(); go(item.path); }}
+                        style={{ display: "flex", alignItems: "center", minHeight: 48, padding: "0 14px", borderRadius: 10, border: `1px solid ${active ? C.action : C.border}`, background: C.raised, color: active ? C.action : C.text, fontSize: 14, fontWeight: active ? 600 : 500, textDecoration: "none" }}>
+                        {item.label}
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
             <button type="button" onClick={signOut} style={{ marginTop: 12, width: "100%", minHeight: 48, borderRadius: 10, border: `1px solid ${C.border}`, background: "transparent", color: C.red, fontSize: 14, fontWeight: 500, cursor: "pointer", fontFamily: "inherit" }}>
               Sign out{landlordName ? ` (${landlordName})` : ""}
             </button>
