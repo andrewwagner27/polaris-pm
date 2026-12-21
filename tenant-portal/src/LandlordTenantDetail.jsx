@@ -53,7 +53,7 @@ const STATUS = {
   archived:    { label:"Past tenant",         color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
 };
 
-const TABS = ["Overview","Ledger","Payments","Recurring","Maintenance","Lease","Inspections","Notes"];
+const TABS = ["Overview","Ledger","Payments","Recurring","Maintenance","Lease","Notes"];
 const AVATAR_COLORS = [C.gold, C.blue, C.green, C.amber, C.red];
 
 const ROOM_LABELS = {
@@ -1160,22 +1160,6 @@ function TenantDetail({ id }) {
         {/* ── Lease ── */}
         {activeTab==="Lease"&&(
           <LeaseTab tenant={tenant} unit={unit} property={property} onUpdate={fetchAll}/>
-        )}
-
-        {/* ── Inspections ── */}
-        {activeTab==="Inspections"&&(
-          <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"20px 18px" }}>
-            <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:4 }}>Inspections</div>
-            <div style={{ fontSize:12,color:C.textSub,marginBottom:18 }}>
-              View and manage property inspection records for this tenant.
-            </div>
-            <a
-              href="/landlord/inspections"
-              style={{ display:"inline-block",padding:"10px 20px",background:"rgba(201,169,110,0.12)",borderRadius:8,fontSize:13,fontWeight:500,color:C.gold,textDecoration:"none",fontFamily:"var(--m-font)" }}
-            >
-              Open Inspections →
-            </a>
-          </div>
         )}
 
                 {/* ── Notes ── */}

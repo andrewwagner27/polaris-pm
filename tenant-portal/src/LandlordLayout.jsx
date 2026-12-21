@@ -17,6 +17,9 @@ function ModusMark({ size = 32 }) {
 }
 
 // Desktop sidebar: six main pages, in the order an owner uses them day to day. Related pages sit under their parent.
+// Hidden for now (unused, no records): Applications, Inspections and Budgets. Their pages still open by address;
+// add them back here to show them again.
+export const HIDDEN_PAGES = ["/landlord/applications", "/landlord/inspections", "/landlord/budgets"];
 export const NAV = [
   { label: "Home",        path: "/landlord" },
   { label: "Messages",    path: "/landlord/messages", children: [
@@ -26,13 +29,10 @@ export const NAV = [
   { label: "Tenants",     path: "/landlord/tenants", children: [
     { label: "Properties",    path: "/landlord/properties"   },
     { label: "Leasing",       path: "/landlord/leasing"      },
-    { label: "Applications",  path: "/landlord/applications" },
-    { label: "Inspections",   path: "/landlord/inspections"  },
   ]},
   { label: "Money",       path: "/landlord/financials", children: [
     { label: "Overview",      path: "/landlord/snapshot" },
     { label: "Reports",       path: "/landlord/reports"  },
-    { label: "Budgets",       path: "/landlord/budgets"  },
   ]},
   { label: "Settings",    path: "/landlord/settings" },
 ];
