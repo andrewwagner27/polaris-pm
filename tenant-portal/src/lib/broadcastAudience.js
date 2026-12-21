@@ -8,18 +8,23 @@
 
 const byUnitNumber = (a, b) => String(a ?? "").localeCompare(String(b ?? ""), undefined, { numeric: true, sensitivity: "base" });
 
-const activeIn = (tenants, unitId) => (tenants || []).filter((t) => !t.archived && t.unit_id === unitId);
 
 // units: [{ id, unit_number, property_id }], properties: [{ id, name }], tenants: the inbox's tenant list.
 // Returns [{ propertyId, propertyName, units: [{ id, unitNumber, tenantNames, vacant }] }]; properties with no units
 // are left out. Units of a property the landlord can't see (none, through RLS) never reach here.
 export function unitGroups(units, properties, tenants) {
   const names = new Map((properties || []).map((p) => [p.id, p.name || "Property"]));
+  const byUnit = new Map();   // one pass over tenants: fine for thousands of units
+  for (const t of tenants || []) {
+    if (t?.archived || !t?.unit_id) continue;
+    if (!byUnit.has(t.unit_id)) byUnit.set(t.unit_id, []);
+    byUnit.get(t.unit_id).push(t.name || "Tenant");
+  }
   const groups = new Map();
   for (const u of units || []) {
     if (!u?.id) continue;
     if (!groups.has(u.property_id)) groups.set(u.property_id, { propertyId: u.property_id, propertyName: names.get(u.property_id) || "Property", units: [] });
-    const people = activeIn(tenants, u.id).map((t) => t.name || "Tenant").sort((a, b) => a.localeCompare(b));
+    const people = [...(byUnit.get(u.id) || [])].sort((a, b) => a.localeCompare(b));
     groups.get(u.property_id).units.push({ id: u.id, unitNumber: u.unit_number ?? "—", tenantNames: people, vacant: people.length === 0 });
   }
   const out = [...groups.values()];
@@ -65,13 +70,44 @@ export function broadcastInserts(conversations, { landlordId, body }) {
   }));
 }
 
-// "All units" / "Unit 4" / "Units 1, 4 and 7" (for the closed picker).
+// The picker's search: a property whose name matches keeps all its units; otherwise only units whose number starts
+// with the text or whose tenant's name contains it. Properties left with no unit are dropped. Empty text: everything.
+export function filterGroups(groups, text) {
+  const q = String(text || "").trim().toLowerCase();
+  if (!q) return groups || [];
+  const out = [];
+  for (const g of groups || []) {
+    if (g.propertyName.toLowerCase().includes(q)) { out.push(g); continue; }
+    const units = g.units.filter((u) => String(u.unitNumber).toLowerCase().startsWith(q)
+      || `unit ${String(u.unitNumber).toLowerCase()}`.startsWith(q)
+      || u.tenantNames.some((n) => n.toLowerCase().includes(q)));
+    if (units.length) out.push({ ...g, units });
+  }
+  return out;
+}
+
+// How many of a property's pickable units are chosen: { chosen, total }.
+export function propertyCount(group, chosen) {
+  let total = 0, n = 0;
+  for (const u of group.units) if (!u.vacant) { total += 1; if (chosen.has(u.id)) n += 1; }
+  return { chosen: n, total };
+}
+
+// "All units" / "Unit 4" / "Units 1, 4 and 7" / "12 units in 3 properties" (for the closed picker).
 export function selectionLabel(groups, unitIds, { all } = {}) {
   if (all) return "All units";
   const chosen = new Set(unitIds || []);
   const picked = (groups || []).flatMap((g) => g.units.filter((u) => chosen.has(u.id)).map((u) => ({ g, u })));
   if (!picked.length) return "Choose units";
-  const multiProperty = new Set(picked.map((p) => p.g.propertyId)).size > 1;
+  const propertyCount = new Set(picked.map((p) => p.g.propertyId)).size;
+  const multiProperty = propertyCount > 1;
+  if (picked.length > 4) {
+    if (!multiProperty) {
+      const g = picked[0].g, whole = g.units.filter((u) => !u.vacant).length === picked.length;
+      return whole ? `All of ${g.propertyName} (${picked.length} units)` : `${picked.length} units in ${g.propertyName}`;
+    }
+    return `${picked.length} units in ${propertyCount} properties`;
+  }
   const labels = picked.map((p) => (multiProperty ? `${p.g.propertyName} ${p.u.unitNumber}` : String(p.u.unitNumber)));
   const list = labels.length === 1 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
   return `${picked.length === 1 ? "Unit" : "Units"} ${list}`;

@@ -10,7 +10,7 @@ import { usePropertyScope, ALL } from "./lib/propertyScope";
 import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
 import { buildHouseholdThreads, threadIdForMessage, inboxShows, mergeMessages, threadSummaries } from "./lib/leaseConversation";
 import { notifyHouseholdMessage } from "./notifications";
-import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel } from "./lib/broadcastAudience";
+import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel, filterGroups, propertyCount } from "./lib/broadcastAudience";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
 const C = {
@@ -79,56 +79,81 @@ function Check({ checked, mixed, disabled }) {
   );
 }
 
-// The "Send to" dropdown: All units, or any set of occupied units, grouped by property. Vacant units show but can't be picked.
+// The "Send to" dropdown: All units, or any set of occupied units. Each property is one collapsed row (its checkbox picks
+// every unit in it); its units show only when it is opened. A search narrows properties, unit numbers and tenant names.
 function UnitPicker({ groups, all, picked, onAll, onToggleUnit, onToggleProperty, isMobile }) {
   const [open, setOpen] = useState(false);
-  const occupied = occupiedUnitIds(groups);
-  const chosen = all ? new Set(occupied) : picked;
+  const [expanded, setExpanded] = useState(() => new Set());
+  const [query, setQuery] = useState("");
+  const occupied = useMemo(() => occupiedUnitIds(groups), [groups]);
+  const chosen = useMemo(() => (all ? new Set(occupied) : picked), [all, occupied, picked]);
+  const shown = useMemo(() => filterGroups(groups, query), [groups, query]);
+  const searching = query.trim() !== "";
+  const toggleOpen = (id) => setExpanded(prev => { const n = new Set(prev); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const rowH = isMobile ? 48 : 40;
   const rowStyle = (disabled) => ({
-    display: "flex", alignItems: "center", gap: 10, width: "100%", minHeight: isMobile ? 48 : 40, padding: "6px 12px",
+    display: "flex", alignItems: "center", gap: 10, minHeight: rowH, padding: "6px 12px",
     background: "transparent", border: "none", textAlign: "left", cursor: disabled ? "not-allowed" : "pointer",
     fontFamily: "var(--m-font)", color: disabled ? C.textMuted : C.text, fontSize: 13,
   });
   return (
     <div>
       <button type="button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="unit-picker"
-        style={{ width: "100%", minHeight: isMobile ? 48 : 40, padding: "10px 12px", fontSize: 13, border: `1px solid ${open ? C.goldDim : C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", fontFamily: "var(--m-font)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", textAlign: "left" }}>
+        style={{ width: "100%", minHeight: rowH, padding: "10px 12px", fontSize: 13, border: `1px solid ${open ? C.goldDim : C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", fontFamily: "var(--m-font)", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, cursor: "pointer", textAlign: "left" }}>
         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{selectionLabel(groups, [...chosen], { all })}</span>
         <span style={{ color: C.textMuted, flexShrink: 0 }}>{open ? "▴" : "▾"}</span>
       </button>
       {open && (
-        <div role="listbox" aria-multiselectable="true" aria-label="Units"
-          style={{ marginTop: 6, border: `1px solid ${C.border}`, borderRadius: 7, background: C.bg, maxHeight: isMobile ? "45vh" : 300, overflowY: "auto" }}>
-          <button type="button" role="option" aria-selected={all} onClick={onAll} style={{ ...rowStyle(false), borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
-            <Check checked={all} />
-            <span style={{ flex: 1 }}>All units</span>
-            <span style={{ fontSize: 11, color: C.textMuted }}>{occupied.length} occupied</span>
-          </button>
-          {groups.length === 0 && <div style={{ padding: 12, fontSize: 12, color: C.textMuted }}>No units yet.</div>}
-          {groups.map(g => {
-            const live = g.units.filter(u => !u.vacant);
-            const n = live.filter(u => chosen.has(u.id)).length;
-            return (
-              <div key={g.propertyId}>
-                <button type="button" onClick={() => live.length && onToggleProperty(g)} disabled={!live.length}
-                  style={{ ...rowStyle(!live.length), background: C.surface, fontSize: 11, fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4, color: C.textSub, minHeight: isMobile ? 44 : 34 }}>
-                  <Check checked={live.length > 0 && n === live.length} mixed={n > 0 && n < live.length} disabled={!live.length} />
-                  <span style={{ flex: 1 }}>{g.propertyName}</span>
-                  <span style={{ textTransform: "none", fontWeight: 400, color: C.textMuted }}>{n}/{live.length}</span>
-                </button>
-                {g.units.map(u => (
-                  <button key={u.id} type="button" role="option" aria-selected={!u.vacant && chosen.has(u.id)} aria-disabled={u.vacant} disabled={u.vacant}
-                    onClick={() => !u.vacant && onToggleUnit(u.id)} style={rowStyle(u.vacant)}>
-                    <Check checked={!u.vacant && chosen.has(u.id)} disabled={u.vacant} />
-                    <span style={{ fontWeight: 600, minWidth: 56, flexShrink: 0 }}>Unit {u.unitNumber}</span>
-                    <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: C.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: isMobile ? "normal" : "nowrap" }}>
-                      {u.vacant ? <span style={{ color: C.textMuted, fontStyle: "italic" }}>Vacant</span> : u.tenantNames.join(", ")}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            );
-          })}
+        <div style={{ marginTop: 6, border: `1px solid ${C.border}`, borderRadius: 7, background: C.bg, overflow: "hidden" }}>
+          <div style={{ padding: 8, borderBottom: `1px solid ${C.border}` }}>
+            <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search property, unit or tenant" aria-label="Search units"
+              style={{ width: "100%", boxSizing: "border-box", minHeight: isMobile ? 44 : 34, padding: "6px 10px", fontSize: isMobile ? 16 : 13, border: `1px solid ${C.border}`, borderRadius: 6, background: C.raised, color: C.text, outline: "none", fontFamily: "var(--m-font)" }} />
+          </div>
+          <div role="listbox" aria-multiselectable="true" aria-label="Units" style={{ maxHeight: isMobile ? "45vh" : 320, overflowY: "auto" }}>
+            {!searching && (
+              <button type="button" role="option" aria-selected={all} onClick={onAll} style={{ ...rowStyle(false), width: "100%", borderBottom: `1px solid ${C.border}`, fontWeight: 600 }}>
+                <Check checked={all} />
+                <span style={{ flex: 1 }}>All units</span>
+                <span style={{ fontSize: 11, color: C.textMuted, fontWeight: 400 }}>{occupied.length} occupied</span>
+              </button>
+            )}
+            {groups.length === 0 && <div style={{ padding: 12, fontSize: 12, color: C.textMuted }}>No units yet.</div>}
+            {searching && shown.length === 0 && <div style={{ padding: 12, fontSize: 12, color: C.textMuted }}>Nothing matches “{query.trim()}”.</div>}
+            {shown.map(g => {
+              const full = groups.find(x => x.propertyId === g.propertyId) || g;   // the checkbox always means the whole property
+              const { chosen: n, total } = propertyCount(full, chosen);
+              const isOpen = searching || expanded.has(g.propertyId);
+              return (
+                <div key={g.propertyId} style={{ borderBottom: `1px solid ${C.border}` }}>
+                  <div style={{ display: "flex", alignItems: "stretch", background: C.surface }}>
+                    <button type="button" onClick={() => total && onToggleProperty(full)} disabled={!total}
+                      aria-label={`${n === total && total ? "Clear" : "Choose"} every unit in ${g.propertyName}`}
+                      style={{ ...rowStyle(!total), paddingRight: 4 }}>
+                      <Check checked={total > 0 && n === total} mixed={n > 0 && n < total} disabled={!total} />
+                    </button>
+                    <button type="button" onClick={() => toggleOpen(g.propertyId)} aria-expanded={isOpen}
+                      style={{ ...rowStyle(false), flex: 1, minWidth: 0, paddingLeft: 4, justifyContent: "space-between", fontWeight: 600 }}>
+                      <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{g.propertyName}</span>
+                      <span style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0, fontWeight: 400, fontSize: 12, color: n ? C.gold : C.textMuted }}>
+                        {total ? `${n} of ${total}` : "All vacant"}
+                        <span aria-hidden="true" style={{ color: C.textMuted, display: "inline-block", transform: isOpen ? "rotate(90deg)" : "none", transition: "transform 0.12s" }}>▸</span>
+                      </span>
+                    </button>
+                  </div>
+                  {isOpen && g.units.map(u => (
+                    <button key={u.id} type="button" role="option" aria-selected={!u.vacant && chosen.has(u.id)} aria-disabled={u.vacant} disabled={u.vacant}
+                      onClick={() => !u.vacant && onToggleUnit(u.id)} style={{ ...rowStyle(u.vacant), width: "100%", paddingLeft: 40 }}>
+                      <Check checked={!u.vacant && chosen.has(u.id)} disabled={u.vacant} />
+                      <span style={{ fontWeight: 600, minWidth: 56, flexShrink: 0 }}>Unit {u.unitNumber}</span>
+                      <span style={{ flex: 1, minWidth: 0, fontSize: 12, color: C.textSub, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: isMobile ? "normal" : "nowrap" }}>
+                        {u.vacant ? <span style={{ color: C.textMuted, fontStyle: "italic" }}>Vacant</span> : u.tenantNames.join(", ")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

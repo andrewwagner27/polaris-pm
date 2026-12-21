@@ -4,7 +4,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { buildHouseholdThreads } from "../src/lib/leaseConversation.js";
-import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel } from "../src/lib/broadcastAudience.js";
+import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel, filterGroups, propertyCount } from "../src/lib/broadcastAudience.js";
 
 const TODAY = "2026-12-21";
 const P1 = "prop-clifton", P2 = "prop-other";
@@ -117,5 +117,43 @@ describe("picker label", () => {
     assert.equal(selectionLabel(groups, ["u10", "u2"]), "Units 2 and 10");
     assert.equal(selectionLabel(groups, ["u4"]), "Unit 4");
     assert.equal(selectionLabel(groups, ["u1", "u1b"]), "Units 12009 Clifton 1 and Annex 1");
+  });
+});
+
+describe("picker at scale", () => {
+  test("long selections are summarised", () => {
+    const five = ["u1", "u2", "u4", "u7", "u10"];
+    assert.equal(selectionLabel(groups, five), "All of 12009 Clifton (5 units)");   // every occupied unit there
+    assert.equal(selectionLabel(groups, [...five, "u1b"]), "6 units in 2 properties");
+  });
+
+  test("search: property name keeps all its units; otherwise unit number or tenant name", () => {
+    assert.deepEqual(filterGroups(groups, "annex").map((g) => [g.propertyName, g.units.length]), [["Annex", 1]]);
+    assert.deepEqual(filterGroups(groups, "park").flatMap((g) => g.units.map((u) => u.id)), ["u2"]);
+    assert.deepEqual(filterGroups(groups, "10").flatMap((g) => g.units.map((u) => u.id)), ["u10"]);
+    assert.equal(filterGroups(groups, "1")[0].units.length, 7);   // "12009 Clifton" itself matches: all its units
+    assert.deepEqual(filterGroups(groups, "unit 7").flatMap((g) => g.units.map((u) => u.id)), ["u7"]);
+    assert.equal(filterGroups(groups, "nobody-here").length, 0);
+    assert.equal(filterGroups(groups, "  ").length, groups.length);
+  });
+
+  test("property count ignores vacant units", () => {
+    assert.deepEqual(propertyCount(groups[0], new Set(["u1", "u3"])), { chosen: 1, total: 5 });
+  });
+
+  test("100 buildings, 5000 units, 6000 tenants: list and audience build quickly and correctly", () => {
+    const props = Array.from({ length: 100 }, (_, i) => ({ id: `p${i}`, name: `Building ${String(i).padStart(3, "0")}` }));
+    const us = props.flatMap((p) => Array.from({ length: 50 }, (_, j) => ({ id: `${p.id}-u${j + 1}`, unit_number: String(j + 1), property_id: p.id })));
+    const ts = us.flatMap((u, k) => (k % 10 === 0 ? [] : [T(`${u.id}-a`, "A " + u.id, u.id), ...(k % 5 === 0 ? [T(`${u.id}-b`, "B " + u.id, u.id)] : [])]));
+    const t0 = Date.now();
+    const g = unitGroups(us, props, ts);
+    const th = buildHouseholdThreads(ts, [], { today: TODAY });
+    const pick = g[3].units.filter((u) => !u.vacant).map((u) => u.id);
+    const a = broadcastAudience(th, pick);
+    assert.ok(Date.now() - t0 < 1000, "under a second");
+    assert.equal(g.length, 100);
+    assert.equal(occupiedUnitIds(g).length, 4500);
+    assert.equal(selectionLabel(g, pick.slice(0, 10)), "10 units in Building 003");
+    assert.equal(a.people.length, pick.length + pick.filter((id) => ts.some((t) => t.id === id + "-b")).length);
   });
 });
