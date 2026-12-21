@@ -33,7 +33,7 @@ test("tickets, messages and replies text the owner; bursts are one text; emergen
     insert into properties values ('${uuid(5)}','${owner}'); insert into units values ('${uuid(4)}','${uuid(5)}'); insert into leases values ('${uuid(6)}','${uuid(4)}',current_date-5,null);
     insert into tenants(id,user_id,unit_id,phone_e164) values ('${uuid(2)}','${uuid(12)}','${uuid(4)}','+16145550102'),('${uuid(3)}','${uuid(13)}','${uuid(4)}','+16145550103');
     update tenants set sms_consent=false where id='${uuid(3)}'; insert into lease_tenants select '${uuid(6)}',id from tenants;`);
-  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox", "STAGED_20261219200000_owner_activity_texts"]) await run(mig(m));
+  for (const m of ["20261217000100_notification_outbox", "20261218000200_owner_only", "20261218000300_owner_dispatch", "STAGED_20261218200000_alert_rules", "STAGED_20261219120000_owner_alert_checkbox", "STAGED_20261219200000_owner_activity_texts", "STAGED_20261221121000_cap_ticket_texts"]) await run(mig(m));
   await run(`insert into modus_alerts.config(owner_id,phone,mode,tested_at,consent_at) values ('${owner}','${phone}','live',now(),now()); insert into modus_alerts.owner_dispatch default values;`);
   const ticket = (id, priority = "normal") => run(`insert into maintenance_requests(id,tenant_id,unit_id,priority,status) values ('${uuid(id)}','${uuid(2)}','${uuid(4)}','${priority}','open')`);
   const emergency = (id) => val(`modus_owner_alert('owner_emergency','maintenance_requests:${uuid(id)}','${uuid(2)}')`);
@@ -56,6 +56,15 @@ test("tickets, messages and replies text the owner; bursts are one text; emergen
     await reset();
     await ticket(base + 4); await claim(mode); await emergency(base + 4); await emergency(base + 4);
     assert.deepEqual((await texts()).sort(), ["owner_emergency", "owner_ticket"], "already sent: URGENT still goes out, once");
+    await reset();
+
+    // A flood of tickets from one unit: 3 texts an hour, then quiet. Emergencies still get through; an hour later it texts again.
+    for (let i = 20; i < 30; i++) await ticket(base + i);
+    assert.deepEqual(await texts(), ["owner_ticket", "owner_ticket", "owner_ticket"], "ten tickets in a burst: three texts");
+    assert.equal(await val(`(select count(*)::int from maintenance_requests where id::text >= '${uuid(base + 20)}' and id::text <= '${uuid(base + 29)}')`), 10, "every ticket is still saved");
+    await emergency(base + 29); assert.equal((await texts()).filter((k) => k === "owner_emergency").length, 1, "an emergency past the limit still texts");
+    await run("update modus_alerts.jobs set created_at=created_at-interval '61 minutes' where true");
+    await ticket(base + 30); assert.equal((await texts()).filter((k) => k === "owner_ticket").length, 4, "an hour later a new ticket texts again");
     await reset();
 
     // Messages: one text per unit in 5 minutes, whoever in the household writes.
