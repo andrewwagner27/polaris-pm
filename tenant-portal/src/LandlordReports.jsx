@@ -53,9 +53,6 @@ const REPORT_CARDS = [
   { id: "income",      title: "Income Statement",   sub: "Cash-basis income & expenses by property, owner or books, with period comparison", status: "live", accent: C.gold },
   { id: "balance",     title: "Balance Sheet",      sub: "Cash, deposits held, amounts owed and equity, as of any date", status: "live", accent: C.gold },
   { id: "trial",       title: "Trial Balance",      sub: "Every account's debit and credit, checked against the Income Statement", status: "live", accent: C.gold },
-  { id: "cashflow",    title: "Cash Flow Report",   sub: "Monthly cash in vs cash out",               status: "coming", accent: C.textMuted },
-  { id: "maintenance", title: "Maintenance Cost",   sub: "Spend by vendor, property, category",      status: "coming", accent: C.textMuted },
-  { id: "yearend",     title: "Year-End Summary",   sub: "CPA-ready annual income & expense report",  status: "coming", accent: C.textMuted },
 ].filter(c => A3_ENABLED || !["balance", "trial"].includes(c.id));
 
 function useWindowWidth() {

@@ -34,22 +34,11 @@ const TRADE_CATEGORIES = [
   { id: "other",      label: "Other",      icon: "📋" },
 ];
 
-const NOTIFICATION_SETTINGS = [
-  { id: "rent_received",   label: "Rent payment received",     sub: "When a tenant pays rent",             email: true,  sms: true  },
-  { id: "rent_late",       label: "Rent payment overdue",      sub: "When rent is 1+ days past due",       email: true,  sms: true  },
-  { id: "maintenance_new", label: "New maintenance request",   sub: "When a tenant submits a request",     email: true,  sms: false },
-  { id: "maintenance_upd", label: "Maintenance status update", sub: "When a ticket status changes",        email: true,  sms: false },
-  { id: "lease_expiry",    label: "Lease expiring soon",       sub: "90 days before a lease expires",      email: true,  sms: false },
-  { id: "new_message",     label: "New tenant message",        sub: "When a tenant sends you a message",   email: false, sms: true  },
-  { id: "insurance_lapse", label: "Insurance policy lapsed",   sub: "When a tenant's policy expires",      email: true,  sms: false },
-];
-
 const SETTING_SECTIONS = [
   { id: "profile",       label: "Profile" },
   { id: "company",       label: "Company" },
   { id: "vendors",       label: "Vendors" },
-  { id: "notifications", label: "Notifications" },
-  { id: "messaging", label: "Tenant texting" },
+  { id: "messaging",     label: "Texts & alerts" },
   { id: "team",          label: "Team & Access" },
   { id: "integrations",  label: "Integrations" },
   { id: "showmojo",      label: "ShowMojo" },
@@ -102,14 +91,6 @@ function CardHeader({ title, sub, action }) {
         {sub && <div style={{ fontSize: 12, color: C.textSub, marginTop: 2 }}>{sub}</div>}
       </div>
       {action}
-    </div>
-  );
-}
-
-function Toggle({ on, onToggle }) {
-  return (
-    <div onClick={onToggle} style={{ width: 36, height: 20, borderRadius: 10, background: on ? "rgba(201,169,110,0.30)" : C.raised, border: `1px solid ${on ? C.gold : C.border}`, position: "relative", cursor: "pointer", transition: "all 0.2s", flexShrink: 0 }}>
-      <div style={{ width: 14, height: 14, borderRadius: "50%", background: on ? C.gold : C.textMuted, position: "absolute", top: 2, left: on ? 19 : 2, transition: "left 0.2s" }} />
     </div>
   );
 }
@@ -675,7 +656,6 @@ export default function LandlordSettings() {
   const [searchParams] = useSearchParams();
   const [activeSection, setActiveSection] = useState(searchParams.get("section")==="messaging"?"messaging":"profile");
   const [saved, setSaved]                 = useState(false);
-  const [notifs, setNotifs]               = useState(NOTIFICATION_SETTINGS);
   const [profile, setProfile]             = useState({ firstName: "Andrew", lastName: "Wagner", email: "andrewwagner27@gmail.com", phone: "(614) 555-0100" });
   const [company, setCompany]             = useState({ name: "Modus Property Management", address: "Columbus, OH", ein: "**-*******", website: "moduspm.com" });
   const [pwForm,  setPwForm]              = useState({ current: "", newPw: "", confirm: "" });
@@ -826,7 +806,6 @@ export default function LandlordSettings() {
   }
 
   function save() { setSaved(true); setTimeout(() => setSaved(false), 2500); }
-  function toggleNotif(id, type) { setNotifs(prev => prev.map(n => n.id === id ? { ...n, [type]: !n[type] } : n)); }
 
   async function updatePassword() {
     setPwMsg({ text: "", ok: false });
@@ -853,7 +832,7 @@ export default function LandlordSettings() {
 
         <div style={{ marginBottom: 28 }}>
           <div style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-title)", fontWeight: 600, color: C.text }}>Settings</div>
-          <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>Manage your account, notifications, and integrations</div>
+          <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>Manage your account, texts and alerts, and integrations</div>
         </div>
 
         <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 20 }}>
@@ -926,28 +905,6 @@ export default function LandlordSettings() {
             {activeSection === "vendors" && <VendorsSection />}
 
             {activeSection === "messaging" && <SmsOverview />}
-            {activeSection === "notifications" && (
-              <Card>
-                <CardHeader title="Notification preferences" sub="Choose how you receive alerts for each event" />
-                <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 20px 0", gap: 40 }}>
-                  <span style={{ fontSize: 10, fontWeight: 600, color: C.textMuted, width: 36, textAlign: "center", letterSpacing: "0.08em" }}>EMAIL</span>
-                  <span style={{ fontSize: 10, fontWeight: 600, color: C.textMuted, width: 36, textAlign: "center", letterSpacing: "0.08em" }}>SMS</span>
-                </div>
-                {notifs.map((n, i) => (
-                  <div key={n.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "13px 20px", borderBottom: i === notifs.length - 1 ? "none" : `1px solid ${C.border}` }}>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{n.label}</div>
-                      <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>{n.sub}</div>
-                    </div>
-                    <div style={{ display: "flex", gap: 40, flexShrink: 0 }}>
-                      <Toggle on={n.email} onToggle={() => toggleNotif(n.id, "email")} />
-                      <Toggle on={n.sms}   onToggle={() => toggleNotif(n.id, "sms")}   />
-                    </div>
-                  </div>
-                ))}
-              </Card>
-            )}
-
             {activeSection === "team" && (
               <>
                 <TeamAccessPanel/>
@@ -1035,7 +992,7 @@ export default function LandlordSettings() {
                       </div>
                       {integ.connected
                         ? <span style={{ fontSize: 11, fontWeight: 600, padding: "4px 10px", borderRadius: 20, background: `${C.green}15`, color: C.green }}>● Connected</span>
-                        : <GhostBtn small onClick={() => {}}>Connect</GhostBtn>
+                        : <span style={{ fontSize: 11, fontWeight: 600, padding: "4px 10px", borderRadius: 20, background: C.raised, color: C.textSub }}>Not connected</span>
                       }
                     </div>
                   ))}
@@ -1139,14 +1096,6 @@ export default function LandlordSettings() {
                     ))}
                   </div>
                 </Card>
-                <div style={{ background: "rgba(224,85,85,0.06)", border: `1px solid rgba(224,85,85,0.2)`, borderRadius: 10, padding: "18px 20px" }}>
-                  <div style={{ fontSize: 13, fontWeight: 600, color: C.red, marginBottom: 6 }}>Danger zone</div>
-                  <div style={{ fontSize: 12, color: C.textSub, marginBottom: 14 }}>These actions are irreversible. Proceed with caution.</div>
-                  <div style={{ display: "flex", gap: 10 }}>
-                    <GhostBtn danger onClick={() => {}}>Export all data</GhostBtn>
-                    <GhostBtn danger onClick={() => {}}>Delete account</GhostBtn>
-                  </div>
-                </div>
               </>
             )}
           </div>
