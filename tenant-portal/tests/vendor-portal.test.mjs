@@ -52,25 +52,32 @@ function seed() {
         author_name: "Property Manager", visible_to_tenant: null, created_at: "2026-10-01T06:00:00Z" },
     ],
   };
+  for (const r of db.maintenance_requests) r.vendor_pin_failures = 0; // NOT NULL DEFAULT 0 in the database
   writes = [];
   storageCalls = [];
 }
 
 function query(table) {
-  let rows = db[table] || [];
-  let pending = null;
+  const filters = [];
+  let pending = null, firstEq;
+  // Filters and updates run when the query is sent, against the rows as they are then (like PostgREST).
+  const run = () => {
+    const rows = (db[table] || []).filter(r => filters.every(f => f(r)));
+    if (pending) { for (const r of rows) Object.assign(r, pending); writes.push([table, "update", firstEq, pending]); pending = null; }
+    return rows;
+  };
   const b = {
     select: () => b,
     order: () => b,
     eq: (k, v) => {
-      rows = rows.filter(r => r[k] === v);
-      if (pending) { for (const r of rows) Object.assign(r, pending); writes.push([table, "update", v, pending]); pending = null; }
+      if (firstEq === undefined) firstEq = v;
+      filters.push(r => r[k] === v);
       return b;
     },
-    maybeSingle: async () => ({ data: rows[0] ? { ...rows[0] } : null, error: null }),
+    maybeSingle: async () => { const rows = run(); return { data: rows[0] ? { ...rows[0] } : null, error: null }; },
     update: (fields) => { pending = fields; return b; },
     insert: async (row) => { (db[table] ||= []).push(row); writes.push([table, "insert", row]); return { error: null }; },
-    then: (resolve) => resolve({ data: rows.map(r => ({ ...r })), error: null }),
+    then: (resolve) => { const rows = run(); resolve({ data: rows.map(r => ({ ...r })), error: null }); },
   };
   return b;
 }
@@ -170,6 +177,26 @@ describe("POST /api/vendor-verify-pin", () => {
     const r = await call(verifyPin, { token: "tok-one", pin: "0000" });
     assert.equal(r.code, 401);
     assert.ok(!r.body.session);
+  });
+  test("10 wrong PINs lock the link, even for the right PIN; guesses sent together are counted", async () => {
+    const ticket = db.maintenance_requests[0];
+    const burst = await Promise.all(Array.from({ length: 6 }, () => call(verifyPin, { token: "tok-one", pin: "0000" })));
+    assert.equal(ticket.vendor_pin_failures, 1, "only one of the simultaneous guesses was compared");
+    assert.deepEqual(burst.map((r) => r.code).sort(), [401, 429, 429, 429, 429, 429]);
+    assert.match(burst.find((r) => r.code === 401).body.error, /9 tries left/);
+    for (let i = 2; i <= 9; i++) assert.equal((await call(verifyPin, { token: "tok-one", pin: "0000" })).code, 401);
+    const last = await call(verifyPin, { token: "tok-one", pin: "0000" });
+    assert.equal(last.code, 429); assert.equal(last.body.code, "locked"); assert.equal(ticket.vendor_pin_failures, 10);
+    const right = await call(verifyPin, { token: "tok-one", pin: "4321" });
+    assert.equal(right.code, 429); assert.ok(!right.body.session);
+    assert.match(right.body.error, /new link/);
+  });
+  test("a correct PIN starts the count again", async () => {
+    const ticket = db.maintenance_requests[0];
+    for (let i = 0; i < 3; i++) await call(verifyPin, { token: "tok-one", pin: "0000" });
+    assert.equal(ticket.vendor_pin_failures, 3);
+    assert.equal((await call(verifyPin, { token: "tok-one", pin: "4321" })).code, 200);
+    assert.equal(ticket.vendor_pin_failures, 0);
   });
   test("expired link → 410", async () => assert.equal((await call(verifyPin, { token: "tok-old", pin: "1111" })).code, 410));
   test("unknown token → 404", async () => assert.equal((await call(verifyPin, { token: "nope", pin: "1234" })).code, 404));

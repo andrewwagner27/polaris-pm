@@ -250,7 +250,7 @@ export default function VendorAccess() {
     try { data = await vendorVerifyPin(token, pin); } catch { /* network error falls through */ }
 
     if (!data?.ok) {
-      setError("Incorrect PIN. Please try again.");
+      setError(data?.error || "Incorrect PIN. Please try again.");
       setLoading(false); return;
     }
 

@@ -48,7 +48,7 @@ export async function vendorPreview(token) {
 // Verifies the PIN server-side and stores the returned session.
 export async function vendorVerifyPin(token, pin) {
   const { res, data } = await postJson("/api/vendor-verify-pin", { token, pin });
-  if (!res.ok || !data?.ok || !data.session) return null;
+  if (!res.ok || !data?.ok || !data.session) return { ok: false, error: data?.error || null, status: res.status };
   setVendorSession(token, data.session);
   return data;
 }

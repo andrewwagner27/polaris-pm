@@ -65,7 +65,7 @@ describe("routine repair, end to end", () => {
     assert.match(toManagement()[0].subject, /^\[Action required\] 🔧 New maintenance request/);
     // 4. Handyman is the default; management assigns (link + PIN made by the landlord-only Edge Function; phone not copied).
     assert.equal(defaultVendorFor(db.tables.vendors, T())?.name, HANDYMAN.name);
-    Object.assign(T(), { vendor_name: HANDYMAN.name, vendor_phone: null, vendor_token: "tok-e2e", vendor_pin: "2468",
+    Object.assign(T(), { vendor_name: HANDYMAN.name, vendor_phone: null, vendor_token: "tok-e2e", vendor_pin: "2468", vendor_pin_failures: 0,
       vendor_token_expires_at: new Date(Date.now() + 30 * 864e5).toISOString(), status: "in_progress", scheduled_date: "2099-01-01", scheduled_time: "Morning (8am–12pm)" });
     // 5. Contractor signs in with link + PIN and accepts; 6. proposes a time in a comment (the visit date is management's field).
     const v = await call(verifyPin, { token: "tok-e2e", pin: "2468" });
