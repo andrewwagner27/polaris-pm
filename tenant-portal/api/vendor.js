@@ -303,6 +303,9 @@ async function handleTicket(req, res) {
 // ── vendor-verify-pin sub-handler ─────────────────────────────────────────
 
 const FAILURE_DELAY_MS = 750;
+// Wrong PINs allowed per contractor link; a new link from the landlord starts again.
+export const MAX_PIN_FAILURES = 10;
+const LOCKED_MESSAGE = "Too many incorrect PINs. Ask the property manager to send you a new link.";
 
 async function handleVerifyPin(req, res) {
   if (!isVendorSessionConfigured()) {
@@ -317,7 +320,7 @@ async function handleVerifyPin(req, res) {
 
   const { data: ticket } = await supabase
     .from("maintenance_requests")
-    .select("id, vendor_token, vendor_pin, vendor_token_expires_at, work_order_accepted_at")
+    .select("id, vendor_token, vendor_pin, vendor_token_expires_at, work_order_accepted_at, vendor_pin_failures")
     .eq("vendor_token", token)
     .maybeSingle();
 
@@ -330,10 +333,26 @@ async function handleVerifyPin(req, res) {
     return res.status(410).json({ error: "Link expired" });
   }
 
+  // Claim one of the link's tries before comparing, so guesses sent at the same time are counted too.
+  const used = Number(ticket.vendor_pin_failures) || 0;
+  if (used >= MAX_PIN_FAILURES) return res.status(429).json({ error: LOCKED_MESSAGE, code: "locked" });
+  const { data: claimed, error: claimError } = await supabase
+    .from("maintenance_requests")
+    .update({ vendor_pin_failures: used + 1 })
+    .eq("id", ticket.id).eq("vendor_token", token).eq("vendor_pin_failures", used)
+    .select("id");
+  if (claimError || !claimed?.length) {
+    await sleep(FAILURE_DELAY_MS);
+    return res.status(429).json({ error: "Please wait a moment and try again.", code: "busy" });
+  }
+
   if (!timingSafeEqualStr(String(ticket.vendor_pin || ""), pin)) {
     await sleep(FAILURE_DELAY_MS);
-    return res.status(401).json({ error: "Incorrect PIN" });
+    const left = MAX_PIN_FAILURES - used - 1;
+    if (left <= 0) return res.status(429).json({ error: LOCKED_MESSAGE, code: "locked" });
+    return res.status(401).json({ error: `Incorrect PIN. ${left} ${left === 1 ? "try" : "tries"} left.`, tries_left: left });
   }
+  await supabase.from("maintenance_requests").update({ vendor_pin_failures: 0 }).eq("id", ticket.id).eq("vendor_token", token);
 
   const { session, expiresAt } = createVendorSession({
     ticketId: ticket.id,
