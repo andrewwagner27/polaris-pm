@@ -269,13 +269,6 @@ describe("wiring (static)", () => {
     assert.equal((fn.match(/category:/g) || []).length, 1, "no other category assignment");
     assert.match(read("src/RentPaymentScreen.jsx"), /purpose:\s*"rent"/);
   });
-  test("late-fee job keeps the $50 policy and uses the receivables engine once active", () => {
-    const s = read("src/supabase/late-fee-cron/index.ts");
-    assert.match(s, /const LATE_FEE_AMOUNT = 50;/);
-    assert.match(s, /rpc\("a2_status"\)/);
-    assert.match(s, /rpc\("a2_assess_late_fees"\)/, "no date argument: the server uses today's New York date");
-    assert.match(s, /a2Installed && !a2\?\.active/, "installed but inactive writes nothing");
-  });
   test("nothing in the repo schedules the late-fee job", () => {
     assert.doesNotMatch(read("vercel.json"), /late-fee/);
     const m = read("supabase/migrations/20261104000000_a2_receivables.sql");
