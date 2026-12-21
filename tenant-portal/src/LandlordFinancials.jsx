@@ -934,6 +934,8 @@ export default function LandlordFinancials() {
   const balances = data?.balances || { mode: "loading", byTenant: new Map() };
 
   const [activeTab,        setActiveTab]        = useState(paramTenantId?"payments":"requests");
+  const [lastAdvanced,     setLastAdvanced]     = useState("recurring");   // Advanced reopens the view used last
+  useEffect(() => { if (["recurring","receivables","collections","owner"].includes(activeTab)) setLastAdvanced(activeTab); }, [activeTab]);
   const [tenantChoice,     setTenantFilter]     = useState(paramTenantId||"all");
   const [recordFor,        setRecordFor]        = useState(null);   // { tenantId, tenants, lines } from Requests or Collections
   // A tenant filter only survives a scope change if that tenant is still in scope.
@@ -1004,13 +1006,16 @@ export default function LandlordFinancials() {
   const failedPayments = payments.filter(p => !p.voided_at && (p.status === "failed" || p.status === "returned") && new Date(p.created_at).getTime() >= since);
   const unpaidExpenses = expenses.filter(e => expenseStatus(e) === "unpaid");
   const exceptions = [
-    ...(ledger && owing.length ? [{ key: "owing", tone: C.red, text: `${owing.length} tenant${owing.length === 1 ? "" : "s"} with a ledger balance due`, action: "Receivables", go: () => setActiveTab("receivables") }] : []),
+    ...(ledger && owing.length ? [{ key: "owing", tone: C.red, text: `${owing.length} tenant${owing.length === 1 ? "" : "s"} with a ledger balance due`, action: "Review", go: () => setActiveTab("receivables") }] : []),
     ...(failedPayments.length ? [{ key: "failed", tone: C.red, text: `${failedPayments.length} failed or returned payment${failedPayments.length === 1 ? "" : "s"} in the last 60 days`, action: "Review", go: () => setActiveTab("payments") }] : []),
     ...(unpaidExpenses.length ? [{ key: "unpaid", tone: C.amber, text: `${unpaidExpenses.length} unpaid expense${unpaidExpenses.length === 1 ? "" : "s"} (${fmtCents(unpaidExpenses.reduce((s,e)=>s+Math.round(parseFloat(e.amount||0)*100),0))})`, action: "Expenses", go: () => setActiveTab("expenses") }] : []),
   ];
 
-  const TABS = ["requests","payments","collections","receivables","recurring","expenses","owner"].filter(t => A3_ENABLED || !["collections","owner"].includes(t));
-  const TAB_LABELS = { requests:"Requests", payments:"Payments", collections:"Collections", receivables:"Receivables", recurring:"Scheduled charges", expenses:"Expenses", owner:"Owner & Cash" };
+  // Everyday tabs first; setup and accounting tools sit under Advanced.
+  const TABS = ["requests","payments","expenses","advanced"];
+  const ADVANCED_TABS = ["recurring","receivables","collections","owner"].filter(t => A3_ENABLED || !["collections","owner"].includes(t));
+  const TAB_LABELS = { requests:"Rent", payments:"Payments", expenses:"Expenses", advanced:"Advanced", collections:"Collections", receivables:"Accounting", recurring:"Scheduled charges", owner:"Owner & Cash" };
+  const inAdvanced = ADVANCED_TABS.includes(activeTab);
 
   return (
     <LandlordLayout>
@@ -1035,7 +1040,7 @@ export default function LandlordFinancials() {
       <div className="m-page" style={{ color:C.text,fontFamily:"var(--m-font)" }}>
         <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:18,flexWrap:"wrap",gap:12 }}>
           <div>
-            <h1 style={{ fontFamily:"var(--m-font)",fontSize:"clamp(22px, 4vw, 28px)",fontWeight:600,margin:0 }}>Financials</h1>
+            <h1 style={{ fontFamily:"var(--m-font)",fontSize:"clamp(22px, 4vw, 28px)",fontWeight:600,margin:0 }}>Money</h1>
             <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>
               {loading?"Loading…":`${tenants.length} active tenant${tenants.length===1?"":"s"} · ${selectedName}`}
             </div>
@@ -1067,7 +1072,7 @@ export default function LandlordFinancials() {
 
         {error && (
           <div role="alert" style={{ background:"rgba(240,112,112,0.1)",border:"1px solid rgba(240,112,112,0.35)",borderRadius:10,padding:"12px 16px",marginBottom:16,fontSize:13,color:C.red,display:"flex",gap:12,alignItems:"center",flexWrap:"wrap" }}>
-            Financials couldn't load: {error}
+            Money couldn't load: {error}
             <button type="button" onClick={fetchAll} className="m-btn m-btn-ghost m-btn-small" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Retry</button>
           </div>
         )}
@@ -1107,17 +1112,34 @@ export default function LandlordFinancials() {
           </div>
         )}
 
-        <div className="f-tabs" role="tablist" aria-label="Financial views">
+        <div className="f-tabs" role="tablist" aria-label="Money views">
           {TABS.map(tab=>{
-            const active = activeTab===tab;
+            const active = tab==="advanced" ? inAdvanced : activeTab===tab;
             return (
-              <button key={tab} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab)}
+              <button key={tab} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab==="advanced" ? (inAdvanced ? activeTab : ADVANCED_TABS.includes(lastAdvanced) ? lastAdvanced : ADVANCED_TABS[0]) : tab)}
                 style={{ minHeight:44,padding:"0 18px",fontSize:14,fontWeight:active?600:500,color:active?C.gold:C.textSub,background:"transparent",border:"none",borderBottom:active?`2px solid ${C.gold}`:"2px solid transparent",cursor:"pointer",fontFamily:"var(--m-font)",whiteSpace:"nowrap",marginBottom:-1,flexShrink:0 }}>
                 {TAB_LABELS[tab]}
               </button>
             );
           })}
         </div>
+
+        {inAdvanced && (
+          <div style={{ marginBottom:16 }}>
+            <div style={{ fontSize:13,color:C.textSub,marginBottom:10 }}>Setup and bookkeeping tools. You won't need these day to day.</div>
+            <div role="tablist" aria-label="Advanced views" style={{ display:"flex",gap:8,flexWrap:"wrap" }}>
+              {ADVANCED_TABS.map(tab=>{
+                const active = activeTab===tab;
+                return (
+                  <button key={tab} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab)} className="f-pill"
+                    style={{ minHeight:36,padding:"0 14px",borderRadius:18,fontSize:13,fontWeight:active?600:500,color:active?C.gold:C.textSub,background:active?"rgba(201,169,104,0.10)":"transparent",border:`1px solid ${active?C.gold:C.border}`,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+                    {TAB_LABELS[tab]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {loading?(
           <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
