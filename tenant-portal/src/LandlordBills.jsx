@@ -1,6 +1,6 @@
 // Insurance & taxes: each property's insurance policies and property tax bills, what's due next, a link to pay on the
 // insurer's or county's own site, and "Mark paid", which records the expense in the books and moves the bill to its
-// next due date (property_bill_mark_paid). Reminders are e-mailed by the morning job (api/_lib/propertyBillReminders.js).
+// next due date (property_bill_mark_paid). Reminders are e-mailed and texted by the morning job (api/_lib/propertyBillReminders.js).
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -195,7 +195,7 @@ export default function LandlordBills() {
           <div>
             <h1 style={{ margin: 0, fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text }}>Insurance &amp; taxes</h1>
             <p style={{ margin: "4px 0 0", fontSize: 13, color: C.textMuted }}>
-              {bills.length ? `${bills.length} tracked${soon ? ` · ${soon} due within 30 days` : ""}. You'll get an e-mail 30 and 7 days before each due date.` : "Track each property's insurance and property tax, and get reminded before they're due."}
+              {bills.length ? `${bills.length} tracked${soon ? ` · ${soon} due within 30 days` : ""}. You'll get an e-mail and a text 30, 15 and 7 days before each due date.` : "Track each property's insurance and property tax, and get reminded before they're due."}
             </p>
           </div>
           {!notInstalled && <PrimaryBtn onClick={() => setEditing({})}>+ Add</PrimaryBtn>}

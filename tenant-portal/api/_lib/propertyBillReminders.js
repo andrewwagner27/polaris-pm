@@ -1,8 +1,9 @@
 // api/_lib/propertyBillReminders.js
 // Insurance and property tax reminders (STAGED_20261223010000_property_bills), from the morning job (daily-recap).
-// One e-mail to management listing what needs attention:
-//   due_30: due in 8-30 days   due_7: due in 0-7 days   overdue: past due and not marked paid
-//   coverage_30 / coverage_7: an insurance policy's coverage ends in 8-30 / 0-7 days
+// One e-mail to management listing what needs attention, and a text to the owner (fixed wording, no details) through
+// the owner text queue (modus_owner_bill_alert, STAGED_20261223020000_bill_texts):
+//   due_30: due in 16-30 days   due_15: due in 8-15 days   due_7: due in 0-7 days   overdue: past due, not marked paid
+//   coverage_30 / coverage_15 / coverage_7: an insurance policy's coverage ends in 16-30 / 8-15 / 0-7 days
 // Each (bill, date, stage) is sent once: it is claimed in property_bill_reminders before the e-mail goes out and the
 // claim is released if the e-mail fails, so the next morning tries again. Before the migration is applied the table
 // doesn't exist and this does nothing. Never throws.
@@ -20,11 +21,13 @@ export function remindersFor(bill, today) {
   const due = daysBetween(today, bill.next_due);
   if (due < 0) out.push({ stage: "overdue", date: bill.next_due, days: due });
   else if (due <= 7) out.push({ stage: "due_7", date: bill.next_due, days: due });
+  else if (due <= 15) out.push({ stage: "due_15", date: bill.next_due, days: due });
   else if (due <= 30) out.push({ stage: "due_30", date: bill.next_due, days: due });
   if (bill.kind === "insurance" && bill.coverage_ends) {
     const c = daysBetween(today, bill.coverage_ends);
     if (c >= 0 && c <= 7) out.push({ stage: "coverage_7", date: bill.coverage_ends, days: c });
-    else if (c > 7 && c <= 30) out.push({ stage: "coverage_30", date: bill.coverage_ends, days: c });
+    else if (c > 7 && c <= 15) out.push({ stage: "coverage_15", date: bill.coverage_ends, days: c });
+    else if (c > 15 && c <= 30) out.push({ stage: "coverage_30", date: bill.coverage_ends, days: c });
   }
   return out;
 }
@@ -34,7 +37,7 @@ export function reminderLine(bill, r) {
   const what = `${bill.properties?.name ? `${bill.properties.name}: ` : ""}${bill.name}${bill.provider ? ` (${bill.provider})` : ""}`;
   const amt = bill.amount_cents ? ` ${usd(bill.amount_cents)}` : "";
   if (r.stage === "overdue") return `${KIND[bill.kind]} overdue: ${what}${amt} was due ${fmt(r.date)}. Mark it paid in Modus once paid.`;
-  if (r.stage === "due_7" || r.stage === "due_30")
+  if (r.stage.startsWith("due_"))
     return `${KIND[bill.kind]} due ${r.days === 0 ? "today" : `in ${r.days} day${r.days === 1 ? "" : "s"}`}: ${what}${amt}, due ${fmt(r.date)}.`;
   return `Insurance coverage ends ${r.days === 0 ? "today" : `in ${r.days} day${r.days === 1 ? "" : "s"}`}: ${what}, on ${fmt(r.date)}. Renew it or record the new policy.`;
 }
@@ -68,7 +71,7 @@ export async function sendPropertyBillReminders({ db, send, to, now = new Date()
   }
   if (!claimed.length) return { status: "nothing_due", today };
 
-  const order = { overdue: 0, due_7: 1, coverage_7: 2, due_30: 3, coverage_30: 4 };
+  const order = { overdue: 0, due_7: 1, coverage_7: 2, due_15: 3, coverage_15: 4, due_30: 5, coverage_30: 6 };
   claimed.sort((a, b) => order[a.r.stage] - order[b.r.stage] || a.r.days - b.r.days);
   const lines = claimed.map(({ bill, r }) => reminderLine(bill, r));
   const link = `${APP_URL}/landlord/bills`;
@@ -90,5 +93,12 @@ export async function sendPropertyBillReminders({ db, send, to, now = new Date()
     }
     return { status: "failed", today };
   }
-  return { status: "sent", today, count: claimed.length };
+  // The text says only that something needs attention; the e-mail has the details. Queued once per day.
+  let texted = false;
+  try {
+    const { data, error } = await db.rpc("modus_owner_bill_alert", { p_event: `property-bills/${today}` });
+    if (error) { if (!["PGRST202", "42883"].includes(error.code)) console.error("[property-bills] text not queued:", error.message); }
+    else texted = data === true;
+  } catch (e) { console.error("[property-bills] text not queued:", e?.message || e); }
+  return { status: "sent", today, count: claimed.length, texted };
 }

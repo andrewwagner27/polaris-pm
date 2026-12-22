@@ -59,6 +59,8 @@ select m.migration, m.applied from (values
      not has_table_privilege('authenticated', 'public.tenant_payment_methods', 'insert')),
   ('STAGED_20261223010000_property_bills',
      to_regclass('public.property_bills') is not null),
+  ('STAGED_20261223020000_bill_texts',
+     to_regprocedure('public.modus_owner_bill_alert(text)') is not null),
   ('STAGED_20261223000000_payments_landlord_only_writes',
      exists (select 1 from pg_trigger where tgname = 'payments_landlord_only_writes')),
   ('STAGED_20261221121000_cap_ticket_texts',

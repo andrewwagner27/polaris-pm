@@ -9,6 +9,7 @@ export const templates = Object.freeze({
   owner_emergency: "Modus: URGENT. A resident reported a possible emergency. Sign in at https://www.getmodusam.com now. STOP to opt out.",
   owner_unpaid: "Modus: Some rent is still unpaid this month. Sign in at https://www.getmodusam.com to see who. STOP to opt out.",
   owner_message: "Modus: New resident message. Sign in at https://www.getmodusam.com and open Messages to respond. STOP to opt out.",
+  owner_bill: "Modus: An insurance or property tax payment is coming due or overdue. Sign in at https://www.getmodusam.com for details. STOP to opt out.",
 });
 
 export async function dispatch(req, {env, rpc, send = fetch, now = Date.now}) {
