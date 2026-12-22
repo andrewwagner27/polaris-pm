@@ -20,34 +20,42 @@ function Wordmark() {
 }
 
 // ── Home ──────────────────────────────────────────────────────────────────────────────────────────────────
-function OwnerOverview() {
+// Sample questions and rules are made up; never copy a real building's (aiPrompt.js holds those).
+// The sample chats show what the assistant does today: it answers from approved answers, says when it doesn't know and
+// flags the question, and can use a reply once management approves it (api/_lib/aiPrompt.js, src/agent/TeachAgentModal.jsx).
+const SPEAKERS = { resident: "Resident", modus: "Modus", you: "You" };
+function Chat({ lines }) {
   return (
-    <figure className="mx-frame" aria-label="Sample Owner Overview">
-      <figcaption className="mx-frame-head"><strong>Owner Overview</strong><span>Sample portfolio</span></figcaption>
-      <div className="mx-overview">
-        <dl className="mx-metrics">
-          <div><dt>Units occupied</dt><dd>11 / 12</dd></div>
-          <div><dt>Open repairs</dt><dd>5</dd></div>
-        </dl>
-        <div className="mx-rows">
-          <div className="mx-row"><div><strong>Kitchen sink leak</strong><small>Unit 04 · Quote received</small></div><span className="mx-status mx-status-act">Needs approval</span></div>
-          <div className="mx-row"><div><strong>Rent payment</strong><small>Unit 07 · Bank transfer</small></div><span className="mx-status">Processing</span></div>
-        </div>
+    <ol className="mx-chat">
+      {lines.map(([who, text]) => <li key={text} className={"mx-say mx-say-" + who}><small>{SPEAKERS[who]}</small><p>{text}</p></li>)}
+    </ol>
+  );
+}
+
+function HeroChat() {
+  return (
+    <figure className="mx-frame" aria-label="Sample resident conversation">
+      <figcaption className="mx-frame-head"><strong>Resident messages</strong><span>Sample conversation</span></figcaption>
+      <Chat lines={[["resident", "Can my sister use the grill on Saturday?"], ["modus", "Yes, guests can use the grill until 9 PM as long as you’re with them."]]}/>
+      <p className="mx-frame-foot"><span className="mx-status">Answered from your rules</span></p>
+      <div className="mx-chat-next">
+        <Chat lines={[["resident", "Can I paint my bedroom?"], ["modus", "I don’t have confirmed information on that. I’ve flagged it for management to follow up."]]}/>
+        <p className="mx-frame-foot"><span className="mx-status mx-status-act">Waiting for you</span></p>
       </div>
     </figure>
   );
 }
 
 const WALKTHROUGH = [
-  { key: "report", tab: "Resident reports", title: "One clear report.", body: "Residents describe the issue and can add photos.",
-    head: "Maintenance request", lines: [["Issue", "Kitchen sink leak"], ["Location", "Unit 04"], ["Details", "Water pools under the sink"]], status: "Submitted" },
-  { key: "review", tab: "You review", title: "You approve the quote.", body: "See the request and the price before work begins.",
-    head: "Contractor quote", lines: [["Job", "Replace sink drain"], ["Location", "Unit 04"], ["Quote", "$185"]], status: "Needs approval", act: true },
-  { key: "resident", tab: "Resident sees", title: "Everyone sees what’s next.", body: "The scheduled date appears in the resident portal.",
-    head: "Repair update", lines: [["Issue", "Kitchen sink leak"], ["Status", "In progress"], ["Scheduled", "Thursday"]], status: "Scheduled" },
+  { key: "answers", tab: "It answers", title: "Residents get your rules, not a guess.", body: "Guests, trash day, laundry. Modus replies using the answers you’ve approved for that building.",
+    head: "Resident chat", lines: [["resident", "What day is trash pickup?"], ["modus", "Pickup is Wednesday morning. Please put bins out Tuesday night."]], status: "Answered from your rules" },
+  { key: "asks", tab: "It asks you", title: "It says when it doesn’t know.", body: "The resident hears that you’ll follow up, and the question lands with you.",
+    head: "Question for you", lines: [["resident", "Can I paint my bedroom?"], ["modus", "I don’t have confirmed information on that. I’ve flagged it for management to follow up."]], status: "Waiting for you", act: true },
+  { key: "learns", tab: "It learns", title: "You answer it once.", body: "Approve your reply, and Modus can use it the next time a resident asks.",
+    head: "Approved answer", lines: [["you", "Yes, neutral colors only. Please paint it back before you move out."], ["resident", "Am I allowed to paint?"], ["modus", "Yes, in neutral colors. You’d need to paint it back before you move out."]], status: "Learned from you" },
 ];
 
-function RepairWalkthrough() {
+function AssistantWalkthrough() {
   const [step, setStep] = useState(0);
   const tabs = useRef([]);
   const onKeyDown = (e) => {
@@ -59,10 +67,10 @@ function RepairWalkthrough() {
     tabs.current[next]?.focus();
   };
   return (
-    <section className="mx-section mx-alabaster" id="maintenance-tour" tabIndex={-1} aria-labelledby="maintenance-tour-title">
+    <section className="mx-section mx-alabaster" id="how-it-works" tabIndex={-1} aria-labelledby="how-it-works-title">
       <div className="lp-wrap">
-        <h2 id="maintenance-tour-title">Follow one repair.</h2>
-        <div className="mx-tabs" role="tablist" aria-labelledby="maintenance-tour-title" onKeyDown={onKeyDown}>
+        <h2 id="how-it-works-title">An assistant that knows your building.</h2>
+        <div className="mx-tabs" role="tablist" aria-labelledby="how-it-works-title" onKeyDown={onKeyDown}>
           {WALKTHROUGH.map((item, index) => (
             <button key={item.key} type="button" role="tab" id={"tour-tab-" + item.key} aria-controls={"tour-panel-" + item.key} aria-selected={index === step}
               tabIndex={index === step ? 0 : -1} ref={(el) => { tabs.current[index] = el; }} onClick={() => setStep(index)}>{item.tab}</button>
@@ -74,7 +82,7 @@ function RepairWalkthrough() {
               <div className="mx-panel-copy"><h3>{item.title}</h3><p>{item.body}</p></div>
               <figure className="mx-frame" aria-label={"Sample " + item.head.toLowerCase()}>
                 <figcaption className="mx-frame-head"><strong>{item.head}</strong><span>Sample data</span></figcaption>
-                <dl className="mx-lines">{item.lines.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+                <Chat lines={item.lines}/>
                 <p className="mx-frame-foot"><span className={item.act ? "mx-status mx-status-act" : "mx-status"}>{item.status}</span></p>
               </figure>
             </div>
@@ -92,29 +100,35 @@ function FlagshipHome() {
         <div className="lp-wrap mx-hero-inner">
           <div className="mx-hero-copy">
             <p className="mx-eyebrow">Property management</p>
-            <h1 id="mx-hero-title"><span>See what your rentals need today.</span></h1>
+            <h1 id="mx-hero-title"><span>Your residents ask. Modus answers first.</span></h1>
             <div className="mx-hero-lift">
-              <p className="mx-sub">Rent, repairs, and messages in one place.</p>
+              <p className="mx-sub">When it isn’t sure, it asks you and learns your answer.</p>
               <div className="lp-cta">
                 <a className="lp-btn lp-btn-primary" href="#request-access">Request Access</a>
-                <a className="lp-btn lp-btn-secondary" href="#maintenance-tour">See how it works</a>
+                <a className="lp-btn lp-btn-secondary" href="#how-it-works">See how it works</a>
               </div>
             </div>
           </div>
-          <div className="mx-hero-preview"><img src={aboutRowhouses} width={1400} height={928} fetchPriority="high" alt=""/><OwnerOverview/></div>
+          <div className="mx-hero-preview"><HeroChat/></div>
         </div>
       </section>
       <section className="mx-proof" id="platform" aria-labelledby="mx-platform-title">
         <div className="lp-wrap">
-          <h2 id="mx-platform-title" className="mx-sr-only">What Modus keeps together</h2>
+          <h2 id="mx-platform-title" className="mx-sr-only">What you can count on</h2>
           <div className="mx-proof-row">
-            <div><h3>Rent</h3><p>See what’s paid, pending, or due.</p></div>
-            <div><h3>Repairs</h3><p>Follow each request to resolution.</p></div>
-            <div><h3>Residents</h3><p>Keep messages and leases together.</p></div>
+            <div><h3>You set the rules</h3><p>It uses the answers you’ve approved, and you can change them anytime.</p></div>
+            <div><h3>Emergencies come first</h3><p>Residents get safety steps right away, and you get an alert.</p></div>
+            <div><h3>Nothing is hidden</h3><p>Read every conversation, or step in and reply yourself.</p></div>
           </div>
         </div>
       </section>
-      <RepairWalkthrough/>
+      <AssistantWalkthrough/>
+      <section className="mx-section" aria-labelledby="mx-rest-title">
+        <div className="lp-wrap mx-rest">
+          <h2 id="mx-rest-title">The rest of the job is here too.</h2>
+          <p className="mx-sub">Rent status, late fees, repairs, leases, and expenses share one account with your messages.</p>
+        </div>
+      </section>
       <section className="mx-section mx-obsidian" id="request-access" aria-labelledby="mx-pilot-title">
         <div className="lp-wrap mx-pilot-grid">
           <div><p className="mx-eyebrow">Founding Operator Pilot</p><h2 id="mx-pilot-title">Start with one property.</h2><p className="mx-sub">We’ll help with setup and review pricing and any fees before you decide.</p></div>
@@ -173,9 +187,9 @@ function AboutModus() {
 
       <section className="lp-about-example" aria-labelledby="about-example-title">
         <div className="lp-wrap lp-about-example-inner">
-          <h2 id="about-example-title">What happens when a faucet leaks?</h2>
-          <p>A resident reports the leak in their portal. The manager sees the request, reviews the contractor’s quote, and approves the repair. When management adds the appointment, the resident can see when the contractor is coming.</p>
-          <a className="lp-btn lp-btn-primary" href="/#maintenance-tour">Try the maintenance walkthrough</a>
+          <h2 id="about-example-title">What happens when a resident has a question?</h2>
+          <p>Modus replies using the answers management has approved. If it doesn’t have one, it tells the resident and flags the question. Once management approves a reply, Modus can use it the next time someone asks.</p>
+          <a className="lp-btn lp-btn-primary" href="/#how-it-works">See how the assistant works</a>
         </div>
       </section>
     </div>
@@ -229,7 +243,7 @@ function ModusFaq() {
           </details>
           <details>
             <summary>How do I get started?</summary>
-            <p><a href="/contact">Request a demo through Contact Us</a> or <a href="/#maintenance-tour">try the interactive maintenance walkthrough</a>. If you’re a resident, ask your property manager for an invitation.</p>
+            <p><a href="/contact">Request a demo through Contact Us</a> or <a href="/#how-it-works">see how the assistant works</a>. If you’re a resident, ask your property manager for an invitation.</p>
           </details>
         </div>
       </section>
@@ -306,8 +320,9 @@ export default function LandingPage({ page = "home" }) {
     const title = document.title;
     const publicPage = PUBLIC_PAGES.find(item => item.key === page);
     if (publicPage) document.title = publicPage.label + " | Modus";
-    if (page === "home" && ["#maintenance-tour", "#platform", "#request-access"].includes(window.location.hash)) {
-      document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+    if (page === "home" && ["#how-it-works", "#maintenance-tour", "#platform", "#request-access"].includes(window.location.hash)) {
+      // #maintenance-tour is the section's old address.
+      document.getElementById(window.location.hash.slice(1).replace("maintenance-tour", "how-it-works"))?.scrollIntoView();
     }
     if (page === "about" && window.location.hash === "#faq") window.location.replace("/faq");
     return () => { document.title = title; };
@@ -357,7 +372,7 @@ export default function LandingPage({ page = "home" }) {
           <a href="/" onClick={go("/")} aria-label="Modus home" className="lp-logo"><Wordmark/></a>
           <nav className="lp-nav-desktop" aria-label="Main navigation">
             {page === "home"
-              ? <><a href="#platform">Platform</a><a href="#maintenance-tour">How It Works</a><a href="#request-access">Pricing</a></>
+              ? <><a href="#platform">Platform</a><a href="#how-it-works">How It Works</a><a href="#request-access">Pricing</a></>
               : <PublicLinks page={page}/>}
           </nav>
           <div ref={loginRef} className="lp-login">
@@ -378,7 +393,7 @@ export default function LandingPage({ page = "home" }) {
             <a href="/landlord/login" onClick={go("/landlord/login")}>Owner login</a>
             <a href="/manager/login" onClick={go("/manager/login")}>Property Manager login</a>
             <a href="/login" onClick={go("/login")}>Resident login</a>
-            {page === "home" && <><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#maintenance-tour" onClick={() => setMenuOpen(false)}>How It Works</a><a href="#request-access" onClick={() => setMenuOpen(false)}>Pricing</a></>}
+            {page === "home" && <><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#how-it-works" onClick={() => setMenuOpen(false)}>How It Works</a><a href="#request-access" onClick={() => setMenuOpen(false)}>Pricing</a></>}
             <PublicLinks page={page}/>
           </div>
         )}
@@ -404,9 +419,16 @@ export default function LandingPage({ page = "home" }) {
 
 const CSS = `
 html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; color-scheme: light; }
-.lp { font-family: var(--m-font); color: ${INK}; background: ${WHITE}; min-height: 100vh; min-height: 100dvh; }
+.lp { font-family: var(--m-font); color: ${INK}; background: ${WHITE}; min-height: calc(100vh / var(--lp-zoom)); min-height: calc(100dvh / var(--lp-zoom)); zoom: var(--lp-zoom); --lp-zoom: 1; }
+/* Large monitors: the whole page grows with the screen, so it fills it the way it fills a laptop. */
+@media (min-width: 1800px) { .lp { --lp-zoom: 1.2; } }
+@media (min-width: 2100px) { .lp { --lp-zoom: 1.4; } }
+@media (min-width: 2400px) { .lp { --lp-zoom: 1.6; } }
+@media (min-width: 2700px) { .lp { --lp-zoom: 1.8; } }
+@media (min-width: 3000px) { .lp { --lp-zoom: 2; } }
+@media (min-width: 3600px) { .lp { --lp-zoom: 2.4; } }
 .lp a { color: inherit; }
-.lp-wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+.lp-wrap { width: 100%; max-width: 1440px; margin: 0 auto; padding: 0 clamp(24px, 4vw, 56px); }
 .lp h1, .lp h2, .lp h3 { font-family: var(--m-font); font-weight: 600; letter-spacing: -0.03em; margin: 0; }
 .lp figure, .lp dl, .lp dd { margin: 0; }
 .lp a:focus-visible, .lp button:focus-visible { outline: 2px solid ${INK}; outline-offset: 3px; }
@@ -441,38 +463,32 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .lp .lp-btn-secondary { background: ${WHITE}; color: ${INK}; border-color: ${HAIRLINE}; }
 .lp .lp-btn-secondary:hover { background: ${ALABASTER}; }
 
-/* Hero: header + hero fill one screen; the preview's open bottom edge sits on the hero's bottom edge. */
+/* Hero: header + hero fill one screen, words on the left and the conversation on the right. */
 .mx-hero { overflow: hidden; background: ${WHITE}; }
-.mx-hero-inner { display: flex; flex-direction: column; align-items: center; min-height: min(calc(100vh - 65px), 980px); min-height: min(calc(100dvh - 65px), 980px); }
-.mx-hero-copy { margin: auto; padding: 40px 0 48px; text-align: center; }
+.mx-hero-inner { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(40px, 6%, 96px); align-items: center; min-height: min(calc(100vh / var(--lp-zoom) - 65px), 900px); min-height: min(calc(100dvh / var(--lp-zoom) - 65px), 900px); padding-block: 48px; }
 .mx-eyebrow { margin: 0; font-size: 13px; font-weight: 500; color: ${SLATE}; }
 /* The inner span slides up behind the heading's edge; the padding keeps descenders inside that edge. */
-.lp .mx-hero h1 { margin: 14px 0 0; padding-bottom: .16em; overflow: hidden; font-size: clamp(44px, 5.6vw, 80px); line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance; }
-.mx-hero h1 > span { display: block; max-width: 18ch; margin: 0 auto; }
+.lp .mx-hero h1 { margin: 14px 0 0; padding-bottom: .16em; overflow: hidden; font-size: clamp(42px, 5.2vw, 80px); line-height: 1.02; letter-spacing: -0.03em; text-wrap: balance; }
+.mx-hero h1 > span { display: block; }
 .mx-sub { margin: 0; font-size: clamp(16px, 1.4vw, 19px); line-height: 1.5; color: ${SLATE}; }
 .mx-hero .mx-sub { margin-top: 8px; }
-.mx-hero .lp-cta { justify-content: center; margin-top: 26px; }
-.mx-hero-preview { position: relative; width: 100%; padding: clamp(40px, 9vh, 96px) 88px 0; overflow: hidden; border-radius: 20px 20px 0 0; perspective: 1400px; }
-.mx-hero-preview > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 42%; }
-.mx-hero-preview .mx-frame { position: relative; }
+.mx-hero .lp-cta { margin-top: 26px; }
+.mx-hero-preview { min-width: 0; padding: clamp(20px, 3vw, 48px); border-radius: 24px; background: ${ALABASTER}; perspective: 1400px; }
 
 /* Sample product frames */
 .mx-frame { background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 16px; box-shadow: 0 24px 60px -15px rgba(0,0,0,0.08); font-variant-numeric: tabular-nums; text-align: left; }
-.mx-hero-preview .mx-frame { border: 0; border-radius: 14px 14px 0 0; }
 .mx-frame-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid ${HAIRLINE}; font-size: 14px; }
 .mx-frame-head strong { font-weight: 600; letter-spacing: -0.01em; }
 .mx-frame-head span { font-size: 12px; color: ${SLATE}; white-space: nowrap; }
-.mx-overview { display: grid; grid-template-columns: 300px minmax(0, 1fr); }
-.mx-metrics { display: grid; border-right: 1px solid ${HAIRLINE}; }
-.mx-metrics > div { display: flex; flex-direction: column; justify-content: center; gap: 4px; padding: 20px 24px; }
-.mx-metrics > div + div { border-top: 1px solid ${HAIRLINE}; }
-.mx-metrics dt, .mx-lines dt { font-size: 13px; color: ${SLATE}; }
-.mx-metrics dd { font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.03em; }
-.mx-rows { display: grid; }
-.mx-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px 24px; }
-.mx-row + .mx-row { border-top: 1px solid ${HAIRLINE}; }
-.mx-row strong { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
-.mx-row small { display: block; margin-top: 3px; font-size: 13px; color: ${SLATE}; }
+.mx-chat { list-style: none; display: grid; gap: 14px; margin: 0; padding: 22px 24px 4px; }
+.mx-say { display: grid; gap: 5px; max-width: 86%; justify-self: start; }
+.mx-say small { font-size: 12px; color: ${SLATE}; }
+.mx-say p { margin: 0; padding: 11px 15px; border-radius: 14px; background: ${ALABASTER}; font-size: 15px; line-height: 1.45; }
+.mx-say-modus, .mx-say-you { justify-self: end; }
+.mx-say-modus small, .mx-say-you small { text-align: right; }
+.mx-say-modus p { background: ${INK}; color: ${WHITE}; }
+.mx-say-you p { background: ${WHITE}; box-shadow: inset 0 0 0 1px ${INK}; }
+.mx-chat-next { border-top: 1px solid ${HAIRLINE}; }
 .mx-status { display: inline-flex; align-items: center; gap: 7px; padding: 5px 11px; border-radius: 999px; background: #E8EFFD; font-size: 13px; font-weight: 500; color: #1E40AF; white-space: nowrap; }
 .mx-status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2563EB; }
 .mx-status-act { background: #FDECC8; color: #7C2D12; }
@@ -491,8 +507,8 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 /* Sections */
 .mx-section { padding: 128px 0; scroll-margin-top: 64px; }
 .mx-alabaster { background: ${ALABASTER}; border-block: 1px solid ${HAIRLINE}; }
-.mx-section h2 { font-size: clamp(34px, 4.4vw, 56px); line-height: 1.06; }
-#maintenance-tour:focus:not(:focus-visible) { outline: none; }
+.mx-section h2 { font-size: clamp(34px, 4.4vw, 56px); line-height: 1.06; text-wrap: balance; }
+#how-it-works:focus:not(:focus-visible) { outline: none; }
 .mx-tabs { display: flex; gap: 32px; margin-top: 36px; border-bottom: 1px solid ${HAIRLINE}; }
 .mx-tabs button { min-height: 48px; padding: 0; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; background: transparent; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; color: ${SLATE}; white-space: nowrap; cursor: pointer; transition: color .15s, border-color .15s; }
 .mx-tabs button:hover { color: ${INK}; }
@@ -503,9 +519,8 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .mx-panel[data-active=false] { visibility: hidden; opacity: 0; transform: translateY(10px); transition: none; }
 .mx-panel h3 { font-size: clamp(24px, 2.6vw, 34px); line-height: 1.12; }
 .mx-panel-copy p { margin-top: 12px; font-size: 17px; line-height: 1.5; color: ${SLATE}; }
-.mx-lines > div { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 0 24px; padding: 17px 0; border-bottom: 1px solid ${HAIRLINE}; }
-.mx-lines dd { font-size: 15px; font-weight: 500; text-align: right; }
-.mx-frame-foot { padding: 17px 24px; }
+.mx-frame-foot { margin: 0; padding: 14px 24px 20px; text-align: right; }
+.mx-rest { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: end; }
 .mx-pilot-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: start; }
 .mx-pilot-grid h2 { margin: 14px 0 16px; }
 .mx-pilot-grid .mx-sub { max-width: 40ch; }
@@ -563,27 +578,22 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 
 /* Tablet */
 @media (max-width: 1024px) {
-  .mx-panel, .mx-pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .mx-hero-inner, .mx-rest, .mx-panel, .mx-pilot-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
   .mx-panel { align-content: start; }
-  .mx-hero-preview { padding-inline: 32px; }
-  .mx-overview { grid-template-columns: 200px minmax(0, 1fr); }
+  .mx-hero-inner { min-height: 0; }
+  .mx-rest { gap: 16px; }
   .lp-light { padding: 80px 0; }
 }
 /* Phones */
 @media (max-width: 720px) {
   .lp-wrap { padding: 0 20px; }
-  .mx-hero-copy { width: 100%; padding: 28px 0 32px; }
+  .mx-hero-inner { padding-block: 32px 0; }
   .mx-hero .lp-cta { margin-top: 22px; }
-  .mx-hero-preview { width: calc(100% + 40px); margin: 0 -20px; padding: clamp(32px, 8vh, 72px) 20px 0; border-radius: 0; }
+  .mx-hero-preview { margin: 0 -20px; padding: 20px; border-radius: 0; }
   .mx-obsidian .lp-contact { padding: 24px 20px; }
   .lp-cta .lp-btn { flex: 1 1 0; min-width: 0; padding: 0 8px; }
-  .mx-overview { grid-template-columns: minmax(0, 1fr); }
-  .mx-metrics { grid-template-columns: 1fr 1fr; border-right: 0; border-bottom: 1px solid ${HAIRLINE}; }
-  .mx-metrics > div { padding: 14px 18px; }
-  .mx-metrics > div + div { border-top: 0; border-left: 1px solid ${HAIRLINE}; }
-  .mx-metrics dd { font-size: 24px; }
   .mx-frame-head { padding: 14px 18px; }
-  .mx-row { padding: 15px 18px; gap: 10px; }
+  .mx-chat { padding: 18px 18px 2px; }
   .mx-proof-row { grid-template-columns: minmax(0, 1fr); padding: 24px 0; }
   .mx-proof-row > div, .mx-proof-row > div:first-child { padding: 24px 0; }
   .mx-proof-row > div + div { border-left: 0; border-top: 1px solid ${HAIRLINE}; }
@@ -591,8 +601,7 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
   .mx-tabs { gap: 8px; justify-content: space-between; margin-top: 24px; }
   .mx-tabs button { font-size: 14px; }
   .mx-panels { margin-top: 36px; }
-  .mx-lines > div { margin: 0 18px; }
-  .mx-frame-foot { padding: 15px 18px; }
+  .mx-frame-foot { padding: 12px 18px 16px; }
   .lp-light { padding: 64px 0; }
   .lp-about-hero { padding: 38px 0 26px; }
   .lp-about-hero-grid, .lp-about-perspectives { grid-template-columns: 1fr; }
