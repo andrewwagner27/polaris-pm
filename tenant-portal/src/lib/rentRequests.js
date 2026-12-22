@@ -123,11 +123,17 @@ export function unitsWithoutRent(requests, { tenants, units, month }) {
 // One read per active tenant; the ledger decides what each charge has received. Looks a year ahead so charges already
 // posted for coming months are included. Throws on the first failure: a partial list would hide an unpaid unit.
 export async function fetchRequests(client, { tenants, today, ...context }) {
-  const asOf = `${addMonths(monthOf(today), 12)}-01`;
-  const results = await Promise.all(tenants.map(async (tenant) => {
+  // A year ahead lists every posted charge, but it also spends credits set aside for a later month (rent paid ahead) on
+  // the oldest open one. So this month's and next month's charges use the ledger as it will stand at the end of next month.
+  const endOfNext = new Date(Date.parse(`${addMonths(monthOf(today), 2)}-01T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
+  const [all, near] = await Promise.all([fetchCharges(client, { tenants, today }), fetchCharges(client, { tenants, today, asOf: endOfNext })]);
+  const exact = new Map(near.flatMap((r) => r.rows).map((r) => [r.charge_id, r]));
+  return buildRequests(all.map(({ tenant, rows }) => ({ tenant, rows: rows.map((r) => exact.get(r.charge_id) || r) })), { ...context, today });
+}
+export async function fetchCharges(client, { tenants, today, asOf = `${addMonths(monthOf(today), 12)}-01` }) {
+  return Promise.all(tenants.map(async (tenant) => {
     const { data, error } = await client.rpc("a2_open_charges", { p_tenant: tenant.id, p_as_of: asOf });
     if (error) throw new Error(error.message);
     return { tenant, rows: data || [] };
   }));
-  return buildRequests(results, { ...context, today });
 }

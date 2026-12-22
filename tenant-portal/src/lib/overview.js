@@ -14,11 +14,31 @@ export function viewDate(key, now) {
   return key === monthChoices(now)[1].key ? new Date(now.getFullYear(), now.getMonth(), 0, 12) : now;
 }
 
+// The day money came in. Older records hold a bare date, stored as midnight UTC, which reads as the evening before in Ohio.
+export function receivedOn(p) {
+  const at = p.paid_at || p.created_at, bare = /^(\d{4})-(\d{2})-(\d{2})[T ]00:00:00(\.0+)?(Z|\+00(:?00)?)?$/.exec(at || "");
+  return bare ? new Date(+bare[1], +bare[2] - 1, +bare[3], 12) : new Date(at);
+}
+
+// A month's rent from what was billed for it (rent requests), so a payment counts for the month it paid, whatever day it
+// arrived. Includes monthly extras such as parking; leaves out late fees, deposits and one-off charges. null when the
+// month has no rent bills (before Modus kept them).
+const NOT_MONTHLY = /late|deposit|last month|^other$/i;
+export function billedRent(requests, month) {
+  const rows = (requests || []).filter((r) => r.month === month && !NOT_MONTHLY.test(r.category || ""));
+  if (!rows.some((r) => /^rent$/i.test(String(r.category).trim()))) return null;
+  const sum = (key) => rows.reduce((s, r) => s + r[key], 0);
+  const scheduledCents = sum("amountCents"), processingCents = sum("processingCents"), remaining = sum("openCents") - processingCents;
+  const collectedCents = scheduledCents - processingCents - remaining, share = (c) => (scheduledCents ? (c / scheduledCents) * 100 : 0);
+  // Rounded down, so 100% means everything is in.
+  return { scheduledCents, collectedCents, processingCents, remaining, pct: Math.floor(share(collectedCents + processingCents)), collectedPct: share(collectedCents), processingPct: share(processingCents), partialOnboarding: 0 };
+}
+
 // Rent collected this month so far, minus the same point last month. null when last month has no rent on record.
 export function rentPace(payments, now) {
   const last = new Date(now.getFullYear(), now.getMonth() - 1, 1);
   const sum = (y, m, throughDay) => payments.reduce((s, p) => {
-    const cat = String(p.category || "").trim().toLowerCase(), d = new Date(p.paid_at || p.created_at);
+    const cat = String(p.category || "").trim().toLowerCase(), d = receivedOn(p);
     return (cat === "" || cat === "rent") && isCollected(p) && d.getFullYear() === y && d.getMonth() === m && d.getDate() <= throughDay ? s + paymentCents(p) : s;
   }, 0);
   if (!sum(last.getFullYear(), last.getMonth(), 31)) return null;

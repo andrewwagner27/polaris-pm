@@ -4,13 +4,14 @@ import { Wrench, Check, ArrowRight, TrendingUp, TrendingDown } from "lucide-reac
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
-import { paymentCents, isCollected } from "./lib/accounting";
+import { paymentCents, isCollected, todayNY } from "./lib/accounting";
 import { fetchLandlordBalances, pendingByObligation } from "./lib/tenantFinancials";
 import { useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
 import { buildAttention } from "./lib/attention";
 import { C } from "./lib/landlordTheme";
-import { viewDate, rentPace, ticketTrend, leaseEnds } from "./lib/overview";
+import { fetchCharges, buildRequests, unitsWithoutRent } from "./lib/rentRequests";
+import { monthKey, monthChoices, receivedOn, billedRent, viewDate, rentPace, ticketTrend, leaseEnds } from "./lib/overview";
 import { functionErrorMessage } from "./lib/functionError";
 
 // ─── Data loading ─────────────────────────────────────────────────────────────
@@ -37,16 +38,25 @@ async function loadDashboard(propertyId) {
     q.recentTickets = q.recentTickets.eq("units.property_id", propertyId);
     q.incidents  = q.incidents.eq("property_id", propertyId);
   }
+  // The month's bills, read as soon as the tenants are known. A failure only costs the rent card its exact figures.
+  q.tenants = q.tenants.then((r) => r);
+  const today = todayNY();
+  // Only through this month: a credit set aside for a later month (rent paid ahead) must not count toward this one.
+  const asOf = `${monthKey(new Date())}-${new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()}`;
+  const charges = q.tenants.then((r) => fetchCharges(supabase, { tenants: (r.data || []).filter((t) => !t.archived), today, asOf })).catch(() => null);
   const keys = Object.keys(q);
-  const results = await Promise.all(keys.map((k) => q[k]));
+  const read = await Promise.all(keys.map((k) => q[k]));
   const out = {};
-  keys.forEach((k, i) => { out[k] = results[i].data || []; out[`${k}Error`] = results[i].error?.message || null; });
+  keys.forEach((k, i) => { out[k] = read[i].data || []; out[`${k}Error`] = read[i].error?.message || null; });
   out.tenants = out.tenants.filter((t) => !t.archived);
   out.balances = await fetchLandlordBalances(supabase);
+  const results = await charges;
+  out.requests = results && buildRequests(results, { units: out.units, leaseByTenant: out.balances.leaseByTenant, payments: out.payments, today });
   return out;
 }
 
 // ─── Rent collection aggregation ─────────────────────────────────────────────
+// Only for a month without bills in Modus, or when they can't be read; otherwise billedRent (lib/overview.js) is used.
 // Isolates current-month rent only. "Processing" = pending ACH not yet settled.
 // Gross amounts (before platform fee). Never double-counts co-tenant payments
 // on the same lease — each payment row is counted once.
@@ -60,7 +70,7 @@ function computeRentCollection(payments, units, tenants, now) {
     .reduce((s, u) => s + Math.round((Number(u.rent_amount) || 0) * 100), 0);
 
   const isCurrentMonth = (p) => {
-    const d = new Date(p.paid_at || p.created_at);
+    const d = receivedOn(p);
     return d.getFullYear() === y && d.getMonth() === mo;
   };
   // Rent only: a late fee, utility or deposit payment is not rent collected (a deposit is a liability, not revenue).
@@ -201,7 +211,7 @@ function Skeleton({ w = "100%", h = 16, style }) {
 }
 
 // ─── Rent collection ──────────────────────────────────────────────────────────
-function RentHero({ data, loading, view, isCurrent, pace }) {
+function RentHero({ data, billed, unbilled, billsFailed, loading, view, isCurrent, pace }) {
   const { scheduledCents, collectedCents, processingCents, remaining, collectedPct, processingPct, partialOnboarding } = data;
   const days = new Date(view.getFullYear(), view.getMonth() + 1, 0).getDate();
   const dayPct = ((view.getDate() - 0.5) / days) * 100;
@@ -225,7 +235,7 @@ function RentHero({ data, loading, view, isCurrent, pace }) {
         </div>
         {loading ? <Skeleton w={150} h={26}/> : (
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-            <span className="ov-pill" style={{ background: C.greenSoft, color: C.green }}>{Math.round(collectedPct)}% collected</span>
+            <span className="ov-pill" style={{ background: C.greenSoft, color: C.green }}>{Math.floor(collectedPct)}% collected</span>
             {isCurrent && pace !== null && (
               <span className="ov-pill" style={{ background: C.raised, color: C.textSub }}>
                 <Trend size={14} aria-hidden="true"/>{pace < 0 ? "−" : "+"}{usd(Math.abs(pace))} vs this day last month
@@ -257,7 +267,13 @@ function RentHero({ data, loading, view, isCurrent, pace }) {
           </div>
         ))}
       </div>
-      {!loading && !isCurrent && (
+      {!loading && !billed && billsFailed && (
+        <p className="ov-muted" style={{ fontSize: 12.5, marginTop: 14 }}>This month's bills couldn't be loaded, so this is estimated from rents on file and payments received this month.</p>
+      )}
+      {!loading && billed && unbilled.length > 0 && (
+        <p className="ov-muted" style={{ fontSize: 12.5, marginTop: 14 }}>No rent bill this month for Unit{unbilled.length > 1 ? "s" : ""} {unbilled.join(", ")}, so {unbilled.length > 1 ? "they aren't" : "it isn't"} counted here.</p>
+      )}
+      {!loading && !billed && !billsFailed && !isCurrent && (
         <p className="ov-muted" style={{ fontSize: 12.5, marginTop: 14 }}>
           {collectedCents + processingCents === 0 ? `Modus has no rent payments on record for ${month}. ` : ""}Scheduled rent uses today's tenants and rents.
         </p>
@@ -441,7 +457,7 @@ function RecentActivity({ events, loading, navigate }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-const EMPTY = { properties: [], units: [], tenants: [], payments: [], tickets: [], recentTickets: [], incidents: [], messages: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
+const EMPTY = { properties: [], units: [], tenants: [], payments: [], tickets: [], recentTickets: [], incidents: [], messages: [], requests: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
 
 export default function LandlordDashboard() {
   const navigate = useNavigate();
@@ -452,7 +468,11 @@ export default function LandlordDashboard() {
 
   const now  = new Date();
   const view = viewDate(params.get("month"), now);   // the month picked in the top bar
-  const rentData = computeRentCollection(d.payments, d.units, d.tenants, view);
+  const billed   = billedRent(d.requests, monthKey(view));
+  const rentData = billed || computeRentCollection(d.payments, d.units, d.tenants, view);
+  const unbilled = billed ? unitsWithoutRent(d.requests, { tenants: d.tenants, units: d.units, month: monthKey(view) }) : [];
+  // Compared only when last month is complete in Modus; a half-recorded month would make this one look better than it is.
+  const pace     = billedRent(d.requests, monthChoices(now)[1].key) ? rentPace(d.payments, now) : null;
 
   const occupied      = new Set(d.tenants.filter((t) => t.unit_id).map((t) => t.unit_id));
   const totalUnits    = d.units.length;
@@ -496,7 +516,7 @@ export default function LandlordDashboard() {
           </div>
         )}
 
-        <RentHero data={rentData} loading={loading} view={view} isCurrent={view === now} pace={rentPace(d.payments, now)}/>
+        <RentHero data={rentData} billed={!!billed} unbilled={unbilled} billsFailed={d.requests === null} loading={loading} view={view} isCurrent={view === now} pace={pace}/>
 
         <Kpi label="Occupancy" loading={loading} onClick={() => navigate("/landlord/properties")}
           value={occupancyPct != null ? `${occupancyPct}%` : "—"} sub={totalUnits ? `${occupiedCount} of ${totalUnits} occupied${vacantCount ? ` · ${vacantCount} vacant` : ""}` : "No units yet"}>

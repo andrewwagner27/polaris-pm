@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { monthChoices, viewDate, rentPace, ticketTrend, leaseEnds } from "../src/lib/overview.js";
+import { billedRent, receivedOn, monthChoices, viewDate, rentPace, ticketTrend, leaseEnds } from "../src/lib/overview.js";
 import { THEMES, themeMode } from "../src/lib/landlordTheme.js";
 import { contrast } from "../src/lib/tokens.js";
 import { notifyStatusLabel } from "../src/lib/notifyStatus.js";
@@ -23,6 +23,27 @@ test("rent pace compares with the same day last month, and is absent when last m
   assert.equal(rentPace([paid(100000, 2026, 11, 3)], NOW), null);
   assert.equal(rentPace([paid(5000, 2026, 10, 3, "late_fee"), paid(100000, 2026, 11, 3)], NOW), null, "a fee is not rent");
   assert.equal(rentPace([paid(150000, 2026, 11, 3), paid(100000, 2026, 10, 5), paid(90000, 2026, 10, 28)], NOW), 50000);
+});
+
+test("a month's rent is what was billed for it, whenever it was paid", () => {
+  const r = (category, amountCents, openCents = 0, processingCents = 0, month = "2026-12") => ({ month, category, amountCents, openCents, processingCents, appliedCents: amountCents - openCents });
+  // One tenant paid in November, one pays parking separately, one was billed less than the rent on file: all paid up.
+  const all = billedRent([r("Rent", 121000), r("Rent", 129500), r("Parking", 5000), r("Rent", 125000), r("Late Fee", 5000, 5000), r("Rent", 130000, 130000, 0, "2027-01")], "2026-12");
+  assert.deepEqual([all.scheduledCents, all.collectedCents, all.remaining, all.pct], [380500, 380500, 0, 100]);
+  const part = billedRent([r("Rent", 100000), r("Rent", 100000, 60000), r("Rent", 100000, 100000, 100000)], "2026-12");
+  assert.deepEqual([part.collectedCents, part.processingCents, part.remaining, part.pct], [140000, 100000, 60000, 80]);
+  assert.equal(billedRent([r("Rent", 100000000), r("Rent", 100, 100)], "2026-12").pct, 99, "never 100% while something is open");
+  assert.equal(billedRent([r("Parking", 5000)], "2026-12"), null);
+  assert.equal(billedRent(null, "2026-12"), null);
+});
+
+test("the Overview reads bills through this month only, so a credit for a later month stays there", () => {
+  assert.match(read("src/LandlordDashboard.jsx"), /fetchCharges\(supabase, \{[^\n]*today, asOf \}\)/);
+});
+
+test("a bare paid date stays on its own day", () => {
+  assert.deepEqual([receivedOn({ paid_at: "2026-11-01T00:00:00+00:00" }).getMonth(), receivedOn({ paid_at: "2026-11-01T00:00:00+00:00" }).getDate()], [10, 1]);
+  assert.equal(receivedOn({ paid_at: "2026-12-02T17:00:00+00:00" }).toISOString(), "2026-12-02T17:00:00.000Z");
 });
 
 test("maintenance trend counts requests per week and averages only closed ones", () => {
