@@ -196,7 +196,9 @@ export function processingNote(due) {
   if (!due?.ledger_active) return null;
   const pending = Number(due.pending_cents) || 0;
   if (pending <= 0) return null;
-  const payable = Math.max(0, Number(due.payable_cents) || 0);
+  // Everything still payable, late fees included (payable_cents is rent alone): a rent payment processing must not
+  // read "nothing more due" while a late fee is still open.
+  const payable = Math.max(0, totalPayableCents(due));
   return payable === 0
     ? { text: `${formatCents(pending)} payment processing — nothing more due right now. Your balance updates when it settles.`, covered: true }
     : { text: `${formatCents(pending)} payment processing · ${formatCents(payable)} still due.`, covered: false };

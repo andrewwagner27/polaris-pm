@@ -418,6 +418,11 @@ describe("processingNote (Activity during a processing payment)", async () => {
     assert.equal(n.covered, false);
     assert.match(n.text, /\$50\.00 still due/);
   });
+  test("rent processing but a late fee still open -> not covered, shows the fee", () => {
+    const n = processingNote({ ledger_active: true, pending_cents: 70000, payable_cents: 0, total_payable_cents: 5000 });
+    assert.equal(n.covered, false);
+    assert.match(n.text, /\$700\.00 payment processing · \$50\.00 still due/);
+  });
   test("Activity screen uses the same Pay Rent figures as Home", () => {
     const src = readFileSync(new URL("../src/ActivityLedger.jsx", import.meta.url), "utf8");
     assert.match(src, /fetchRentDue\(supabase, tenant\.id\)/);
