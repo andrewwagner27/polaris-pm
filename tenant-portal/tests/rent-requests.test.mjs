@@ -79,3 +79,12 @@ test("the breakdown shows only on rent billed at the schedule's amount", () => {
   assert.equal(rentBreakdown(dec, ctx), "");
   assert.equal(rentBreakdown(fee, ctx), "");
 });
+
+test("rent paid ahead for a later month doesn't make next month look paid", async () => {
+  const jan = { charge_id: "jan", category: "Rent", due_date: "2027-01-01", amount_cents: 130000 };
+  const seen = [];
+  const client = { rpc: async (_, { p_as_of }) => { seen.push(p_as_of); const early = p_as_of < "2027-05-01"; return { data: [{ ...jan, applied_cents: early ? 0 : 125000, open_cents: early ? 130000 : 5000 }, ...(early ? [] : [{ charge_id: "jun", category: "Rent", due_date: "2027-06-01", amount_cents: 1, applied_cents: 0, open_cents: 1 }])] }; } };
+  const list = await fetchRequests(client, { tenants: [W], units, leaseByTenant, today: "2026-12-22" });
+  assert.deepEqual(seen.sort(), ["2027-01-31", "2027-12-01"]);
+  assert.deepEqual(list.map((r) => [r.id, r.openCents]), [["jan", 130000], ["jun", 1]], "later charges are still listed");
+});
