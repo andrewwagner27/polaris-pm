@@ -49,7 +49,7 @@ environment that prepared this release, so every statement below about productio
   - `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (`api/stripe-webhook.js`);
   - `OPENAI_API_KEY` (assistant), `CRON_SECRET`;
   - `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_STRIPE_PUBLISHABLE_KEY`.
-- **Vercel must not have:** `VITE_ALLOW_QA_LANDLORD` in Production. It admits the test landlord email on the sign-in screen.
+- **Vercel must not have:** `VITE_ALLOW_QA_LANDLORD` in Production. (No longer used: sign-in follows `profiles.role`.)
 - **Supabase Edge secrets:** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_CONNECT_WEBHOOK_SECRET`, `ALLOWED_ORIGINS`.
 
 ## 5. Deployment sequence and compatibility at every stage

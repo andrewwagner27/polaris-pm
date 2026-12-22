@@ -73,13 +73,13 @@ test("scrollbars follow the portal: subtle on dark, understated on light, for Fi
   assert.match(css, /\.t-light \{[^}]*--m-sb-thumb: #CFC8BB/);
 });
 
-test("both login screens associate their labels with the fields", () => {
-  for (const [f, p] of [["LoginScreen.jsx", "tenant-login"], ["LandlordLogin.jsx", "landlord-login"]]) {
-    const s = read(f);
-    for (const k of ["email", "password"]) {
-      assert.match(s, new RegExp(`htmlFor="${p}-${k}"`), `${f} label ${k}`);
-      assert.match(s, new RegExp(`<Input id="${p}-${k}"`), `${f} input ${k}`);
-    }
-    assert.match(s, /aria-label=\{showPw \? "Hide password" : "Show password"\}/);
+test("the sign-in form associates its labels with the fields and works with password managers", () => {
+  const s = read("SignInForm.jsx");
+  for (const k of ["email", "password"]) {
+    assert.match(s, new RegExp(`<label htmlFor="sign-in-${k}"`));
+    assert.match(s, new RegExp(`<input id="sign-in-${k}"`));
   }
+  assert.match(s, /<form [^>]*onSubmit=\{submit\}/);
+  assert.match(s, /autoComplete="username"/); assert.match(s, /autoComplete="current-password"/);
+  assert.match(s, /aria-label=\{showPw \? "Hide password" : "Show password"\}/);
 });

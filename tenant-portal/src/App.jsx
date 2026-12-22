@@ -13,11 +13,9 @@ import { createArea } from "./lib/area";
 import ProtectedManagerRoute    from "./ProtectedManagerRoute";
 
 // Landlord
-import LandlordLogin          from "./LandlordLogin";
 import ProtectedLandlordRoute from "./ProtectedLandlordRoute";
 
 // Tenant
-import LoginScreen            from "./LoginScreen";
 import AuthCallback           from "./AuthCallback";
 import ForgotPassword         from "./ForgotPassword";
 import ResetPassword          from "./ResetPassword";
@@ -80,12 +78,12 @@ const ManagerLeasing = manager.screen("ManagerLeasing");
 
 // Start on the part this address needs right away, instead of after the sign-in check.
 const path = window.location.pathname;
-const first = path === "/" || /^\/(about|faq|contact|terms|privacy)$/.test(path) ? site
+const first = path === "/" || /^\/(landlord\/|manager\/)?login$/.test(path) || /^\/(about|faq|contact|terms|privacy)$/.test(path) ? site
   : path.startsWith("/onboarding") ? setup
   : path.startsWith("/vendor") ? vendor
   : path.startsWith("/landlord") ? landlord
   : path.startsWith("/manager") ? manager
-  : /^\/(home|pay|maintenance|messages|bulletin|account|activity|wallet|documents|inspection|login)\b/.test(path) ? tenant : null;
+  : /^\/(home|pay|maintenance|messages|bulletin|account|activity|wallet|documents|inspection)\b/.test(path) ? tenant : null;
 first?.prefetch();
 
 // Fetch the main screens' data in the background (see lib/preload.js). The balance is asked for first: it is the slowest
@@ -150,7 +148,8 @@ export default function App() {
         <Route path="/about"           element={<LandingPage page="about"/>}/>
         <Route path="/faq"             element={<LandingPage page="faq"/>}/>
         <Route path="/contact"         element={<LandingPage page="contact"/>}/>
-        <Route path="/login"           element={<LoginScreen/>}/>
+        {/* Signing in happens in the home page's header. These addresses open it, so old links and bookmarks work. */}
+        <Route path="/login"           element={<LandingPage key="login" signIn/>}/>
         <Route path="/forgot-password" element={<ForgotPassword/>}/>
         <Route path="/reset-password"  element={<ResetPassword/>}/>
         <Route path="/link-error"      element={<AuthLinkError/>}/>
@@ -179,7 +178,7 @@ export default function App() {
         </Route>
 
         {/* Landlord */}
-        <Route path="/landlord/login"           element={<LandlordLogin/>}/>
+        <Route path="/landlord/login"           element={<LandingPage key="login" signIn/>}/>
         {/* Auth guard wraps the scope provider so the scope never mounts unauthenticated. */}
         <Route element={<ProtectedLandlordRoute/>}>
           {/* One property scope for the whole management app (survives navigation between landlord pages). */}
@@ -207,7 +206,7 @@ export default function App() {
         </Route>
 
         {/* Manager workspace */}
-        <Route path="/manager/login" element={<LandlordLogin managerMode/>}/>
+        <Route path="/manager/login" element={<LandingPage key="login" signIn/>}/>
         <Route element={<ProtectedManagerRoute/>}>
           <Route element={<ManagerLayout/>}>
             {/* Core 7-destination nav */}

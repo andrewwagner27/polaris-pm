@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
+import { clearScopedCache } from "./lib/propertyScope";
 import SmsOverview from "./SmsOverview";
 import PayoutStatus from "./PayoutStatus";
 import { usePageState, usePageLoading } from "./lib/pageState";
@@ -834,7 +835,7 @@ export default function LandlordSettings() {
               >{section.label}</div>
             ))}
             <div style={{ marginTop: 16, padding: "9px 14px", borderRadius: 7, fontSize: 13, color: C.red, cursor: "pointer", borderLeft: "2px solid transparent" }}
-              onClick={() => navigate("/login")}>Sign out</div>
+              onClick={async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/login"); }}>Sign out</div>
           </div>
 
           {/* Content */}

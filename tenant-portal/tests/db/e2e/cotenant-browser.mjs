@@ -67,8 +67,8 @@ async function onboard(browser, t, mobile) {
   const ctx2 = await newCtx(browser, mobile); const p2 = await ctx2.newPage();
   p2.on("pageerror", e => errors.push(e.message));
   await p2.goto(APP + "/login");
-  await p2.locator("#tenant-login-email").fill(t.email.toUpperCase() === t.email ? t.email : t.email); await p2.locator("#tenant-login-password").fill(t.pw);
-  await p2.locator("#tenant-login-password").press("Enter");
+  await p2.locator("#sign-in-email").fill(t.email.toUpperCase() === t.email ? t.email : t.email); await p2.locator("#sign-in-password").fill(t.pw);
+  await p2.locator("#sign-in-password").press("Enter");
   const h2 = await homeSummary(p2);
   log(who, "re-login -> /home, rent card: " + h2.rent);
   if (!/\$1,500\.00/.test(h2.rent) || /unavailable/i.test(h2.rent)) { process.exitCode = 1; log(who, "FAIL: Home rent card does not show the shared $1,500.00"); }

@@ -29,6 +29,9 @@ test("maintenance trend counts requests per week and averages only closed ones",
   const at = (days) => new Date(NOW - days * 864e5).toISOString();
   const t = ticketTrend([{ status: "open", created_at: at(1) }, { status: "resolved", created_at: at(10), resolved_at: at(8) }, { status: "resolved", created_at: at(80), resolved_at: at(76) }], NOW);
   assert.deepEqual(t.counts, [0, 0, 0, 0, 0, 0, 1, 1]);
+  const last = t.weeks.at(-1);
+  assert.deepEqual([last.from.getDate(), last.to.getDate(), last.tickets.length], [16, 22, 1], "the hover shows the week's dates and its requests");
+  assert.deepEqual(ticketTrend([{ status: "open", created_at: new Date(2026, 11, 16, 0, 5).toISOString() }, { status: "open", created_at: new Date(2026, 11, 15, 23, 55).toISOString() }], NOW).counts.slice(-2), [1, 1], "a request counts in the week its date falls in");
   assert.ok(Math.abs(t.avgDays - 3) < 1e-9);
   assert.equal(ticketTrend([], NOW).avgDays, null);
 });
@@ -45,12 +48,12 @@ test("light is the default, and its text is readable (AA) on every surface", () 
   const L = THEMES.light;
   for (const fg of ["text", "textSub", "textMuted", "gold", "action", "blue", "green", "red", "amber"])
     for (const bg of ["bg", "rail", "surface", "raised"]) assert.ok(contrast(L[fg], L[bg]) >= 4.5, `${fg} on ${bg} = ${contrast(L[fg], L[bg]).toFixed(2)}`);
-  for (const [fg, bg] of [["green", "greenSoft"], ["amber", "amberSoft"], ["red", "redSoft"], ["onPrimary", "primary"], ["onGold", "gold"]]) assert.ok(contrast(L[fg], L[bg]) >= 4.5, `${fg} on ${bg}`);
+  for (const [fg, bg] of [["green", "greenSoft"], ["amber", "amberSoft"], ["red", "redSoft"], ["onPrimary", "primary"], ["onGold", "gold"], ["onPrimary", "green"], ["onPrimary", "blue"], ["onPrimary", "amber"], ["onPrimary", "red"], ["onPrimary", "textMuted"]]) assert.ok(contrast(L[fg], L[bg]) >= 4.5, `${fg} on ${bg}`);
   assert.deepEqual(Object.keys(L).sort(), Object.keys(THEMES.dark).filter((k) => k in L).sort(), "both themes define every colour");
 });
 
 test("landlord screens take their colours from the theme", () => {
-  for (const f of readdirSync(new URL("../src/", import.meta.url)).filter((n) => /^Landlord.*\.jsx$/.test(n) && n !== "LandlordLogin.jsx")) {
+  for (const f of readdirSync(new URL("../src/", import.meta.url)).filter((n) => /^Landlord.*\.jsx$/.test(n))) {
     assert.doesNotMatch(read(`src/${f}`), /const C = \{\s*bg:|DARK as C/, f);
   }
   assert.equal(notifyStatusLabel({ raw_openai_response: { notify: { status: "sent" } } }).color, "#72B02A", "the recap email keeps its own dark-theme colours");

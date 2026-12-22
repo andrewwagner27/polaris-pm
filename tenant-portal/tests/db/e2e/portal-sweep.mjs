@@ -33,7 +33,7 @@ async function check(page, route, who, vp, forbidden = []) {
 }
 async function login(page, email, landlord = false) {
   await page.goto(APP + (landlord ? "/landlord/login" : "/login"));
-  const p = landlord ? "landlord-login" : "tenant-login";
+  const p = "sign-in";
   await page.locator(`#${p}-email`).fill(email); await page.locator(`#${p}-password`).fill(PW); await page.locator(`#${p}-password`).press("Enter");
   await page.waitForURL((u) => (landlord ? /\/landlord/ : /\/home/).test(u.pathname) && !/login/.test(u.pathname), { timeout: 15000 });
 }

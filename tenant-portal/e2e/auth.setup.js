@@ -24,11 +24,10 @@ const FIXTURES = path.resolve("e2e/fixtures");
 // Sign in via the app's own login page, save cookies to storageState.
 async function signIn(page, email, password, landingPath, storageFile) {
   await page.goto(`${BASE}${landingPath}`);
-  await expect(page.locator("input[type=email], input[name=email]")).toBeVisible({ timeout: 10000 });
-  await page.locator("input[type=email], input[name=email]").fill(email);
-  await page.locator("input[type=password], input[name=password]").fill(password);
-  // Buttons use type=button with onClick; click the first non-utility button after the inputs
-  await page.locator("button:not([aria-label]):not([type=submit])").filter({ hasNotText: /forgot|back|landlord|tenant/i }).first().click();
+  await expect(page.locator("#sign-in-email")).toBeVisible({ timeout: 10000 });
+  await page.locator("#sign-in-email").fill(email);
+  await page.locator("#sign-in-password").fill(password);
+  await page.locator("#lp-signin button[type=submit]").click();
   // Wait until we're past the login page
   await expect(page).not.toHaveURL(/login/, { timeout: 10000 });
   await page.context().storageState({ path: storageFile });

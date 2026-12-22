@@ -25,7 +25,7 @@ async function loadDashboard(propertyId) {
     tickets:    supabase.from("maintenance_requests").select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).neq("status", "resolved").order("created_at", { ascending: false }),
     incidents:  supabase.from("incident_logs").select("id, category, status, created_at, property_id, details_json, properties(name), tenants(name)").neq("status", "resolved").order("created_at", { ascending: false }).limit(50),
     // Requests of the last 90 days, closed ones included: the weekly line and the average time to close.
-    recentTickets: supabase.from("maintenance_requests").select(`id, status, created_at, resolved_at, units${scoped ? "!inner" : ""}(property_id)`).gte("created_at", new Date(Date.now() - 90 * 864e5).toISOString()),
+    recentTickets: supabase.from("maintenance_requests").select(`id, title, category, status, created_at, resolved_at, units${scoped ? "!inner" : ""}(unit_number, property_id)`).gte("created_at", new Date(Date.now() - 90 * 864e5).toISOString()),
     messages:   supabase.from("conversations").select("id, unread_landlord, updated_at").eq("unread_landlord", true).limit(99),
   };
   if (scoped) {
@@ -158,6 +158,10 @@ const CSS = `
   .ov-kpi-num{margin-top:8px;font-size:34px;font-weight:600;letter-spacing:-0.03em;line-height:1.1;}
   .ov-kpi-sub{margin-top:4px;font-size:13px;color:${C.textMuted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;}
   .ov-viz{margin-top:auto;height:28px;width:100%;display:flex;align-items:flex-end;}
+  .ov-kpi-top{display:flex;justify-content:space-between;align-items:baseline;gap:10px;width:100%;} .ov-kpi-note{font-size:12px;font-weight:400;color:${C.textMuted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .ov-tips{position:relative;display:flex;align-items:flex-end;width:100%;height:100%;}
+  .ov-tip-dot{position:absolute;width:9px;height:9px;margin:-4.5px 0 0 -4.5px;border-radius:50%;background:${C.greenFill};box-shadow:0 0 0 2px ${C.surface};pointer-events:none;}
+  .ov-tip{position:absolute;bottom:calc(100% + 8px);z-index:5;display:grid;gap:2px;width:max-content;max-width:min(300px,100%);padding:8px 11px;border-radius:9px;background:${C.primary};color:${C.onPrimary};font-size:12.5px;line-height:1.4;pointer-events:none;}
   .ov-feed{padding:22px 14px 14px;min-height:340px;}
   .ov-feed-head{display:flex;justify-content:space-between;align-items:center;padding:0 8px 14px;font-size:13px;}
   .ov-row{position:relative;display:flex;align-items:center;gap:12px;width:100%;min-height:60px;padding:10px 12px;border:none;border-radius:12px;background:transparent;color:inherit;font:inherit;text-align:left;transition:background .15s;}
@@ -268,10 +272,10 @@ function RentHero({ data, loading, view, isCurrent, pace }) {
 }
 
 // ─── Key figures ──────────────────────────────────────────────────────────────
-function Kpi({ label, value, sub, tone, onClick, loading, children }) {
+function Kpi({ label, note, value, sub, tone, onClick, loading, children }) {
   return (
     <button type="button" className="ov-card ov-4 ov-kpi" onClick={onClick}>
-      <span className="ov-title">{label}</span>
+      <span className="ov-title ov-kpi-top">{label}{note && <span className="ov-kpi-note">{note}</span>}</span>
       {loading ? <Skeleton w={84} h={34} style={{ marginTop: 10 }}/> : <span className="ov-kpi-num" style={{ color: tone || C.text }}>{value}</span>}
       {loading ? <Skeleton w="70%" h={14} style={{ marginTop: 9 }}/> : <span className="ov-kpi-sub">{sub}</span>}
       <span className="ov-viz" aria-hidden="true">{!loading && children}</span>
@@ -279,33 +283,67 @@ function Kpi({ label, value, sub, tone, onClick, loading, children }) {
   );
 }
 
-// One block per unit: filled when someone lives there.
-function UnitBlocks({ units, occupied }) {
+// What the mark under the cursor stands for. points: [{ at: 0-100 across the chart, top: dot height, lines: [text] }].
+// Works for thin marks too: it picks the nearest one. Touch opens the page instead, like the rest of the card.
+function Tips({ points, children }) {
+  const [active, setActive] = useState(null);
+  const onMove = (e) => {
+    if (e.pointerType === "touch" || !points.length) return;
+    const box = e.currentTarget.getBoundingClientRect(), at = ((e.clientX - box.left) / box.width) * 100;
+    setActive(points.reduce((best, p) => (Math.abs(p.at - at) < Math.abs(best.at - at) ? p : best)));
+  };
   return (
-    <span style={{ display: "flex", gap: 4, width: "100%" }}>
-      {units.map((u) => <span key={u.id} style={{ flex: 1, height: 10, borderRadius: 3, background: occupied.has(u.id) ? C.greenFill : C.raised, boxShadow: occupied.has(u.id) ? "none" : `inset 0 0 0 1px ${C.borderStrong}` }}/>)}
+    <span className="ov-tips" onPointerMove={onMove} onPointerLeave={() => setActive(null)}>
+      {children}
+      {active && <>
+        {active.top !== undefined && <span className="ov-tip-dot" style={{ left: `${active.at}%`, top: active.top }}/>}
+        <span className="ov-tip" style={{ left: `${active.at}%`, transform: `translateX(-${active.at}%)` }}>
+          {active.lines.map((l, i) => <span key={i} style={{ fontWeight: i ? 400 : 600 }}>{l}</span>)}
+        </span>
+      </>}
     </span>
   );
 }
 
-// Requests reported per week, oldest to newest. Flat when there were none.
-function WeekLine({ counts }) {
-  const max = Math.max(1, ...counts), x = (i) => 2 + (i / (counts.length - 1)) * 236, y = (n) => 24 - (n / max) * 19;
+// One block per unit: filled when someone lives there.
+function UnitBlocks({ units, occupied }) {
+  const points = units.map((u, i) => ({ at: ((i + 0.5) / units.length) * 100, lines: [`Unit ${u.unit_number}`, occupied.has(u.id) ? "Occupied" : "Vacant"] }));
   return (
-    <svg viewBox="0 0 240 28" preserveAspectRatio="none" width="100%" height="28">
+    <Tips points={points}><span style={{ display: "flex", gap: 4, width: "100%" }}>
+      {units.map((u) => <span key={u.id} style={{ flex: 1, height: 10, borderRadius: 3, background: occupied.has(u.id) ? C.greenFill : C.raised, boxShadow: occupied.has(u.id) ? "none" : `inset 0 0 0 1px ${C.borderStrong}` }}/>)}
+    </span></Tips>
+  );
+}
+
+// Requests reported per week, oldest to newest. Flat when there were none.
+const shortDay = (d) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+function WeekLine({ weeks }) {
+  const counts = weeks.map((w) => w.tickets.length);
+  const max = Math.max(1, ...counts), x = (i) => 2 + (i / (counts.length - 1)) * 236, y = (n) => 24 - (n / max) * 19;
+  const points = weeks.map((w, i) => ({ at: (x(i) / 240) * 100, top: y(counts[i]), lines: [
+    `${shortDay(w.from)} – ${shortDay(w.to)}: ${counts[i] || "no"} new request${counts[i] === 1 ? "" : "s"}`,
+    ...w.tickets.slice(0, 3).map((t) => [t.title || t.category || "Request", t.units?.unit_number && `Unit ${t.units.unit_number}`, t.status === "resolved" ? "closed" : "open"].filter(Boolean).join(" · ")),
+    ...(counts[i] > 3 ? [`and ${counts[i] - 3} more`] : []),
+  ] }));
+  return (
+    <Tips points={points}><svg viewBox="0 0 240 28" preserveAspectRatio="none" width="100%" height="28">
       <polyline points={counts.map((n, i) => `${x(i)},${y(n)}`).join(" ")} fill="none" stroke={C.greenFill} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>
-    </svg>
+    </svg></Tips>
   );
 }
 
 // The next 12 months: the shaded part is the 60-day window, each mark is a lease ending.
 function LeaseLine({ ends }) {
+  // Leases ending on the same day share one mark, so they share one tip.
+  const byDay = new Map();
+  for (const e of ends) if (e.days <= 365) byDay.set(e.days, [...(byDay.get(e.days) || []), e.unit]);
+  const points = [...byDay].map(([days, list]) => ({ at: (days / 365) * 99.5, lines: [`Unit${list.length > 1 ? "s" : ""} ${list.join(", ")}`, `Lease ends in ${days} day${days === 1 ? "" : "s"}`] }));
   return (
-    <span style={{ position: "relative", width: "100%", height: 14 }}>
+    <Tips points={points}><span style={{ position: "relative", width: "100%", height: 14 }}>
       <span style={{ position: "absolute", inset: "4px 0", borderRadius: 999, background: C.raised }}/>
       <span style={{ position: "absolute", top: 4, bottom: 4, left: 0, width: `${(60 / 365) * 100}%`, borderRadius: 999, background: C.borderStrong }}/>
       {ends.filter((e) => e.days <= 365).map((e, i) => <span key={i} style={{ position: "absolute", top: 0, bottom: 0, left: `${(e.days / 365) * 99.5}%`, width: 3, borderRadius: 2, background: e.days <= 60 ? C.amberFill : C.textMuted }}/>)}
-    </span>
+    </span></Tips>
   );
 }
 
@@ -464,11 +502,11 @@ export default function LandlordDashboard() {
           value={occupancyPct != null ? `${occupancyPct}%` : "—"} sub={totalUnits ? `${occupiedCount} of ${totalUnits} occupied${vacantCount ? ` · ${vacantCount} vacant` : ""}` : "No units yet"}>
           <UnitBlocks units={unitsInOrder} occupied={occupied}/>
         </Kpi>
-        <Kpi label="Open Maintenance" loading={loading} onClick={() => navigate("/landlord/maintenance")} tone={urgentMaint ? C.red : undefined}
+        <Kpi label="Open Maintenance" note="New requests, last 8 weeks" loading={loading} onClick={() => navigate("/landlord/maintenance")} tone={urgentMaint ? C.red : undefined}
           value={activeMaint} sub={[urgentMaint ? `${urgentMaint} urgent` : activeMaint ? "None urgent" : "All clear", trend.avgDays !== null && `avg ${trend.avgDays.toFixed(1)}d to close`].filter(Boolean).join(" · ")}>
-          <WeekLine counts={trend.counts}/>
+          <WeekLine weeks={trend.weeks}/>
         </Kpi>
-        <Kpi label="Leases Expiring" loading={loading} onClick={() => navigate("/landlord/tenants")} tone={soon60 ? C.amber : undefined}
+        <Kpi label="Leases Expiring" note="Next 12 months" loading={loading} onClick={() => navigate("/landlord/tenants")} tone={soon60 ? C.amber : undefined}
           value={soon60} sub={`Within 60 days${ends[0] ? ` · Next: Unit ${ends[0].unit} in ${ends[0].days} days` : ""}`}>
           <LeaseLine ends={ends}/>
         </Kpi>

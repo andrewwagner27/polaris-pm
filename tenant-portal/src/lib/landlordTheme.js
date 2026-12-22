@@ -35,6 +35,8 @@ function readMode() {
 }
 export const themeMode = readMode();
 export const C = THEMES[themeMode];
+// A filled badge: C.green, C.blue, C.amber, C.red or C.textMuted behind text that reads on it in both themes.
+export const solid = (color) => ({ background: color, borderColor: "transparent", color: C.scheme === "light" ? "#FFFFFF" : C.bg });
 
 export function setLandlordTheme(mode) {
   if (mode === themeMode) return;

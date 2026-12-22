@@ -14,7 +14,7 @@ import TenantLedger from "./TenantLedger";
 import { fetchLandlordBalances, effectiveStanding, pendingByObligation, standingDisplay } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
 import LeaseHousehold from "./LeaseHousehold";
-import { C } from "./lib/landlordTheme";
+import { C, solid } from "./lib/landlordTheme";
 
 
 const STATUS = {
@@ -889,31 +889,31 @@ function TenantDetail({ id }) {
               <Badge status={status}/>
               {/* Registration */}
               {portal==="registered"
-                ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
+                ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.green) }}>✓ Registered</span>
                 : portal==="unfinished"
-                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>{unfinishedSetupLabel(unfinished, tenant.id)}</span>
+                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.amber) }}>{unfinishedSetupLabel(unfinished, tenant.id)}</span>
                 : portal==="invited"
-                  ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite Sent</span>
-                  : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ Not Invited</span>
+                  ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.blue) }}>✉ Invite Sent</span>
+                  : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>✕ Not Invited</span>
               }
               {bankSetupLabel(unfinished, tenant.id) && <span style={{ fontSize: 10, color: C.amber }}>{bankSetupLabel(unfinished, tenant.id)}</span>}
               {bank
-                ? <span title={[bank.name, bank.last4 && `ending ${bank.last4}`].filter(Boolean).join(" ")} style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>Bank linked{bank.last4 ? ` ····${bank.last4}` : ""}</span>
-                : bank === null && <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>No bank linked</span>
+                ? <span title={[bank.name, bank.last4 && `ending ${bank.last4}`].filter(Boolean).join(" ")} style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.blue) }}>Bank linked{bank.last4 ? ` ····${bank.last4}` : ""}</span>
+                : bank === null && <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>No bank linked</span>
               }
-              <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>Autopay not available yet</span>
+              <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>Autopay not available yet</span>
               {/* Lease countdown */}
               {daysLeft!==null&&daysLeft>0&&daysLeft<=90&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(240,164,48,0.13)",color:C.amber,border:"1px solid rgba(240,164,48,0.2)" }}>⚠ Lease: {daysLeft}d</span>
+                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.amber) }}>⚠ Lease: {daysLeft}d</span>
               )}
               {daysLeft!==null&&daysLeft<=0&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(224,85,85,0.12)",color:C.red,border:"1px solid rgba(224,85,85,0.2)" }}>Lease Expired</span>
+                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.red) }}>Lease Expired</span>
               )}
               {!tenant.insurance_url&&(
                 <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:`${C.red}15`,color:C.red }}>No Insurance</span>
               )}
               {tenant.eviction_watch&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:"rgba(224,85,85,0.15)",color:C.red,border:"1px solid rgba(224,85,85,0.3)" }}>⚠ Eviction Watch</span>
+                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.red) }}>⚠ Eviction Watch</span>
               )}
             </div>
           </div>
@@ -967,18 +967,18 @@ function TenantDetail({ id }) {
                       {ct.phone && <div style={{ fontSize:11,color:C.textSub,marginBottom:6 }}>☎ {ct.phone}</div>}
                       <div style={{ display:"flex",gap:5,flexWrap:"wrap" }}>
                         {ctPortal==="registered"
-                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(114,176,42,0.12)",color:C.green,border:"1px solid rgba(114,176,42,0.2)" }}>✓ Registered</span>
+                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.green) }}>✓ Registered</span>
                           : ctPortal==="unfinished"
-                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(240,164,48,0.12)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)" }}>{unfinishedSetupLabel(unfinished, ct.id)}</span>
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.amber) }}>{unfinishedSetupLabel(unfinished, ct.id)}</span>
                           : ctPortal==="invited"
-                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✉ Invite sent</span>
-                            : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.15)",color:C.textSub,border:`1px solid ${C.border}` }}>Not invited</span>
+                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.blue) }}>✉ Invite sent</span>
+                            : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>Not invited</span>
                         }
                         {ctBank
-                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(74,154,232,0.1)",color:C.blue,border:"1px solid rgba(74,154,232,0.2)" }}>✓ Bank added</span>
-                          : ctBank === null && <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>✕ No bank</span>
+                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.blue) }}>✓ Bank added</span>
+                          : ctBank === null && <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>✕ No bank</span>
                         }
-                        <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,background:"rgba(92,98,112,0.12)",color:C.textSub,border:`1px solid ${C.border}` }}>Autopay not available yet</span>
+                        <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>Autopay not available yet</span>
                       </div>
                     </button>
                   );

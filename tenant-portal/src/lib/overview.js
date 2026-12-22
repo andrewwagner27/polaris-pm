@@ -27,13 +27,17 @@ export function rentPace(payments, now) {
 
 // Requests reported in each of the last `weeks` weeks (oldest first) and the average days to close.
 export function ticketTrend(tickets, now, weeks = 8) {
-  const counts = Array(weeks).fill(0), took = [];
+  const midnight = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const today = midnight(now), took = [];
+  // Whole days, so each week matches the dates shown for it.
+  const day = (back) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - back);
+  const list = Array.from({ length: weeks }, (_, i) => ({ from: day((weeks - i) * 7 - 1), to: day((weeks - 1 - i) * 7), tickets: [] }));
   for (const t of tickets) {
-    const ago = Math.floor((now - new Date(t.created_at)) / (7 * DAY));
-    if (ago >= 0 && ago < weeks) counts[weeks - 1 - ago] += 1;
+    const ago = Math.floor(Math.round((today - midnight(new Date(t.created_at))) / DAY) / 7);
+    if (ago >= 0 && ago < weeks) list[weeks - 1 - ago].tickets.push(t);
     if (t.status === "resolved" && t.resolved_at) took.push(Math.max(0, new Date(t.resolved_at) - new Date(t.created_at)) / DAY);
   }
-  return { counts, avgDays: took.length ? took.reduce((a, b) => a + b, 0) / took.length : null };
+  return { weeks: list, counts: list.map((w) => w.tickets.length), avgDays: took.length ? took.reduce((a, b) => a + b, 0) / took.length : null };
 }
 
 // One entry per unit whose lease has an end date ahead (housemates share a lease), soonest first.
