@@ -63,6 +63,7 @@ const LandlordReports = landlord.screen("LandlordReports");
 const LandlordSettings = landlord.screen("LandlordSettings");
 const LandlordApplications = landlord.screen("LandlordApplications");
 const LandlordLeasing = landlord.screen("LandlordLeasing");
+const LandlordBills = landlord.screen("LandlordBills");
 const LandlordAgentCenter = landlord.screen("LandlordAgentCenter");
 const EvictionWatch = landlord.screen("EvictionWatch");
 const LandlordInspection = landlord.screen("LandlordInspection");
@@ -189,6 +190,7 @@ export default function App() {
             <Route path="/landlord/tenants/:id"     element={<LandlordTenantDetail/>}/>
             <Route path="/landlord/applications"    element={<LandlordApplications/>}/>
             <Route path="/landlord/leasing"         element={<LandlordLeasing/>}/>
+            <Route path="/landlord/bills"           element={<LandlordBills/>}/>
             <Route path="/landlord/maintenance"     element={<LandlordMaintenance/>}/>
             <Route path="/landlord/maintenance/:id" element={<LandlordMaintenance/>}/>
             <Route path="/landlord/financials"              element={<LandlordFinancials/>}/>

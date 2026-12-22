@@ -10,6 +10,7 @@ export { default as LandlordReports } from "../LandlordReports";
 export { default as LandlordSettings } from "../LandlordSettings";
 export { default as LandlordApplications } from "../LandlordApplications";
 export { default as LandlordLeasing } from "../LandlordLeasing";
+export { default as LandlordBills } from "../LandlordBills";
 export { default as LandlordAgentCenter } from "../LandlordAgentCenter";
 export { default as EvictionWatch } from "../EvictionWatch";
 export { default as LandlordInspection } from "../LandlordInspection";
