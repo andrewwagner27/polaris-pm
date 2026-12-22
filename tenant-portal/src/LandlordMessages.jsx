@@ -338,6 +338,8 @@ export default function LandlordMessages() {
         legalHold: hasHold,
         exportedBy: "Modus Property Management",
       });
+    } catch {
+      alert("The PDF couldn’t be made. Check your connection and try again.");
     } finally {
       setExporting(false);
     }

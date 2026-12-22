@@ -10,9 +10,6 @@
  *   await exportConversationPDF(tenant, messages, { legalHold: true });
  */
 
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
-
 const BRAND = "Modus Property Management";
 const ACCENT = [201, 169, 110]; // gold
 
@@ -24,6 +21,8 @@ const ACCENT = [201, 169, 110]; // gold
  * @param {string}  [opts.exportedBy] - name/email of exporting landlord
  */
 export async function exportConversationPDF(tenant, messages, opts = {}) {
+  // The PDF tools are large, so they download only when someone makes a PDF.
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "letter" });
   const pageW = doc.internal.pageSize.getWidth();
   const pageH = doc.internal.pageSize.getHeight();
