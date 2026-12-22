@@ -51,7 +51,7 @@ test("interactive homepage and access form are connected through the existing ro
   assert.match(src, /id="request-access"[^>]+aria-labelledby="mx-pilot-title"/);
   assert.match(src, /<ContactModus pilot\/>/);
   assert.match(src, /fetch\("\/api\/contact"/);
-  assert.match(src, /href="\/login" onClick=\{go\("\/login"\)\}>Resident login/);
+  assert.match(src, /href="\/login" onClick=\{openLogin\}>Log in/);
 });
 
 test("assistant walkthrough is an accessible tab set; hidden panels leave the tab order", () => {
@@ -62,15 +62,17 @@ test("assistant walkthrough is an accessible tab set; hidden panels leave the ta
   assert.match(src, /\.mx-panel\[data-active=false\] \{ visibility: hidden;/);
 });
 
-test("header: accessible phone menu and desktop login menu both hold every login; desktop links hide on phones", () => {
+test("header: one Log in panel for everyone on every size, a phone menu, and old login addresses open the panel", () => {
   assert.match(src, /className="lp-burger" aria-label="Menu" aria-expanded=\{menuOpen\} aria-controls="lp-menu"/);
-  assert.match(src, /<div id="lp-menu"[^>]*>\s*<a href="\/landlord\/login"[^>]*>Owner login<\/a>\s*<a href="\/manager\/login"[^>]*>Property Manager login<\/a>\s*<a href="\/login"[^>]*>Resident login<\/a>/);
   assert.match(src, /if \(e\.key === "Escape"\) \{ setMenuOpen\(false\); menuBtn\.current\?\.focus\(\); \}/);
-  assert.match(src, /aria-expanded=\{loginOpen\} aria-controls="lp-login-links"/);
-  assert.match(src, /<div id="lp-login-links"[^>]*>\s*<a href="\/landlord\/login"[^>]*>Owner<\/a>\s*<a href="\/manager\/login"[^>]*>Property Manager<\/a>\s*<a href="\/login"[^>]*>Resident<\/a>/);
+  assert.match(src, /aria-expanded=\{loginOpen\} aria-controls="lp-signin"/);
+  assert.match(src, /<div id="lp-signin"[^>]*>\{loginOpen && <SignInForm\/>\}<\/div>/);
   assert.match(src, /if \(e\.key === "Escape"\) \{ setLoginOpen\(false\); loginBtn\.current\?\.focus\(\); \}/);
-  assert.match(src, /@media \(max-width: 720px\) \{ \.lp-nav-desktop, \.lp-login \{ display: none; \} \.lp-burger \{ display: flex; \}/);
+  assert.match(src, /<main inert=\{loginOpen\}>/);
+  assert.match(src, /@media \(max-width: 720px\) \{ \.lp-nav-desktop \{ display: none; \} \.lp-burger \{ display: flex; \}/);
   assert.match(src, /\.lp-burger \{ display: none; width: 44px; height: 44px;/);
+  const app = readFileSync(new URL("../src/App.jsx", import.meta.url), "utf8");
+  for (const p of ["/login", "/landlord/login", "/manager/login"]) assert.match(app, new RegExp(`path="${p}"\\s+element=\\{<LandingPage key="login" signIn/>\\}`), p);
 });
 
 test("layout collapses on phones, keeps the CTA pair side by side, and respects reduced motion", () => {

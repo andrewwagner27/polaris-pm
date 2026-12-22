@@ -35,7 +35,7 @@ async function session(label, loginPath, prefix, email) {
   return { page, go: async (r) => { route = r; await page.goto(APP + r); await page.waitForTimeout(2500); return (await page.locator("body").innerText()).replace(/\s+/g, " "); } };
 }
 
-const ll = await session("landlord", "/landlord/login", "landlord-login", "landlord@modus.test");
+const ll = await session("landlord", "/landlord/login", "sign-in", "landlord@modus.test");
 for (const r of ["/landlord", "/landlord/properties", "/landlord/tenants", `/landlord/tenants/${T.ava}`, "/landlord/leasing", "/landlord/maintenance",
   "/landlord/financials", `/landlord/financials/${T.ava}`, "/landlord/messages", "/landlord/reports", "/landlord/snapshot", "/landlord/settings",
   "/landlord/evictions", "/landlord/agent"]) {
@@ -43,7 +43,7 @@ for (const r of ["/landlord", "/landlord/properties", "/landlord/tenants", `/lan
   if (/something went wrong|failed to load|error loading|does not exist/i.test(t)) problems.push(`landlord ${r}: error text on screen: ${t.match(/.{0,80}(something went wrong|failed to load|error loading|does not exist).{0,80}/i)[0]}`);
   console.log(`visited ${r}`);
 }
-const tn = await session("tenant", "/login", "tenant-login", "ava@test.invalid");
+const tn = await session("tenant", "/login", "sign-in", "ava@test.invalid");
 for (const r of ["/home", "/pay", "/activity", "/wallet", "/maintenance", "/messages", "/documents", "/account"]) {
   const t = await tn.go(r);
   if (/something went wrong|failed to load|does not exist/i.test(t)) problems.push(`tenant ${r}: error text on screen`);

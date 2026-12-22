@@ -174,5 +174,3 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 /* Search fields wrapped in a 44px label: the input itself fills the label so the whole area is tappable. */
 label > input[type="search"], label > input:not([type]) { align-self: stretch; min-height: 40px; }
 
-/* Sign-in fields: full 44px touch targets on both login screens. */
-#tenant-login-email, #tenant-login-password, #landlord-login-email, #landlord-login-password { min-height: 44px; }

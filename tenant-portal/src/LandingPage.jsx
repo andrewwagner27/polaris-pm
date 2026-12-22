@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import SignInForm from "./SignInForm";
 import aboutRowhouses from "./assets/about-rowhouses.webp";
 
 // Public marketing pages (home, About, FAQ, Contact): light theme, scoped to .lp so the signed-in portals are untouched.
@@ -12,7 +13,7 @@ function Wordmark() {
   return (
     <span className="lp-wordmark">
       <svg width="26" height="26" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <path d="M6 33V10L20 27L34 10V33" stroke={INK} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+        <path d="M6 33V10L20 27L34 10V33" stroke={INK} strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round"/>
       </svg>
       <span>MODUS</span>
     </span>
@@ -231,7 +232,7 @@ function ModusFaq() {
           </details>
           <details>
             <summary>How do new residents get set up?</summary>
-            <p>The owner or manager sends an invitation. The resident opens it to create an account and complete setup for their unit. Already set up? <a href="/login">Sign in to the resident portal</a>.</p>
+            <p>The owner or manager sends an invitation. The resident opens it to create an account and complete setup for their unit. Already set up? <a href="/login">Log in</a>.</p>
           </details>
           <details>
             <summary>Is my information secure?</summary>
@@ -307,14 +308,13 @@ function ContactModus({ pilot = false }) {
   );
 }
 
-export default function LandingPage({ page = "home" }) {
+export default function LandingPage({ page = "home", signIn = false }) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(signIn);
   const menuBtn = useRef(null);
   const menuRef = useRef(null);
   const loginBtn = useRef(null);
-  const loginRef = useRef(null);
 
   useEffect(() => {
     const title = document.title;
@@ -345,22 +345,17 @@ export default function LandingPage({ page = "home" }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [menuOpen]);
 
-  // Desktop login menu: Escape, a click elsewhere, or tabbing out closes it.
+  // Sign-in panel: Escape or a click on the dimmed page closes it. Focus moving elsewhere does not, because password
+  // managers put their own menus outside the panel.
   useEffect(() => {
     if (!loginOpen) return undefined;
     const onKey = (e) => { if (e.key === "Escape") { setLoginOpen(false); loginBtn.current?.focus(); } };
-    const onAway = (e) => { if (!loginRef.current?.contains(e.target)) setLoginOpen(false); };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onAway);
-    document.addEventListener("focusin", onAway);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onAway);
-      document.removeEventListener("focusin", onAway);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [loginOpen]);
 
   const go = (path) => (e) => { e.preventDefault(); setMenuOpen(false); setLoginOpen(false); navigate(path); };
+  const openLogin = (e) => { e.preventDefault(); setMenuOpen(false); setLoginOpen(true); };
 
   return (
     <div className={page === "home" ? "lp mx-enter" : "lp"}>
@@ -375,41 +370,36 @@ export default function LandingPage({ page = "home" }) {
               ? <><a href="#platform">Platform</a><a href="#how-it-works">How It Works</a><a href="#request-access">Pricing</a></>
               : <PublicLinks page={page}/>}
           </nav>
-          <div ref={loginRef} className="lp-login">
-            <button ref={loginBtn} type="button" aria-expanded={loginOpen} aria-controls="lp-login-links" onClick={() => setLoginOpen((v) => !v)}>Log in</button>
-            <div id="lp-login-links" className="lp-login-links" hidden={!loginOpen}>
-              <a href="/landlord/login" onClick={go("/landlord/login")}>Owner</a>
-              <a href="/manager/login" onClick={go("/manager/login")}>Property Manager</a>
-              <a href="/login" onClick={go("/login")}>Resident</a>
-            </div>
+          <div className="lp-login">
+            <button ref={loginBtn} type="button" className="lp-login-btn" aria-expanded={loginOpen} aria-controls="lp-signin" onClick={() => { setMenuOpen(false); setLoginOpen((v) => !v); }}>Log in</button>
+            <div id="lp-signin" className="lp-signin" hidden={!loginOpen}>{loginOpen && <SignInForm/>}</div>
           </div>
           <button ref={menuBtn} type="button" className="lp-burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="lp-menu"
-            onClick={() => setMenuOpen((v) => !v)}>
+            onClick={() => { setLoginOpen(false); setMenuOpen((v) => !v); }}>
             <span/><span/>
           </button>
         </div>
         {menuOpen && (
           <div id="lp-menu" ref={menuRef} className="lp-menu">
-            <a href="/landlord/login" onClick={go("/landlord/login")}>Owner login</a>
-            <a href="/manager/login" onClick={go("/manager/login")}>Property Manager login</a>
-            <a href="/login" onClick={go("/login")}>Resident login</a>
             {page === "home" && <><a href="#platform" onClick={() => setMenuOpen(false)}>Platform</a><a href="#how-it-works" onClick={() => setMenuOpen(false)}>How It Works</a><a href="#request-access" onClick={() => setMenuOpen(false)}>Pricing</a></>}
             <PublicLinks page={page}/>
           </div>
         )}
       </header>
 
-      <main>
+      {loginOpen && <div className="lp-scrim" onClick={() => setLoginOpen(false)}/>}
+
+      <main inert={loginOpen}>
         {page === "about" && <AboutModus/>}
         {page === "faq" && <ModusFaq/>}
         {page === "contact" && <ContactModus/>}
         {page === "home" && <FlagshipHome/>}
       </main>
 
-      <footer className="lp-footer">
+      <footer className="lp-footer" inert={loginOpen}>
         <div className="lp-wrap lp-footer-row">
           <Wordmark/>
-          <nav aria-label="Footer"><PublicLinks page={page}/>{page === "home" && <a href="/login" onClick={go("/login")}>Resident login</a>}</nav>
+          <nav aria-label="Footer"><PublicLinks page={page}/>{page === "home" && <a href="/login" onClick={openLogin}>Log in</a>}</nav>
           <span>© {new Date().getFullYear()} Modus Property Management</span>
         </div>
       </footer>
@@ -435,7 +425,7 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 
 /* Header */
 .lp-header { position: sticky; top: 0; z-index: 50; background: rgba(255,255,255,0.9); backdrop-filter: blur(12px); border-bottom: 1px solid ${HAIRLINE}; }
-.lp-header-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; height: 64px; }
+.lp-header-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 24px; height: 64px; position: relative; }
 .lp-logo { text-decoration: none; display: inline-flex; min-height: 44px; align-items: center; justify-self: start; }
 .lp-wordmark { display: inline-flex; align-items: center; gap: 10px; }
 .lp-wordmark > span { font-family: var(--m-font-brand); font-size: 18px; font-weight: 600; letter-spacing: 0.12em; color: ${INK}; }
@@ -443,16 +433,29 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .lp-nav-desktop a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; font-size: 14px; font-weight: 500; color: ${SLATE}; text-decoration: none; white-space: nowrap; }
 .lp-nav-desktop a:hover, .lp-nav-desktop a[aria-current="page"] { color: ${INK}; }
 .lp-login { position: relative; justify-self: end; }
-.lp-login button { min-height: 44px; padding: 0 2px 0 14px; border: 0; background: transparent; font-size: 14px; font-weight: 500; color: ${INK}; cursor: pointer; }
-.lp-login button::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
-.lp-login-links { position: absolute; top: calc(100% + 6px); right: 0; min-width: 190px; padding: 6px; background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 12px; box-shadow: 0 16px 40px -12px rgba(0,0,0,0.12); }
-.lp-login-links a { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 8px; font-size: 14px; font-weight: 500; text-decoration: none; }
-.lp-login-links a:hover { background: ${ALABASTER}; }
+.lp-login-btn { min-height: 44px; padding: 0 2px 0 14px; border: 0; background: transparent; font-size: 14px; font-weight: 500; color: ${INK}; cursor: pointer; }
+.lp-login-btn::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 0 3px 8px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
+.lp-signin { position: absolute; top: calc(100% + 6px); right: 0; width: 360px; max-height: calc(100vh / var(--lp-zoom) - 80px); max-height: calc(100dvh / var(--lp-zoom) - 80px); overflow-y: auto; background: ${WHITE}; border: 1px solid ${HAIRLINE}; border-radius: 16px; box-shadow: 0 24px 60px -12px rgba(0,0,0,0.22); }
+.lp-signin-form { display: grid; padding: 24px; }
+.lp .lp-signin-form h2 { font-size: 20px; letter-spacing: -0.02em; }
+.lp-signin-form p { margin: 4px 0 18px; font-size: 14px; color: ${SLATE}; }
+.lp-signin-form label { margin-bottom: 6px; font-size: 13px; font-weight: 500; }
+.lp-signin-form input { width: 100%; min-height: 46px; margin-bottom: 14px; padding: 10px 13px; border: 1px solid #85858F; border-radius: 10px; background: ${WHITE}; color: ${INK}; font: inherit; font-size: 16px; }
+.lp-signin-form input:focus-visible { outline: 2px solid ${INK}; outline-offset: 1px; }
+.lp-signin-pw { position: relative; }
+.lp-signin-pw input { padding-right: 48px; }
+.lp-signin-pw button { position: absolute; top: 1px; right: 1px; width: 44px; height: 44px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 10px; background: transparent; color: ${SLATE}; cursor: pointer; }
+.lp-signin-form .lp-btn { margin-top: 4px; font-family: inherit; cursor: pointer; }
+.lp-signin-form .lp-btn:disabled { opacity: .7; cursor: wait; }
+.lp-signin-form a { justify-self: center; display: inline-flex; align-items: center; min-height: 44px; margin-top: 4px; font-size: 14px; font-weight: 500; }
+.lp-signin-form small { padding-top: 14px; border-top: 1px solid ${HAIRLINE}; font-size: 13px; line-height: 1.45; text-align: center; color: ${SLATE}; }
+.lp-signin-error { margin-bottom: 14px; padding: 10px 12px; border-radius: 10px; background: #FDECEC; color: #9F2424; font-size: 14px; line-height: 1.4; }
+.lp-scrim { position: fixed; inset: 0; z-index: 40; background: rgba(9,9,11,0.32); }
 .lp-burger { display: none; width: 44px; height: 44px; border: 0; background: transparent; cursor: pointer; padding: 17px 11px; margin-right: -11px; flex-direction: column; justify-content: space-between; }
 .lp-burger span { display: block; height: 2px; border-radius: 2px; background: ${INK}; }
 .lp-menu { max-height: calc(100vh - 65px); max-height: calc(100dvh - 65px); overflow-y: auto; padding: 8px 20px 20px; border-top: 1px solid ${HAIRLINE}; background: ${WHITE}; }
 .lp-menu a { display: flex; align-items: center; min-height: 48px; font-size: 16px; font-weight: 500; text-decoration: none; border-bottom: 1px solid ${HAIRLINE}; }
-@media (max-width: 720px) { .lp-nav-desktop, .lp-login { display: none; } .lp-burger { display: flex; } .lp-header-row { grid-template-columns: 1fr auto; } }
+@media (max-width: 720px) { .lp-nav-desktop { display: none; } .lp-burger { display: flex; } .lp-header-row { grid-template-columns: 1fr auto auto; gap: 14px; } .lp-login { position: static; } .lp-signin { top: 100%; left: 0; right: 0; width: auto; border-width: 0 0 1px; border-radius: 0 0 16px 16px; } }
 @media (min-width: 721px) { .lp-menu { display: none; } }
 
 /* Buttons */

@@ -8,13 +8,14 @@ import { C, themeMode, setLandlordTheme } from "./lib/landlordTheme";
 import { monthChoices } from "./lib/overview";
 import { QuickActions, CommandSearch } from "./ui/LandlordCommands";
 import { Home, MessageSquare, Wrench, Users, Building2, KeyRound, CircleDollarSign, Settings, Sparkles, ChartLine, FileText, ShieldCheck,
-  Ellipsis, PanelLeftOpen, PanelLeftClose, Sun, Moon, LogOut } from "lucide-react";
+  Ellipsis, PanelLeftOpen, PanelLeftClose, Sun, Moon, LogOut, User } from "lucide-react";
 import { usePropertyScope, ALL, clearScopedCache } from "./lib/propertyScope";
 
 function ModusMark({ size = 32 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <path d="M6 33V10L20 27L34 10V33" stroke={C.text} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
+      <rect width="40" height="40" rx="10" fill={C.primary}/>
+      <path d="M10.5 29V12.5L20 24L29.5 12.5V29" stroke={C.onPrimary} strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round"/>
     </svg>
   );
 }
@@ -134,7 +135,7 @@ function RailContents({ isActive, onNavigate, openMaintenance, unreadMessages, l
           </div>
         )}
         <button type="button" className="l-nav" onClick={() => setShowPopover((p) => !p)} aria-haspopup="menu" aria-expanded={showPopover} aria-label={`Account${landlordName ? `: ${landlordName}` : ""}`}>
-          <span className="l-nav-icon"><span className="l-avatar">{initials}</span></span>
+          <span className="l-nav-icon"><span className="l-avatar">{initials || <User size={15} strokeWidth={2.25} aria-hidden="true"/>}</span></span>
           <span className="l-nav-label m-truncate">{landlordName}</span>
         </button>
       </div>
@@ -170,7 +171,8 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
 
   useEffect(() => {
     sessionUser().then(({ user }) => {
-      if (user?.user_metadata?.full_name) setLandlordName(user.user_metadata.full_name);
+      const name = user?.user_metadata?.full_name || user?.email;
+      if (name) setLandlordName(name);
     });
   }, []);
 
@@ -214,7 +216,8 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
   const openPage = (path, options) => { setMoreOpen(false); setShowPopover(false); navigate(path, options); };
   const signOut = async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/landlord/login"); };
 
-  const initials = landlordName.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  // No name on the account: the email is the label and the picture is a person icon.
+  const initials = landlordName.includes("@") ? "" : landlordName.split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
   // Messages fits the viewport: the shell never scrolls, only the conversation list and the message history do.
   const fit = location.pathname.startsWith("/landlord/messages");
   const current = ALL_ITEMS.filter((i) => isActive(i.path)).sort((a, b) => b.path.length - a.path.length)[0];
@@ -248,7 +251,7 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
         .l-nav-sub{min-height:34px;font-size:12.5px;}
         .l-rail:is(.l-open,:has(:focus-visible)) :is(.l-nav-label,.l-nav-count,.l-related){opacity:1;visibility:visible;}
         @media (hover:hover){.l-rail:hover :is(.l-nav-label,.l-nav-count,.l-related){opacity:1;visibility:visible;}}
-        .l-avatar{width:28px;height:28px;border-radius:50%;background:${C.surface};color:${C.text};display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;}
+        .l-avatar{width:28px;height:28px;border-radius:50%;background:${C.primary};color:${C.onPrimary};display:flex;align-items:center;justify-content:center;font-size:10.5px;font-weight:600;}
         .l-menu{position:absolute;z-index:120;padding:6px;background:${C.surface};border-radius:12px;box-shadow:${C.overlay},0 0 0 1px ${C.hairline};}
         .l-menu-item{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;border:none;border-radius:8px;background:transparent;color:${C.text};font:inherit;font-size:13px;text-align:left;cursor:pointer;}
         .l-menu-item:hover,.l-menu-item:focus-visible{background:${C.raised};}

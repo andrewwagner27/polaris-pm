@@ -429,9 +429,6 @@ describe("recipient routing for every workflow", () => {
     walk("api"); walk("src");
     for (const f of files) {
       if (f.startsWith("src/supabase/")) continue;   // stray, undeployed legacy copies (documented)
-      // Documented exception: the landlord sign-in screen's browser-side allow-list (a UX gate, not a
-      // recipient; authorization is profiles.role on the server). See docs/comms-remediation/README.md.
-      if (f === "src/LandlordLogin.jsx") continue;
       const s = read(f);
       assert.doesNotMatch(s, /capitalpathwaysapw@gmail\.com/, f);
       assert.doesNotMatch(s, /moduspropmgmt@gmail\.com/, f);

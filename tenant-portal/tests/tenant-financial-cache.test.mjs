@@ -167,7 +167,7 @@ import { test as __t } from "node:test";
 import __a from "node:assert/strict";
 __t("tenant profile cache is cleared on SIGNED_OUT and before sign-in", () => {
   const hook = __rf(new URL("../src/useTenant.js", import.meta.url), "utf8");
-  const login = __rf(new URL("../src/LoginScreen.jsx", import.meta.url), "utf8");
+  const login = __rf(new URL("../src/lib/signIn.js", import.meta.url), "utf8");
   __a.match(hook, /event === "SIGNED_OUT"\) \{ clearTenantCache\(\)/);
-  __a.match(login, /clearTenantCache\(\);[^\n]*\n\s*const \{ data, error:authError \} = await supabase\.auth\.signInWithPassword/);
+  __a.match(login, /clearTenantCache\(\);[^\n]*\n\s*const \{ data, error \} = await supabase\.auth\.signInWithPassword/);
 });

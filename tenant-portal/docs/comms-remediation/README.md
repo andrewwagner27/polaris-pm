@@ -25,8 +25,6 @@ Rules every path follows:
 - **No hard-coded recipient.** Missing configuration ⇒ nothing sent, failure recorded, clear error (`MANAGEMENT_RECIPIENT_NOT_CONFIGURED`).
 - **"Sent" means Resend returned an email id.** Nothing claims delivery beyond that. See *Email outcomes and idempotency* below.
 
-Documented exception: `src/LandlordLogin.jsx` keeps `moduspropmgmt@gmail.com` as the browser-side landlord sign-in allow-list. It is a UX gate, not a recipient; authorization is `profiles.role` on the server.
-
 Not changed (documented): `src/supabase/functions/send-email` and `src/supabase/late-fee-cron` are stray, undeployed copies (the first sends from `onboarding@resend.dev`). Delete them in a cleanup change.
 
 ## Senders

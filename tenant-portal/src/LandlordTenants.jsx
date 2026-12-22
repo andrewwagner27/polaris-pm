@@ -8,7 +8,7 @@ import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/prope
 import { registerPreload } from "./lib/preload";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
-import { C } from "./lib/landlordTheme";
+import { C, solid } from "./lib/landlordTheme";
 import { useOpenRequest } from "./lib/useOpenRequest";
 
 
@@ -461,10 +461,10 @@ export default function LandlordTenants() {
   const emptyText = activeTab==="late"?"No tenant has a ledger balance due.":activeTab==="ending_soon"?"No leases ending within 90 days.":activeTab==="new_move_ins"?"No move-ins in the last 30 days.":activeTab==="past"?"No past tenants.":q?"No leases match your search.":`No tenants${isAll?"":" at this property"} yet.`;
   const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance, pendingCents:t.pendingCents }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
   const portalBadge = (t) => t.isRegistered
-    ? <span className="t-badge" style={{ color:C.green, borderColor:"rgba(93,187,99,0.35)" }}>Registered</span>
-    : t.isUnfinished ? <span className="t-badge" style={{ color:C.amber, borderColor:"rgba(240,164,48,0.35)" }}>{t.setupLabel || "Setup not finished"}</span>
-    : t.isInvited ? <span className="t-badge" style={{ color:C.blue, borderColor:"rgba(106,174,240,0.35)" }}>Invite sent</span>
-    : <span className="t-badge">Not invited</span>;
+    ? <span className="t-badge" style={solid(C.green)}>Registered</span>
+    : t.isUnfinished ? <span className="t-badge" style={solid(C.amber)}>{t.setupLabel || "Setup not finished"}</span>
+    : t.isInvited ? <span className="t-badge" style={solid(C.blue)}>Invite sent</span>
+    : <span className="t-badge" style={solid(C.textMuted)}>Not invited</span>;
   const memberRows = members => (
     <span className="t-members">
       {members.map(member => (
@@ -573,8 +573,8 @@ export default function LandlordTenants() {
                 </span>
                 <span style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:10,alignItems:"center" }}>
                   {!shared && portalBadge(t)}
-                  {t.isLate&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Balance due</span>}
-                  {t.eviction_watch&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Eviction watch</span>}
+                  {t.isLate&&<span className="t-badge" style={solid(C.red)}>Balance due</span>}
+                  {t.eviction_watch&&<span className="t-badge" style={solid(C.red)}>Eviction watch</span>}
                   <span style={{ fontSize:12,color:t.daysLeft!=null&&t.daysLeft<=90?C.amber:C.textSub }}>{t.daysLeft==null?"No lease end date":t.daysLeft<=0?"Lease ended":`Lease ends in ${t.daysLeft} d`}</span>
                 </span>
               </Card>
@@ -613,8 +613,8 @@ export default function LandlordTenants() {
                               <span style={{ fontSize:14,fontWeight:600 }}>{t._members.length > 1 ? memberRows(t._members) : t.name}</span>
                               <div style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:4 }}>
                                 {t._members.length === 1 && portalBadge(t)}
-                                {t.isLate&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Balance due</span>}
-                                {t.eviction_watch&&<span className="t-badge" style={{ color:C.red,borderColor:"rgba(240,112,112,0.4)" }}>Eviction watch</span>}
+                                {t.isLate&&<span className="t-badge" style={solid(C.red)}>Balance due</span>}
+                                {t.eviction_watch&&<span className="t-badge" style={solid(C.red)}>Eviction watch</span>}
                               </div>
                             </div>
                           </div>

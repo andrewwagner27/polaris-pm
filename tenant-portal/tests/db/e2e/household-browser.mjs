@@ -18,7 +18,6 @@ const smtp = await startSmtpSink(2500);
 psql(`delete from auth.users where id = '${LANDLORD.id}' and encrypted_password is null`);
 await http(AUTH, "/admin/users", { method: "POST", token: SERVICE, body: { id: LANDLORD.id, email: LANDLORD.email, password: PASSWORD, email_confirm: true } });
 psql(`update profiles set role = 'landlord' where id = '${LANDLORD.id}'`);
-// LandlordLogin admits only its allow-listed emails; the QA address is admitted when Vite runs with VITE_ALLOW_QA_LANDLORD=1.
 const LL_EMAIL = "landlord@modus.test";
 await http(AUTH, `/admin/users/${LANDLORD.id}`, { method: "PUT", token: SERVICE, body: { email: LL_EMAIL, email_confirm: true } });
 for (const [who, email, name] of [["ava", "ava@test.invalid", "Ava Three"], ["ben", "ben@test.invalid", "Ben Three"], ["cal", "cal@test.invalid", "Cal Three"],
@@ -35,7 +34,7 @@ async function open(vp) {
 }
 async function signIn(page, email, landlord = false, pw = PASSWORD) {
   await page.goto(APP + (landlord ? "/landlord/login" : "/login"));
-  const p = landlord ? "landlord-login" : "tenant-login";
+  const p = "sign-in";
   await page.locator(`#${p}-email`).fill(email); await page.locator(`#${p}-password`).fill(pw); await page.locator(`#${p}-password`).press("Enter");
   await page.waitForURL((u) => (landlord ? /\/landlord/ : /\/home/).test(u.pathname) && !/login/.test(u.pathname), { timeout: 15000 });
 }

@@ -5,31 +5,30 @@ import { supabase } from "./supabase";
 import { resetLinkState, AUTH_LINK_MESSAGES } from "./lib/onboardingLink";
 
 const C = {
-  bg:       "#0B0D10",
-  surface:  "#111316",
-  raised:   "#181C21",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#7A5C2E",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
+  bg:       "#F4F4F5",
+  surface:  "#FFFFFF",
+  raised:   "#FFFFFF",
+  border:   "#D4D4D8",
+  text:     "#09090B",
+  textSub:  "#52525B",
+  textMuted:"#5F5F68",
+  gold:     "#09090B",
+  goldDim:  "#09090B",
+  green:    "#166534",
+  red:      "#9F2424",
+  amber:    "#92400E",
 };
 
 function ModusMark({ size = 32 }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" fill="none">
-      <path d="M6 33V10L20 27L34 10V33" stroke={C.gold} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/>
-      <path d="M6 10L20 27L34 10" stroke={C.goldDim} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
+      <path d="M6 33V10L20 27L34 10V33" stroke={C.gold} strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round"/>
     </svg>
   );
 }
 
 function Spinner() {
-  return <span style={{ width: 16, height: 16, border: "2px solid rgba(201,169,110,0.3)", borderTopColor: C.gold, borderRadius: "50%", display: "inline-block", animation: "spin 0.7s linear infinite" }} />;
+  return <span style={{ width: 16, height: 16, border: "2px solid rgba(255,255,255,0.35)", borderTopColor: "#FFFFFF", borderRadius: "50%", display: "inline-block", animation: "spin 0.7s linear infinite" }} />;
 }
 
 // Defined outside the page: a component declared inside it was re-created on every keystroke, so the input remounted
@@ -43,7 +42,7 @@ function InputField({ value, onChange, placeholder, hasError, showPw, onToggleSh
         autoComplete="new-password"
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onKeyDown={e => e.key === "Enter" && onEnter()}
-        style={{ width: "100%", padding: "11px 44px 11px 14px", fontSize: 16, border: `1px solid ${borderColor}`, borderRadius: 8, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", boxShadow: focused ? "0 0 0 3px rgba(201,169,110,0.08)" : "none", transition: "border-color 0.15s" }}
+        style={{ width: "100%", padding: "11px 44px 11px 14px", fontSize: 16, border: `1px solid ${borderColor}`, borderRadius: 8, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", boxShadow: focused ? "0 0 0 3px rgba(9,9,11,0.08)" : "none", transition: "border-color 0.15s" }}
       />
       <button type="button" onClick={onToggleShow} aria-label={showPw ? "Hide password" : "Show password"} style={{ position: "absolute", right: 4, top: "50%", transform: "translateY(-50%)", background: "none", border: "none", cursor: "pointer", fontSize: 13, color: C.textMuted, padding: 0, minWidth: 40, minHeight: 40 }}>
         {showPw ? "○" : "●"}
@@ -106,7 +105,7 @@ export default function ResetPassword() {
   if (checking) {
     return (
       <div style={{ width: "100%", background: C.bg, minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <style>{`*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } body { background: #0B0D10; }`}</style>
+        <style>{`*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } body { background: #F4F4F5; }`}</style>
         <div style={{ color: C.textSub, fontSize: 14 }}>Verifying reset link…</div>
       </div>
     );
@@ -116,12 +115,12 @@ export default function ResetPassword() {
     const msg = AUTH_LINK_MESSAGES[linkState] || AUTH_LINK_MESSAGES.invalid;
     return (
       <div style={{ width: "100%", fontFamily: "var(--m-font)", background: C.bg, minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", padding: "24px 16px", boxSizing: "border-box" }}>
-        <style>{`*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } body { background: #0B0D10; }`}</style>
+        <style>{`*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; } body { background: #F4F4F5; }`}</style>
         <div role="alert" style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: "32px 24px", width: "100%", maxWidth: 400, textAlign: "center" }}>
           <div style={{ display: "flex", justifyContent: "center", marginBottom: 14 }}><ModusMark size={32} /></div>
           <div style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-section)", fontWeight: 600, color: C.text, marginBottom: 10 }}>{msg.title}</div>
           <div style={{ fontSize: 13, color: C.textSub, lineHeight: 1.6, marginBottom: 22 }}>{msg.body}</div>
-          <button onClick={() => navigate("/forgot-password")} style={{ width: "100%", minHeight: 44, padding: "12px", border: `1px solid ${C.goldDim}`, borderRadius: 8, fontSize: 14, fontWeight: 500, background: "transparent", color: C.gold, cursor: "pointer", fontFamily: "var(--m-font)", marginBottom: 10 }}>Send a new reset link →</button>
+          <button onClick={() => navigate("/forgot-password")} style={{ width: "100%", minHeight: 44, padding: "12px", border: `1px solid ${C.goldDim}`, borderRadius: 8, fontSize: 14, fontWeight: 500, background: C.gold, color: "#FFFFFF", cursor: "pointer", fontFamily: "var(--m-font)", marginBottom: 10 }}>Send a new reset link →</button>
           <button onClick={() => navigate("/login")} style={{ width: "100%", minHeight: 44, padding: "12px", border: `1px solid ${C.border}`, borderRadius: 8, fontSize: 14, background: "transparent", color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>Back to sign in</button>
         </div>
       </div>
@@ -134,7 +133,7 @@ export default function ResetPassword() {
         
         @keyframes spin { to { transform: rotate(360deg); } }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: #0B0D10; }
+        body { background: #F4F4F5; }
       `}</style>
 
       <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14, padding: "40px 36px", width: "100%", maxWidth: 400 }}>
@@ -175,13 +174,11 @@ export default function ResetPassword() {
 
             <button onClick={handleReset} disabled={loading} style={{
               width: "100%", padding: "12px", border: `1px solid ${C.goldDim}`, borderRadius: 8,
-              fontSize: 14, fontWeight: 500, background: loading ? "rgba(201,169,110,0.07)" : "transparent",
-              color: C.gold, cursor: loading ? "not-allowed" : "pointer",
+              fontSize: 14, fontWeight: 500, background: C.gold,
+              color: "#FFFFFF", cursor: loading ? "not-allowed" : "pointer",
               display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
               fontFamily: "var(--m-font)", opacity: loading ? 0.7 : 1,
             }}
-              onMouseOver={e => !loading && (e.currentTarget.style.background = "rgba(201,169,110,0.07)")}
-              onMouseOut={e => !loading && (e.currentTarget.style.background = "transparent")}
             >
               {loading ? <><Spinner /> Saving…</> : "Save new password →"}
             </button>
