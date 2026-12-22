@@ -2,68 +2,90 @@ import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-d
 import { PropertyScopeProvider, usePropertyScope } from "./lib/propertyScope";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
-import { TenantShell } from "./TenantLayout";
-import { LandlordShell } from "./LandlordLayout";
 import { runPreloads } from "./lib/preload";
 import { whenTenantKnown } from "./useTenant";
 import { fetchTenantLedger } from "./lib/tenantFinancials";
 import AuthLinkError, { LinkErrorCatcher } from "./AuthLinkError";
+import AreaBoundary from "./AreaBoundary";
+import { createArea } from "./lib/area";
 
 // Manager workspace
 import ProtectedManagerRoute    from "./ProtectedManagerRoute";
-import ManagerLayout            from "./ManagerLayout";
-import ManagerDashboard         from "./ManagerDashboard";
-import ManagerMaintenance       from "./ManagerMaintenance";
-import ManagerInbox             from "./ManagerInbox";
-import ManagerPortfolio         from "./ManagerPortfolio";
-import ManagerRentView          from "./ManagerRentView";
-import ManagerTasksApprovals    from "./ManagerTasksApprovals";
-import ManagerLeasing           from "./ManagerLeasing";
 
 // Landlord
 import LandlordLogin          from "./LandlordLogin";
-import LandlordDashboard      from "./LandlordDashboard";
-import LandlordTenants        from "./LandlordTenants";
-import LandlordTenantDetail   from "./LandlordTenantDetail";
-import LandlordProperties     from "./LandlordProperties";
-import LandlordMaintenance    from "./LandlordMaintenance";
-import LandlordFinancials     from "./LandlordFinancials";
-import LandlordMessages       from "./LandlordMessages";
-import LandlordReports        from "./LandlordReports";
-import LandlordSettings       from "./LandlordSettings";
-import LandlordApplications   from "./LandlordApplications";
-import LandlordLeasing         from "./LandlordLeasing";
 import ProtectedLandlordRoute from "./ProtectedLandlordRoute";
-import LandlordAgentCenter    from "./LandlordAgentCenter";
-import EvictionWatch          from "./EvictionWatch";
-import LandlordInspection    from "./LandlordInspection";
-import FinancialSnapshot     from "./FinancialSnapshot";
-import BudgetVsActual        from "./BudgetVsActual";
 
 // Tenant
 import LoginScreen            from "./LoginScreen";
-import TenantOnboarding       from "./TenantOnboarding";
-import HomeDashboard          from "./HomeDashboard";
-import RentPaymentScreen      from "./RentPaymentScreen";
-import TenantMaintenanceList  from "./TenantMaintenanceList";
-import TenantMaintenanceDetail from "./TenantMaintenanceDetail";
-import MaintenanceRequestForm from "./MaintenanceRequestForm";
-import MessagingScreen        from "./MessagingScreen";
-import BulletinBoard          from "./BulletinBoard";
-import AccountScreen          from "./AccountScreen";
-import ActivityLedger         from "./ActivityLedger";
-import Wallet                  from "./Wallet";
-import DocumentsScreen        from "./DocumentsScreen";
-import MoveInInspection      from "./MoveInInspection";
 import AuthCallback           from "./AuthCallback";
-import LandingPage            from "./LandingPage";
 import ForgotPassword         from "./ForgotPassword";
 import ResetPassword          from "./ResetPassword";
-import VendorAccess           from "./VendorAccess";
-import VendorTicket           from "./VendorTicket";
-import TermsOfUse             from "./TermsOfUse";
-import PrivacyPolicy          from "./PrivacyPolicy";
 import AcceptManagerInvite    from "./AcceptManagerInvite";
+
+// Everything else downloads only for the people who use it (see lib/area.js). To add a screen, export it from its area
+// file and name it here.
+const site = createArea(() => import("./areas/site"));
+const setup = createArea(() => import("./areas/setup"));
+const vendor = createArea(() => import("./areas/vendor"));
+const tenant = createArea(() => import("./areas/tenant"));
+const landlord = createArea(() => import("./areas/landlord"));
+const manager = createArea(() => import("./areas/manager"));
+
+const LandingPage = site.screen("LandingPage");
+const TermsOfUse = site.screen("TermsOfUse");
+const PrivacyPolicy = site.screen("PrivacyPolicy");
+const TenantOnboarding = setup.screen("TenantOnboarding");
+const VendorAccess = vendor.screen("VendorAccess");
+const VendorTicket = vendor.screen("VendorTicket");
+const TenantShell = tenant.screen("TenantShell");
+const HomeDashboard = tenant.screen("HomeDashboard");
+const RentPaymentScreen = tenant.screen("RentPaymentScreen");
+const TenantMaintenanceList = tenant.screen("TenantMaintenanceList");
+const TenantMaintenanceDetail = tenant.screen("TenantMaintenanceDetail");
+const MaintenanceRequestForm = tenant.screen("MaintenanceRequestForm");
+const MessagingScreen = tenant.screen("MessagingScreen");
+const BulletinBoard = tenant.screen("BulletinBoard");
+const AccountScreen = tenant.screen("AccountScreen");
+const ActivityLedger = tenant.screen("ActivityLedger");
+const Wallet = tenant.screen("Wallet");
+const DocumentsScreen = tenant.screen("DocumentsScreen");
+const MoveInInspection = tenant.screen("MoveInInspection");
+const LandlordShell = landlord.screen("LandlordShell");
+const LandlordDashboard = landlord.screen("LandlordDashboard");
+const LandlordTenants = landlord.screen("LandlordTenants");
+const LandlordTenantDetail = landlord.screen("LandlordTenantDetail");
+const LandlordProperties = landlord.screen("LandlordProperties");
+const LandlordMaintenance = landlord.screen("LandlordMaintenance");
+const LandlordFinancials = landlord.screen("LandlordFinancials");
+const LandlordMessages = landlord.screen("LandlordMessages");
+const LandlordReports = landlord.screen("LandlordReports");
+const LandlordSettings = landlord.screen("LandlordSettings");
+const LandlordApplications = landlord.screen("LandlordApplications");
+const LandlordLeasing = landlord.screen("LandlordLeasing");
+const LandlordAgentCenter = landlord.screen("LandlordAgentCenter");
+const EvictionWatch = landlord.screen("EvictionWatch");
+const LandlordInspection = landlord.screen("LandlordInspection");
+const FinancialSnapshot = landlord.screen("FinancialSnapshot");
+const BudgetVsActual = landlord.screen("BudgetVsActual");
+const ManagerLayout = manager.screen("ManagerLayout");
+const ManagerDashboard = manager.screen("ManagerDashboard");
+const ManagerMaintenance = manager.screen("ManagerMaintenance");
+const ManagerInbox = manager.screen("ManagerInbox");
+const ManagerPortfolio = manager.screen("ManagerPortfolio");
+const ManagerRentView = manager.screen("ManagerRentView");
+const ManagerTasksApprovals = manager.screen("ManagerTasksApprovals");
+const ManagerLeasing = manager.screen("ManagerLeasing");
+
+// Start on the part this address needs right away, instead of after the sign-in check.
+const path = window.location.pathname;
+const first = path === "/" || /^\/(about|faq|contact|terms|privacy)$/.test(path) ? site
+  : path.startsWith("/onboarding") ? setup
+  : path.startsWith("/vendor") ? vendor
+  : path.startsWith("/landlord") ? landlord
+  : path.startsWith("/manager") ? manager
+  : /^\/(home|pay|maintenance|messages|bulletin|account|activity|wallet|documents|inspection|login)\b/.test(path) ? tenant : null;
+first?.prefetch();
 
 // Fetch the main screens' data in the background (see lib/preload.js). The balance is asked for first: it is the slowest
 // and doesn't need the tenant's profile, so it is usually there by the time Home has something to show.
@@ -120,6 +142,7 @@ export default function App() {
   return (
     <Router>
       <LinkErrorCatcher/>
+      <AreaBoundary>
       <Routes>
         {/* Public */}
         <Route path="/"                element={<LandingPage/>}/>
@@ -206,6 +229,7 @@ export default function App() {
 
         <Route path="*" element={<Navigate to="/" replace/>}/>
       </Routes>
+      </AreaBoundary>
     </Router>
   );
 }

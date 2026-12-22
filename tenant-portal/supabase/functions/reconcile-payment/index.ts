@@ -4,6 +4,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { applyStripePaymentEvent, stripeGetter } from "../_shared/stripe-events.js";
+import { isServiceRoleRequest } from "../_shared/security.ts";
 
 serve(async (req) => {
   if (req.method !== "POST") return new Response("Method not allowed", { status: 405 });
@@ -12,8 +13,7 @@ serve(async (req) => {
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   if (!serviceRoleKey) return new Response("Service role key not configured", { status: 500 });
 
-  const authHeader = req.headers.get("Authorization") ?? "";
-  if (!authHeader.startsWith("Bearer ") || authHeader.slice(7) !== serviceRoleKey) {
+  if (!isServiceRoleRequest(req)) {
     return new Response("Unauthorized", { status: 401 });
   }
 

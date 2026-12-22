@@ -1,7 +1,5 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
@@ -110,7 +108,9 @@ function AlertBanner({ color, children }) {
   );
 }
 
-function generateRentRollPDF(data, month) {
+async function generateRentRollPDF(data, month) {
+  // The PDF tools are large, so they download only when someone makes a PDF.
+  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
   const navy = [12, 68, 124];
   const pageW = doc.internal.pageSize.getWidth();
@@ -221,8 +221,9 @@ export default function LandlordReports() {
   async function handlePDFExport() {
     setGenerating(true);
     await new Promise(r => setTimeout(r, 300));
-    generateRentRollPDF(filtered, month);
-    setGenerating(false);
+    try { await generateRentRollPDF(filtered, month); }
+    catch { alert("The PDF couldn’t be made. Check your connection and try again."); }
+    finally { setGenerating(false); }
   }
 
   function exportCSV() {
