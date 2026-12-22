@@ -49,7 +49,7 @@ export function useMenuNavigation() {
   const [tapped, setTapped] = useState(null);
   const [seenKey, setSeenKey] = useState(key);
   if (seenKey !== key) { setSeenKey(key); setTapped(null); }   // arrived: follow the address again
-  return { shownPath: tapped ?? pathname, navigate: (to) => { setTapped(to); go(to); } };
+  return { shownPath: tapped ?? pathname, navigate: (to, options) => { setTapped(to); go(to, options); } };
 }
 
 // Hands the page's details to the shell. Returns false when there is no shell around the page (tests, previews).

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router-dom";
 import { supabase } from "./supabase";
+import { C } from "./lib/landlordTheme";
 
 export default function ProtectedLandlordRoute({ children }) {
   const [access, setAccess] = useState("checking");
@@ -46,17 +47,17 @@ export default function ProtectedLandlordRoute({ children }) {
     };
   }, []);
 
-  // Same dark surface as the management app, so navigating between landlord pages doesn't flash a light screen.
+  // Same surface as the management app, so navigating between landlord pages doesn't flash another colour.
   if (access === "checking") return (
     <div role="status" aria-live="polite" style={{
       display: "flex", alignItems: "center", justifyContent: "center",
       minHeight: "100vh", fontFamily: "var(--m-font)",
-      flexDirection: "column", gap: 12, color: "#B7BBC4",
-      background: "#0B0D10",
+      flexDirection: "column", gap: 12, color: C.textSub,
+      background: C.bg,
     }}>
       <div aria-hidden="true" style={{
-        width: 32, height: 32, border: "3px solid #303640",
-        borderTopColor: "#C9A968", borderRadius: "50%",
+        width: 32, height: 32, border: `3px solid ${C.border}`,
+        borderTopColor: C.gold, borderRadius: "50%",
         animation: "spin 0.8s linear infinite",
       }} />
       <div style={{ fontSize: 14 }}>Verifying access…</div>

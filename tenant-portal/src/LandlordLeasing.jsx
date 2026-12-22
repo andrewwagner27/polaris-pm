@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
-import { DARK as C } from "./lib/tokens";
+import { C } from "./lib/landlordTheme";
 
 // ─── Stage definitions ────────────────────────────────────────────────────────
 
@@ -9,7 +9,7 @@ const STAGES = [
   { id: "vacancy",              label: "Vacancy",        color: C.textMuted },
   { id: "inquiry",              label: "Inquiry",        color: C.blue      },
   { id: "showing_scheduled",    label: "Showing Sched.", color: C.amber     },
-  { id: "showing_completed",    label: "Showing Done",   color: "#A78BFA"   },
+  { id: "showing_completed",    label: "Showing Done",   color: C.scheme === "light" ? "#6D28D9" : "#A78BFA"   },
   { id: "application_received", label: "Application",    color: C.gold      },
   { id: "screening",            label: "Screening",      color: C.amber     },
   { id: "approved",             label: "Approved",       color: C.green     },
@@ -359,7 +359,7 @@ function ProspectModal({ lead, onClose, onSave, onDelete }) {
               outline: "none",
               boxSizing: "border-box",
               fontFamily: "var(--m-font)",
-              colorScheme: "dark",
+              colorScheme:C.scheme,
             }}
           />
         </div>

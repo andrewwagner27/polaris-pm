@@ -4,22 +4,8 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 import { escapeHtml, textToHtml } from "./lib/emailSafety";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const DEFAULT_ROOMS = [
   { room:"Entry / Hallway",  items:["Walls & ceiling","Flooring","Doors & locks","Lighting"] },
@@ -60,8 +46,8 @@ function SignedPhoto({ urlOrPath, style, captionStyle, room, caption }) {
     getSignedStorageUrl("inspection-photos", urlOrPath).then(s => setSrc(s));
   }, [urlOrPath]);
   if (!src) return (
-    <div style={{ ...style, background:"rgba(255,255,255,0.04)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <span style={{ fontSize:9, color:"#9298A3" }}>…</span>
+    <div style={{ ...style, background:`rgba(${C.veil},0.04)`, display:"flex", alignItems:"center", justifyContent:"center" }}>
+      <span style={{ fontSize:9, color:C.textMuted }}>…</span>
     </div>
   );
   return (

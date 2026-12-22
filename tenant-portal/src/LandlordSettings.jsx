@@ -7,22 +7,8 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
 import { PrimaryBtn } from "./ui/Button";
+import { C, themeMode, setLandlordTheme } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const TRADE_CATEGORIES = [
   { id: "plumbing",   label: "Plumbing",   icon: "🚿" },
@@ -318,7 +304,7 @@ function TeamAccessPanel() {
   const [assigning, setAssigning]       = useState(null);
   const [assignPropId, setAssignPropId] = useState("");
   const [saving, setSaving]             = useState(false);
-  const borderStrong = C.borderStrong || "#3A414C";
+  const borderStrong = C.borderStrong;
 
   async function load() {
     const [{ data: inv }, { data: asgn }, { data: props }] = await Promise.all([
@@ -423,7 +409,7 @@ function TeamAccessPanel() {
                   style={{ width: "100%", background: C.raised, border: `1px solid ${borderStrong}`, borderRadius: 7, padding: "8px 12px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)" }}/>
               </div>
               <button type="submit" disabled={inviting}
-                style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: inviting ? "default" : "pointer", opacity: inviting ? 0.7 : 1, fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                style={{ background: C.primary, color: C.onPrimary, border: "none", borderRadius: 8, padding: "9px 18px", fontSize: 13, fontWeight: 600, cursor: inviting ? "default" : "pointer", opacity: inviting ? 0.7 : 1, fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
                 {inviting ? "Sending…" : "Send Invite"}
               </button>
               <button type="button" onClick={() => setShowInvite(false)}
@@ -493,7 +479,7 @@ function TeamAccessPanel() {
                   {properties.filter(p => !mgr.properties.some(a => a.property_id === p.id)).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
                 <button onClick={addAssignment} disabled={!assignPropId || saving}
-                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 13, fontWeight: 600, cursor: !assignPropId || saving ? "default" : "pointer", opacity: !assignPropId || saving ? 0.6 : 1, fontFamily: "var(--m-font)" }}>Add</button>
+                  style={{ background: C.primary, color: C.onPrimary, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 13, fontWeight: 600, cursor: !assignPropId || saving ? "default" : "pointer", opacity: !assignPropId || saving ? 0.6 : 1, fontFamily: "var(--m-font)" }}>Add</button>
                 <button onClick={() => setAssigning(null)} style={{ background: "none", border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 12px", fontSize: 13, color: C.textSub, cursor: "pointer", fontFamily: "var(--m-font)" }}>Cancel</button>
               </div>
             )}
@@ -623,10 +609,10 @@ function OwnerApprovalsPanel() {
               </div>
               <textarea value={noteText} onChange={e => setNoteText(e.target.value)} rows={2}
                 placeholder="Note to the manager…"
-                style={{ width: "100%", background: C.surface, border: `1px solid ${C.borderStrong || "#3A414C"}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 12, fontFamily: "var(--m-font)", resize: "vertical", boxSizing: "border-box" }}/>
+                style={{ width: "100%", background: C.surface, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "8px 10px", color: C.text, fontSize: 12, fontFamily: "var(--m-font)", resize: "vertical", boxSizing: "border-box" }}/>
               <div style={{ marginTop: 8, display: "flex", gap: 8 }}>
                 <button onClick={() => resolve(item.id, resolving.decision, noteText)} disabled={saving}
-                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
+                  style={{ background: C.primary, color: C.onPrimary, border: "none", borderRadius: 7, padding: "7px 14px", fontSize: 12, fontWeight: 600, cursor: saving ? "default" : "pointer", opacity: saving ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
                   {saving ? "Saving…" : "Confirm"}
                 </button>
                 <button onClick={() => setResolving(null)}
@@ -868,6 +854,17 @@ export default function LandlordSettings() {
                       <div><FieldLabel>Phone</FieldLabel><Input value={profile.phone} onChange={e => setProfile(p => ({...p, phone: e.target.value}))} /></div>
                     </div>
                     <PrimaryBtn onClick={save}>Save changes</PrimaryBtn>
+                  </div>
+                </Card>
+                <Card>
+                  <CardHeader title="Appearance" sub="Colours for your portal on this device. Tenants don't see this."/>
+                  <div role="group" aria-label="Appearance" style={{ padding: 20, display: "flex", gap: 10 }}>
+                    {[["light", "Light"], ["dark", "Dark"]].map(([mode, label]) => (
+                      <button key={mode} type="button" aria-pressed={themeMode === mode} onClick={() => setLandlordTheme(mode)}
+                        style={{ minHeight: 44, padding: "0 20px", borderRadius: 10, border: `1px solid ${themeMode === mode ? C.primary : C.borderStrong}`, background: themeMode === mode ? C.raised : "transparent", color: C.text, fontSize: 13, fontWeight: themeMode === mode ? 600 : 500, fontFamily: "var(--m-font)", cursor: "pointer" }}>
+                        {label}
+                      </button>
+                    ))}
                   </div>
                 </Card>
                 <Card>

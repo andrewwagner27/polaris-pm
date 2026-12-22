@@ -11,23 +11,10 @@ import { exportConversationPDF, labelMessages } from "./lib/conversationExport";
 import { buildHouseholdThreads, threadIdForMessage, inboxShows, mergeMessages, threadSummaries } from "./lib/leaseConversation";
 import { notifyHouseholdMessage } from "./notifications";
 import { unitGroups, occupiedUnitIds, broadcastAudience, broadcastInserts, selectionLabel, filterGroups, propertyCount } from "./lib/broadcastAudience";
+import { C } from "./lib/landlordTheme";
+import { useOpenRequest } from "./lib/useOpenRequest";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const AVATAR_COLORS = [C.gold, C.blue, C.green, C.amber, C.red];
 
@@ -62,7 +49,7 @@ function GhostBtn({ children, onClick, small }) {
       padding: small ? "5px 10px" : "8px 14px", borderRadius: 7,
       cursor: "pointer", fontFamily: "var(--m-font)", transition: "all 0.15s",
     }}
-      onMouseOver={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = "#353A44"; }}
+      onMouseOver={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = C.borderStrong; }}
       onMouseOut={e => { e.currentTarget.style.color = C.textSub; e.currentTarget.style.borderColor = C.border; }}
     >{children}</button>
   );
@@ -306,6 +293,7 @@ export default function LandlordMessages() {
   const { selectedPropertyId } = usePropertyScope();
   const propFilter = selectedPropertyId === ALL ? "all" : selectedPropertyId;
   const [showBroadcast, setShowBroadcast] = useState(false);
+  useOpenRequest("broadcast", () => setShowBroadcast(true));
   const [broadcastSent, setBroadcastSent] = useState(null);
   const [loading, setLoading]           = usePageLoading("l.messages");
   const [sending, setSending]           = useState(false);
@@ -686,7 +674,7 @@ export default function LandlordMessages() {
                       {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
-                        <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: "#F07070", background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
+                        <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: C.red, background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
                       )}
                       {integrityColumnsReady && (
                         <button

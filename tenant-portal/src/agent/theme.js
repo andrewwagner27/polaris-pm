@@ -1,19 +1,6 @@
 // Agent Center design tokens (same palette as the rest of the landlord portal's dark screens).
-export const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
+import { C } from "../lib/landlordTheme.js";
+export { C };
 
 export const font = "var(--m-font)";
 

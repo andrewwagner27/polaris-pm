@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
@@ -16,22 +16,9 @@ import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
 import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
+import { C } from "./lib/landlordTheme";
+import { useOpenRequest } from "./lib/useOpenRequest";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 // ─── Shared UI atoms ───────────────────────────────────────────────────────
 
@@ -39,7 +26,7 @@ function GhostBtn({ children, onClick, small }) {
   return (
     <button className="m-touch-min" onClick={onClick}
       style={{ background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:small?11:13,fontWeight:500,padding:small?"5px 10px":"9px 18px",borderRadius:7,cursor:"pointer",fontFamily:"var(--m-font)",transition:"all 0.15s",whiteSpace:"nowrap" }}
-      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor="#353A44"; }}
+      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor=C.borderStrong; }}
       onMouseOut={e=>{ e.currentTarget.style.color=C.textSub; e.currentTarget.style.borderColor=C.border; }}
     >{children}</button>
   );
@@ -142,7 +129,7 @@ function RecordPaymentModal({ tenants, initialTenant, initialLines, onClose, onS
           <div style={{ marginBottom:12 }}>
             <div>
               <FieldLabel>Date received *</FieldLabel>
-              <Input type="date" value={form.paid_at} onChange={e=>update("paid_at",e.target.value)} style={{ colorScheme:"dark" }}/>
+              <Input type="date" value={form.paid_at} onChange={e=>update("paid_at",e.target.value)} style={{ colorScheme:C.scheme }}/>
             </div>
           </div>
           <div style={{ marginBottom:4 }}>
@@ -553,8 +540,9 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
 }
 
 // ─── Payments Tab ──────────────────────────────────────────────────────────
-function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants }) {
+function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRecording, onStarted }) {
   const [showRecord, setShowRecord] = useState(false);
+  useEffect(() => { if (startRecording) { setShowRecord(true); onStarted(); } }, [startRecording, onStarted]);
   const [filter, setFilter]         = useState("all");
   const [sortCol, setSortCol]        = useState("date");
   const [sortDir, setSortDir]        = useState("desc");
@@ -739,7 +727,7 @@ function RecordExpenseModal({ properties, units, onClose, onSaved }) {
             </div>
             <div>
               <FieldLabel>Invoice / bill date *</FieldLabel>
-              <Input type="date" value={form.date} onChange={e=>update("date",e.target.value)} style={{ colorScheme:"dark" }}/>
+              <Input type="date" value={form.date} onChange={e=>update("date",e.target.value)} style={{ colorScheme:C.scheme }}/>
             </div>
           </div>
           <div style={{ marginBottom:12 }}>
@@ -754,7 +742,7 @@ function RecordExpenseModal({ properties, units, onClose, onSaved }) {
             {form.paid?(
               <div style={{ marginTop:10 }}>
                 <FieldLabel>Date paid *</FieldLabel>
-                <Input type="date" value={form.paid_at} onChange={e=>update("paid_at",e.target.value)} style={{ colorScheme:"dark" }}/>
+                <Input type="date" value={form.paid_at} onChange={e=>update("paid_at",e.target.value)} style={{ colorScheme:C.scheme }}/>
               </div>
             ):(
               <div style={{ fontSize:11,color:C.textSub,marginTop:8,lineHeight:1.5 }}>Unpaid bills are not on the cash-basis income statement until you mark them paid.</div>
@@ -771,8 +759,9 @@ function RecordExpenseModal({ properties, units, onClose, onSaved }) {
 }
 
 // ─── Expenses Tab ──────────────────────────────────────────────────────────
-function ExpensesTab({ expenses, properties, units, onRefresh }) {
+function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, onStarted }) {
   const [showRecord, setShowRecord] = useState(false);
+  useEffect(() => { if (startRecording) { setShowRecord(true); onStarted(); } }, [startRecording, onStarted]);
   const [filter, setFilter]         = useState("all");
   const [payingId, setPayingId]     = useState(null);
   const [paidDate, setPaidDate]     = useState(todayNY());
@@ -858,7 +847,7 @@ function ExpensesTab({ expenses, properties, units, onRefresh }) {
                       {status==="unpaid"&&(payingId===e.id?(
                         <div style={{ display:"flex",gap:6,alignItems:"center" }}>
                           <input type="date" value={paidDate} onChange={ev=>setPaidDate(ev.target.value)} aria-label="Date paid"
-                            style={{ padding:"3px 6px",fontSize:11,background:C.raised,color:C.text,border:`1px solid ${C.border}`,borderRadius:5,colorScheme:"dark" }}/>
+                            style={{ padding:"3px 6px",fontSize:11,background:C.raised,color:C.text,border:`1px solid ${C.border}`,borderRadius:5,colorScheme:C.scheme }}/>
                           <PrimaryBtn small onClick={()=>markPaid(e)}>Save</PrimaryBtn>
                         </div>
                       ):(
@@ -934,6 +923,10 @@ export default function LandlordFinancials() {
   const balances = data?.balances || { mode: "loading", byTenant: new Map() };
 
   const [activeTab,        setActiveTab]        = useState(paramTenantId?"payments":"requests");
+  const [quick,            setQuick]            = useState(null);   // form asked for from the top bar
+  useOpenRequest("expense", () => { setActiveTab("expenses"); setQuick("expense"); });
+  useOpenRequest("payment", () => { setActiveTab("payments"); setQuick("payment"); });
+  const clearQuick = useCallback(() => setQuick(null), []);
   const [lastAdvanced,     setLastAdvanced]     = useState("recurring");   // Advanced reopens the view used last
   useEffect(() => { if (["recurring","receivables","collections","owner"].includes(activeTab)) setLastAdvanced(activeTab); }, [activeTab]);
   const [tenantChoice,     setTenantFilter]     = useState(paramTenantId||"all");
@@ -1046,7 +1039,7 @@ export default function LandlordFinancials() {
             </div>
           </div>
           <select value={tenantFilter} onChange={e=>setTenantFilter(e.target.value)} aria-label="Filter by tenant"
-            style={{ minHeight:44,padding:"0 14px",border:`1px solid ${C.border}`,borderRadius:10,fontSize:14,background:C.surface,color:C.text,outline:"none",fontFamily:"var(--m-font)",cursor:"pointer",maxWidth:"100%",colorScheme:"dark" }}>
+            style={{ minHeight:44,padding:"0 14px",border:`1px solid ${C.border}`,borderRadius:10,fontSize:14,background:C.surface,color:C.text,outline:"none",fontFamily:"var(--m-font)",cursor:"pointer",maxWidth:"100%",colorScheme:C.scheme }}>
             <option value="all">All tenants{isAll ? "" : " at this property"}</option>
             {(() => {
               const unitMap = Object.fromEntries(units.map(u => [u.id, u]));
@@ -1159,7 +1152,7 @@ export default function LandlordFinancials() {
                 {" "}— showing all payments for this shared lease. Each payment lists its actual payer.
               </div>
             )}
-            <PaymentsTab payments={filteredPayments} refunds={refunds} tenantMap={tenantMap} tenants={tenants} onRefresh={fetchAll}/>
+            <PaymentsTab payments={filteredPayments} refunds={refunds} tenantMap={tenantMap} tenants={tenants} onRefresh={fetchAll} startRecording={quick==="payment"} onStarted={clearQuick}/>
           </>
         ):activeTab==="collections"?(
           <Collections onRecordPayment={tenantId=>setRecordFor({ tenantId })}/>
@@ -1168,7 +1161,7 @@ export default function LandlordFinancials() {
         ):activeTab==="receivables"?(
           <Receivables tenants={tenants} onChanged={fetchAll}/>
         ):activeTab==="expenses"?(
-          <ExpensesTab expenses={expenses} properties={properties} units={units} onRefresh={fetchAll}/>
+          <ExpensesTab expenses={expenses} properties={properties} units={units} onRefresh={fetchAll} startRecording={quick==="expense"} onStarted={clearQuick}/>
         ):(
           <RecurringChargesTab charges={filteredCharges} tenantMap={tenantMap} units={units} tenants={tenants} onRefresh={fetchAll}/>
         )}

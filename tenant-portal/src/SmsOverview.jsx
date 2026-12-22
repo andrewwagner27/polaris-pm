@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
+import { C } from "./lib/landlordTheme";
 
-const SWITCH = {minHeight:44,padding:"0 16px",background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,fontWeight:600,cursor:"pointer"};
+const SWITCH = {minHeight:44,padding:"0 16px",background:"transparent",color:C.gold,border:`1px solid ${C.borderStrong}`,borderRadius:8,fontWeight:600,cursor:"pointer"};
 
 async function readOverview() {
   const count = table => supabase.from(table).select("id", { head:true, count:"exact" });
@@ -36,7 +37,7 @@ function OwnerCheck(){
   }
   useEffect(()=>{check();},[]);
   if(!result)return null;
-  return <div style={{padding:16,border:"1px solid #383e47",borderRadius:10}}>
+  return <div style={{padding:16,border:`1px solid ${C.border}`,borderRadius:10}}>
     <strong>One-time owner test</strong>
     <p>{result.last4?"Owner mobile ending in "+result.last4+" · Sender ending in "+result.sender:"No eligible test number confirmed"}</p>
     <p role="status">Test status: {result.state} {result.code}</p>
@@ -85,38 +86,38 @@ export default function SmsOverview() {
   const [asking,setAsking] = useState(false);
   const busy = !failed && !counts;
   const [total, opted, delivered, waiting, errors] = counts || [];
-  return <section aria-label="Tenant texting" style={{display:"grid",gap:14,padding:20,background:"#0B0D10",border:"1px solid #303640",borderRadius:14,color:"#B7BBC4",fontSize:14,lineHeight:1.6}}>
+  return <section aria-label="Tenant texting" style={{display:"grid",gap:14,padding:20,background:C.bg,border:`1px solid ${C.border}`,borderRadius:14,color:C.textSub,fontSize:14,lineHeight:1.6}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
-      <h2 style={{color:"#F5F2EB",fontSize:19}}>Tenant texting</h2>
+      <h2 style={{color:C.text,fontSize:19}}>Tenant texting</h2>
       <button disabled={busy} onClick={() => { setFailed(false); setCounts(null); refresh(n => n+1); }}
-        style={{background:"transparent",color:"#C9A968",border:"1px solid #514635",borderRadius:8,padding:"8px 14px",cursor:"pointer"}}>Refresh</button>
+        style={{background:"transparent",color:C.gold,border:`1px solid ${C.borderStrong}`,borderRadius:8,padding:"8px 14px",cursor:"pointer"}}>Refresh</button>
     </div>
-    {prefs && <strong style={{color:"#C9A968"}}>{prefs.mode==="owner" ? (prefs.enabled ? "Owner alerts on · Tenant alerts off" : "Owner alerts off · Tenant alerts off") : prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
+    {prefs && <strong style={{color:C.gold}}>{prefs.mode==="owner" ? (prefs.enabled ? "Owner alerts on · Tenant alerts off" : "Owner alerts off · Tenant alerts off") : prefs.mode==="pilot" ? "Owner test only · Tenant alerts off" :
       prefs.mode==="live" ? (prefs.enabled ? "Owner alerts on · Tenant texts on" : "Owner alerts off · Tenant texts on") : "Notification queue off"}</strong>}
     {prefs?.mode==="off" && !prefs.last4 && <OwnerCheck/>}
-    {prefs?.last4 && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:12}}>
-      <h3 style={{fontSize:16,color:"#F5F2EB"}}>Owner alerts · Mobile ending in {prefs.last4}</h3>
+    {prefs?.last4 && <div style={{padding:18,border:`1px solid ${C.border}`,borderRadius:10,display:"grid",gap:12}}>
+      <h3 style={{fontSize:16,color:C.text}}>Owner alerts · Mobile ending in {prefs.last4}</h3>
       <label style={{display:"flex",alignItems:"start",gap:10}}>
         <input type="checkbox" checked={!!prefs.enabled} disabled={working}
-          style={{marginTop:5,accentColor:"#C9A968"}} onChange={e=>change(e.target.checked?"enable":"disable")}/>
+          style={{marginTop:5,accentColor:C.gold}} onChange={e=>change(e.target.checked?"enable":"disable")}/>
         I agree to optional Modus text alerts for new maintenance tickets, tenant messages, ticket replies, resident emergencies, unpaid rent, and requested test alerts. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.
       </label>
       <p>Use Modus Messages for support. Text replies are not a support channel.{" "}
-        <a style={{color:"#C9A968"}} href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a> ·{" "}
-        <a style={{color:"#C9A968"}} href="/terms" target="_blank" rel="noreferrer">Terms</a></p>
+        <a style={{color:C.gold}} href="/privacy" target="_blank" rel="noreferrer">Privacy policy</a> ·{" "}
+        <a style={{color:C.gold}} href="/terms" target="_blank" rel="noreferrer">Terms</a></p>
       {prefs.mode==="pilot" && <button style={{padding:10,borderRadius:8}} disabled={!prefs.enabled||working}
         onClick={()=>change("test")}>Send one test to my phone</button>}
 
       {notice && <p role="status">{notice}</p>}
     </div>}
-    {prefs?.tested && ["owner","live"].includes(prefs.mode) && counts && <div style={{padding:18,border:"1px solid #383e47",borderRadius:10,display:"grid",gap:10}}>
-      <h3 style={{fontSize:16,color:"#F5F2EB"}}>Tenant texts · {prefs.mode==="live" ? "On" : "Off"}</h3>
+    {prefs?.tested && ["owner","live"].includes(prefs.mode) && counts && <div style={{padding:18,border:`1px solid ${C.border}`,borderRadius:10,display:"grid",gap:10}}>
+      <h3 style={{fontSize:16,color:C.text}}>Tenant texts · {prefs.mode==="live" ? "On" : "Off"}</h3>
       <p>Tenants who agreed to texts are told about a new message from management, an update to their repair, and rent still unpaid on the 5th. Payment receipts and failed payments go by email.</p>
       {prefs.mode==="live" ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>switchTenants(false)}>Turn off tenant texts</button>
         : !asking ? <button disabled={working} style={{...SWITCH,justifySelf:"start"}} onClick={()=>setAsking(true)}>Turn on tenant texts</button>
         : <div role="group" aria-label="Confirm tenant texts" style={{display:"flex",flexWrap:"wrap",gap:10,alignItems:"center"}}>
-            <span style={{color:"#F5F2EB"}}>Start texting {opted} {opted===1 ? "tenant" : "tenants"}?</span>
-            <button disabled={working} style={{...SWITCH,background:"#C9A968",color:"#15191F"}} onClick={()=>switchTenants(true)}>Yes, turn on</button>
+            <span style={{color:C.text}}>Start texting {opted} {opted===1 ? "tenant" : "tenants"}?</span>
+            <button disabled={working} style={{...SWITCH,background:C.gold,color:C.surface}} onClick={()=>switchTenants(true)}>Yes, turn on</button>
             <button disabled={working} style={SWITCH} onClick={()=>setAsking(false)}>Cancel</button>
           </div>}
       {notice && <p role="status">{notice}</p>}
@@ -124,13 +125,13 @@ export default function SmsOverview() {
     {busy && <p role="status">Checking consent and delivery…</p>}
     {failed && <p role="alert">Couldn’t load texting activity. Refresh to try again.</p>}
     {counts && <>
-      <p><strong style={{color:"#F5F2EB"}}>{opted} of {total}</strong> active tenant records have SMS consent.</p>
+      <p><strong style={{color:C.text}}>{opted} of {total}</strong> active tenant records have SMS consent.</p>
       {prefs.last4 && <>
-      <h3 style={{fontSize:14,color:"#F5F2EB"}}>Outbound texts · Last 30 days</h3>
+      <h3 style={{fontSize:14,color:C.text}}>Outbound texts · Last 30 days</h3>
       <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(140px,1fr))",gap:12}}>
         {[["Delivered",delivered],["Unconfirmed",waiting],["Failed or undelivered",errors]].map(([title,value]) =>
-          <div key={title} style={{background:"#15191F",border:"1px solid #303640",borderRadius:12,padding:16}}>
-            <strong style={{display:"block",fontSize:26,color: value && title.startsWith("Failed") ? "#FFA99C" : "#F5F2EB"}}>{value}</strong>
+          <div key={title} style={{background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:16}}>
+            <strong style={{display:"block",fontSize:26,color: value && title.startsWith("Failed") ? C.red : C.text}}>{value}</strong>
             {title}
           </div>)}
       </div>

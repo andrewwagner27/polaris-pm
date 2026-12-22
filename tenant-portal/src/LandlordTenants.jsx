@@ -8,22 +8,9 @@ import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/prope
 import { registerPreload } from "./lib/preload";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
+import { C } from "./lib/landlordTheme";
+import { useOpenRequest } from "./lib/useOpenRequest";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const AVATAR_COLORS = [C.gold, C.blue, C.green, C.amber, C.red];
 
@@ -336,6 +323,7 @@ export default function LandlordTenants() {
   const [sortCol,    setSortCol]    = useState("name");
   const [sortDir,    setSortDir]    = useState("asc");
   const [showAdd,    setShowAdd]    = useState(false);
+  useOpenRequest("add-tenant", () => setShowAdd(true));
   // Drawer selection belongs to the scope it was opened in: switching property closes it.
   const [openFor,    setOpenFor]    = useState(null);    // { id, scope }
   const openId = openFor?.scope === selectedPropertyId ? openFor.id : null;
@@ -496,7 +484,7 @@ export default function LandlordTenants() {
         .m-row:hover td{background:${C.raised}!important;cursor:pointer;}
         .t-badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid ${C.border};color:${C.textSub};white-space:nowrap;}
         .t-card{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:${C.surface};border:1px solid ${C.border};border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;}
-        .t-card:hover{border-color:#3C4350;}
+        .t-card:hover{border-color:${C.borderStrong};}
         .t-members{display:grid;min-width:0;gap:2px;}
         .t-members a{text-decoration:none;}
         .t-member{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;background:transparent;border:0;padding:4px 0;text-align:left;font:inherit;font-weight:600;color:inherit;cursor:pointer;}

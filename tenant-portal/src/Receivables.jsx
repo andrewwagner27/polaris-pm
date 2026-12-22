@@ -5,24 +5,10 @@ import { supabase } from "./supabase";
 import {
   CHARGE_CATEGORIES, FEE_FLAG_TEXT, TRANSFER_STATUS_TEXT, REFUND_STATUS_TEXT, REFUND_STATUS_OK, RECOVERY_STATUS_TEXT, RECOVERY_DONE, RETURN_KIND_TEXT, COLLECTION_STATE_TEXT, FEE_COLLECTION_TEXT, MODUS_FLAG_TEXT, periodRange, balanceTotals, fmtCents, todayNY, parseSignedDollarsToCents,
 } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
-const field = { padding:"8px 10px",fontSize:12,border:`1px solid ${C.border}`,borderRadius:6,background:C.raised,color:C.text,outline:"none",fontFamily:"var(--m-font)",colorScheme:"dark" };
+const field = { padding:"8px 10px",fontSize:12,border:`1px solid ${C.border}`,borderRadius:6,background:C.raised,color:C.text,outline:"none",fontFamily:"var(--m-font)",colorScheme:C.scheme };
 
 function Btn({ children, onClick, disabled, gold }) {
   return (

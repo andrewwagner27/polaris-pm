@@ -51,7 +51,7 @@ export function buildAttention({ tickets = [], incidents = [], tenants = [], bal
       if (days <= 14 && days >= -30) items.push({ id: `ins-${t.id}`, kind: "lease", severity: 2, title: days < 0 ? `Renter's insurance expired: ${name}` : `Renter's insurance expires in ${days} d: ${name}`, detail: unit.replace(/^ · /, "") || "Insurance on file", action: { label: "Open tenant", to: `/landlord/tenants/${t.id}` }, at: t.insurance_expires });
     }
     if (t.invite_sent_at && !t.user_id && now - new Date(t.invite_sent_at) > 3 * DAY) {
-      items.push({ id: `inv-${t.id}`, kind: "lease", severity: 2, title: `Invitation not accepted: ${name}`, detail: `Sent ${Math.floor((now - new Date(t.invite_sent_at)) / DAY)} d ago${unit}`, action: { label: "Open tenant", to: `/landlord/tenants/${t.id}` }, at: t.invite_sent_at });
+      items.push({ id: `inv-${t.id}`, inviteTenantId: t.id, kind: "lease", severity: 2, title: `Invitation not accepted: ${name}`, detail: `Sent ${Math.floor((now - new Date(t.invite_sent_at)) / DAY)} d ago${unit}`, action: { label: "Open tenant", to: `/landlord/tenants/${t.id}` }, at: t.invite_sent_at });
     }
     if (balances?.mode === "ledger") {
       if (balances.coTenantIds?.has(t.id)) continue; // skip secondary co-tenant — primary already covers this lease

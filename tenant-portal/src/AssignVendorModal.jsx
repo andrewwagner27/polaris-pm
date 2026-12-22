@@ -2,22 +2,8 @@ import { Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import { defaultVendorFor, isPreferredVendor, contractorContacts, responsibilityFor, isEmergencyTicket, specialistFor, ownerTopic } from "./lib/vendorRouting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:        "#0B0D10",
-  surface:   "#111316",
-  raised:    "#181C21",
-  border:    "#262B33",
-  text:      "#F5F2EB",
-  textSub:   "#B7BBC4",
-  textMuted: "#9298A3",
-  gold:      "#C9A968",
-  goldDim:   "#7A5C2E",
-  green:     "#72B02A",
-  red:       "#F07070",
-  amber:     "#F0A430",
-  blue:      "#6AAEF0",
-};
 
 const CATEGORY_ICONS = {
   plumbing: "🚿", electrical: "⚡", hvac: "🌡️",
@@ -220,7 +206,7 @@ export default function AssignVendorModal({ requestId, requestTitle, requestCate
                 <div style={{ marginBottom: 20 }}>
                   {vendors.length > 0 && (
                     <button onClick={() => { setUseCustom(false); setVendorName(""); setVendorPhone(""); }}
-                      style={{ fontSize: 12, color: "#C9A968", background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", marginBottom: 12, padding: 0 }}>← Back to saved vendors</button>
+                      style={{ fontSize: 12, color: C.gold, background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", marginBottom: 12, padding: 0 }}>← Back to saved vendors</button>
                   )}
                   {vendors.length === 0 && (
                     <div style={{ fontSize: 12, color: C.textSub, marginBottom: 12 }}>No saved vendors for this property. <Link to="/landlord/settings" style={{ color: C.gold }}>Add vendors in Settings →</Link></div>

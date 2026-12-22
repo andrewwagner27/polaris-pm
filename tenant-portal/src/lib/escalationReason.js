@@ -8,17 +8,18 @@
 
 import { wantsHuman } from "../../api/_lib/aiSafety.js";
 import { detectEmergency } from "../../api/_lib/emergencyRules.js";
+import { C } from "./landlordTheme.js";
 
 export const REASONS = Object.freeze({
-  safety:           { label: "Safety emergency",              color: "#F07070", gap: false },
-  maintenance:      { label: "Maintenance issue",            color: "#F0A430", gap: false },
-  human_request:    { label: "Asked for a person",            color: "#6AAEF0", gap: false },
-  missing_property: { label: "Missing property information",  color: "#C9A968", gap: true  },
-  missing_policy:   { label: "Missing policy or procedure",   color: "#C9A968", gap: true  },
-  management_decision: { label: "Needs a management decision", color: "#B7BBC4", gap: false },
-  ai_unavailable:   { label: "AI unavailable",                color: "#F07070", gap: false },
-  ai_uncertain:     { label: "AI uncertain",                  color: "#F0A430", gap: false },
-  other:            { label: "Other",                         color: "#B7BBC4", gap: false },
+  safety:           { label: "Safety emergency",              color: C.red, gap: false },
+  maintenance:      { label: "Maintenance issue",            color: C.amber, gap: false },
+  human_request:    { label: "Asked for a person",            color: C.blue, gap: false },
+  missing_property: { label: "Missing property information",  color: C.gold, gap: true  },
+  missing_policy:   { label: "Missing policy or procedure",   color: C.gold, gap: true  },
+  management_decision: { label: "Needs a management decision", color: C.textSub, gap: false },
+  ai_unavailable:   { label: "AI unavailable",                color: C.red, gap: false },
+  ai_uncertain:     { label: "AI uncertain",                  color: C.amber, gap: false },
+  other:            { label: "Other",                         color: C.textSub, gap: false },
 });
 
 // The phrases the system prompt tells the AI to use when the knowledge base doesn't cover a question.

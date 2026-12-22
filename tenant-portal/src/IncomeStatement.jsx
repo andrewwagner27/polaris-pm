@@ -4,25 +4,11 @@ import {
   PERIOD_PRESETS, SCOPES, EXCEPTION_TEXT, PAYMENT_CATEGORIES, paidAtFromDate, periodRange, todayNY, buildStatement, statementRows,
   statementCSV, transactionsCSV, fmtCents, comparisonRange, comparisonRows, comparisonCSV, fmtPct,
 } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const selectStyle = { padding: "7px 12px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" };
-const dateStyle   = { ...selectStyle, colorScheme: "dark" };
+const dateStyle   = { ...selectStyle, colorScheme:C.scheme };
 
 function GhostBtn({ children, onClick, small, disabled }) {
   return (

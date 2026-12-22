@@ -7,9 +7,9 @@ import { supabase } from "./supabase";
 import { portalStatus, lastUnfinished } from "./lib/portalStatus";
 import { usePageState } from "./lib/pageState";
 import { PrimaryBtn, GhostBtn } from "./ui/Button";
-import { DARK as C } from "./lib/tokens";
 import { getSignedStorageUrl } from "./storageUtils";
 import { functionErrorMessage } from "./lib/functionError";
+import { C } from "./lib/landlordTheme";
 
 const today = () => new Date().toLocaleDateString("en-CA");
 const fmtDate = (d) => d ? new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—";

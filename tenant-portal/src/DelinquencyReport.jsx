@@ -1,12 +1,9 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { SCOPES, balanceDisplayRows, delinquencyCSV, fmtCents, todayNY } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  surface:"#15191F", raised:"#1C2129", border:"#303640", text:"#F5F2EB", textSub:"#B7BBC4",
-  textMuted:"#9298A3", gold:"#C9A968", goldDim:"#6B4F24", green:"#72B02A", red:"#F07070", amber:"#F0A430", blue:"#6AAEF0",
-};
-const selectStyle = { padding:"8px 12px",fontSize:12,border:`1px solid ${C.border}`,borderRadius:7,background:C.raised,color:C.textSub,outline:"none",fontFamily:"var(--m-font)",colorScheme:"dark" };
+const selectStyle = { padding:"8px 12px",fontSize:12,border:`1px solid ${C.border}`,borderRadius:7,background:C.raised,color:C.textSub,outline:"none",fontFamily:"var(--m-font)",colorScheme:C.scheme };
 const th = (right) => ({ fontSize:12,fontWeight:600,color:C.textSub,padding:"10px 14px",textAlign:right?"right":"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap" });
 const td = (right, color, bold) => ({ fontSize:13,color:color||(bold?C.text:C.textSub),fontWeight:bold?600:400,padding:"10px 14px",borderBottom:`1px solid ${C.border}`,textAlign:right?"right":"left",fontVariantNumeric:"tabular-nums" });
 const fmtDay = (d) => d ? new Date(`${String(d).slice(0,10)}T12:00:00`).toLocaleDateString("en-US",{ month:"short",day:"numeric",year:"numeric" }) : "—";

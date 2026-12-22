@@ -4,10 +4,10 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
-import { DARK as C } from "./lib/tokens";
 import { PrimaryBtn, GhostBtn } from "./ui/Button";
 import { todayNY, parseDollarsToCents, fmtCents } from "./lib/accounting";
 import { BILL_KINDS, FREQUENCIES, kindLabel, frequencyLabel, billRowFromForm, dueStatus, coverageStatus, fmtDate } from "./lib/propertyBills";
+import { C } from "./lib/landlordTheme";
 
 const TONE = { red: C.red, amber: C.amber, muted: C.textMuted };
 const input = { width: "100%", boxSizing: "border-box", minHeight: 40, padding: "8px 10px", borderRadius: 8, border: `1px solid ${C.border}`, background: C.surface2 || C.surface, color: C.text, fontSize: 14, fontFamily: "var(--m-font)" };

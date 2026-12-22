@@ -11,6 +11,7 @@ import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
 import { ticketTimeline, nextAction, ageLabel, telHref } from "./lib/maintenanceView";
+import { C } from "./lib/landlordTheme";
 
 // All tickets for one scope (ALL or a property id), newest first. The property id is passed explicitly; RLS decides
 // what the landlord may read. Contractor phone numbers come from the landlord-only vendor directory (the ticket's own
@@ -27,35 +28,20 @@ async function loadTickets(propertyId) {
   return { tickets: data || [], vendors: vendors || [] };
 }
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const PRIORITY = {
-  low:    { label: "Low",    color: "#72B02A", bg: "rgba(114,176,42,0.13)" },
-  normal: { label: "Normal", color: "#6AAEF0", bg: "rgba(74,154,232,0.13)" },
-  high:   { label: "High",   color: "#F0A430", bg: "rgba(240,164,48,0.13)" },
-  urgent: { label: "Urgent", color: "#F07070", bg: "rgba(224,85,85,0.15)" },
+  low:    { label: "Low",    color: C.green, bg: "rgba(114,176,42,0.13)" },
+  normal: { label: "Normal", color: C.blue, bg: "rgba(74,154,232,0.13)" },
+  high:   { label: "High",   color: C.amber, bg: "rgba(240,164,48,0.13)" },
+  urgent: { label: "Urgent", color: C.red, bg: "rgba(224,85,85,0.15)" },
 };
 
 const STATUS = {
-  open:           { label: "Open",           color: "#F0A430", bg: "rgba(240,164,48,0.13)" },
-  quote_submitted: { label: "Quote In",       color: "#F0A430", bg: "rgba(240,164,48,0.13)" },
-  in_progress:    { label: "In Progress",    color: "#6AAEF0", bg: "rgba(74,154,232,0.13)" },
-  pending_review: { label: "Pending Review", color: "#C9A968", bg: "rgba(201,169,110,0.13)" },
-  resolved:       { label: "Resolved",       color: "#72B02A", bg: "rgba(114,176,42,0.13)" },
+  open:           { label: "Open",           color: C.amber, bg: "rgba(240,164,48,0.13)" },
+  quote_submitted: { label: "Quote In",       color: C.amber, bg: "rgba(240,164,48,0.13)" },
+  in_progress:    { label: "In Progress",    color: C.blue, bg: "rgba(74,154,232,0.13)" },
+  pending_review: { label: "Pending Review", color: C.gold, bg: "rgba(201,169,110,0.13)" },
+  resolved:       { label: "Resolved",       color: C.green, bg: "rgba(114,176,42,0.13)" },
 };
 
 
@@ -98,8 +84,8 @@ function SignedMaintenancePhoto({ urlOrPath, onClick, style }) {
     if (urlOrPath.startsWith("http") && !urlOrPath.includes("supabase")) { setSrc(urlOrPath); return; }
     getSignedStorageUrl("maintenance-photos", urlOrPath).then(s => setSrc(s));
   }, [urlOrPath]);
-  if (!src) return <div style={{ ...style, background:"rgba(255,255,255,0.04)", display:"flex", alignItems:"center", justifyContent:"center" }}>
-    <span style={{ fontSize:10, color:"#9298A3" }}>…</span></div>;
+  if (!src) return <div style={{ ...style, background:`rgba(${C.veil},0.04)`, display:"flex", alignItems:"center", justifyContent:"center" }}>
+    <span style={{ fontSize:10, color:C.textMuted }}>…</span></div>;
   return <img src={src} alt="" style={style} onClick={() => onClick?.(src)} />;
 }
 
@@ -491,7 +477,7 @@ export default function LandlordMaintenance() {
     <LandlordLayout openMaintenance={activeCount} unreadMessages={0}>
       <style>{`
         .m-ticket{background:${C.surface};border:none;border-radius:14px;margin-bottom:12px;overflow:hidden;}
-        .m-ticket:hover{background:#181D24;}
+        .m-ticket:hover{background:${C.raised};}
         .m-ticket-head{display:grid;grid-template-columns:3px minmax(0,1fr) auto;gap:16px;align-items:center;width:100%;padding:16px 16px 16px 0;background:transparent;border:none;text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:64px;}
         .m-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid ${C.border};background:${C.raised};color:${C.text};font-size:13px;font-weight:500;text-decoration:none;}
         .m-chip:hover{border-color:${C.gold};}
@@ -933,14 +919,14 @@ export default function LandlordMaintenance() {
       {rejectTicket && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.75)", zIndex:300, display:"flex", alignItems:"center", justifyContent:"center", padding:20 }}>
           <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, width:"100%", maxWidth:440, padding:"28px 24px" }}>
-            <div style={{ fontSize:15, fontWeight:600, color:"#F5F2EB", marginBottom:6 }}>Request more work</div>
-            <div style={{ fontSize:13, color:"#B7BBC4", marginBottom:16 }}>Tell the vendor what still needs to be done. They'll be notified via email.</div>
+            <div style={{ fontSize:15, fontWeight:600, color:C.text, marginBottom:6 }}>Request more work</div>
+            <div style={{ fontSize:13, color:C.textSub, marginBottom:16 }}>Tell the vendor what still needs to be done. They'll be notified via email.</div>
             <textarea value={rejectNotes} onChange={e => setRejectNotes(e.target.value)}
               placeholder="e.g. The leak is still present under the sink. Please return to complete the repair."
               rows={4} style={{ width:"100%", padding:"11px 14px", fontSize:13, border:`1px solid ${C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", resize:"none", fontFamily:"var(--m-font)", lineHeight:1.5, boxSizing:"border-box", marginBottom:16 }}/>
             <div style={{ display:"flex", gap:10 }}>
               <button onClick={() => { setRejectTicket(null); setRejectNotes(""); }} style={{ padding:"9px 18px", background:"transparent", border:`1px solid ${C.border}`, borderRadius:7, fontSize:13, color:C.textSub, cursor:"pointer", fontFamily:"var(--m-font)" }}>Cancel</button>
-              <button onClick={submitRejection} disabled={rejecting || !rejectNotes.trim()} style={{ flex:1, padding:"9px 18px", background:"transparent", border:"1px solid #7A5C2E", borderRadius:7, fontSize:13, fontWeight:500, color:"#C9A968", cursor:rejectNotes.trim()?"pointer":"not-allowed", fontFamily:"var(--m-font)", opacity:rejectNotes.trim()?1:0.5 }}>
+              <button onClick={submitRejection} disabled={rejecting || !rejectNotes.trim()} style={{ flex:1, padding:"9px 18px", background:"transparent", border:`1px solid ${C.borderStrong}`, borderRadius:7, fontSize:13, fontWeight:500, color:C.gold, cursor:rejectNotes.trim()?"pointer":"not-allowed", fontFamily:"var(--m-font)", opacity:rejectNotes.trim()?1:0.5 }}>
                 {rejecting ? "Sending…" : "↩ Send to vendor"}
               </button>
             </div>

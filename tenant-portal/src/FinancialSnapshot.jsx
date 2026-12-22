@@ -27,7 +27,7 @@ const CSS = `
   .fo-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
   .fo-inv { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px 18px; }
   .fo-prow { display: grid; grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)) minmax(0, 0.9fr) 20px; gap: 12px; align-items: center; padding: 16px 22px; border-top: 1px solid ${C.border}; cursor: pointer; transition: background .15s; }
-  .fo-prow:hover { background: rgba(255,255,255,0.025); }
+  .fo-prow:hover { background: rgba(${C.veil},0.025); }
   .fo-phead { cursor: default; border-top: none; padding-top: 14px; padding-bottom: 10px; }
   .fo-phead:hover { background: transparent; }
   .fo-cell { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; color: ${C.text}; }
@@ -70,7 +70,7 @@ function Kpi({ label, metric, fmt, explain }) {
   return (
     <div style={{ ...card, padding: "22px 22px 18px", display: "flex", flexDirection: "column", gap: 8, minWidth: 0 }}>
       <div style={{ fontSize: 12, color: C.textSub, fontWeight: 500 }}>{label}</div>
-      <div style={{ fontFamily: serif, fontSize: 36, fontWeight: 600, lineHeight: 1.05, color: !m.available ? C.textMuted : m.value < 0 ? "#D27C7C" : C.text, fontVariantNumeric: "tabular-nums" }}>
+      <div style={{ fontFamily: serif, fontSize: 36, fontWeight: 600, lineHeight: 1.05, color: !m.available ? C.textMuted : m.value < 0 ? C.red : C.text, fontVariantNumeric: "tabular-nums" }}>
         {m.available ? fmt(m.value) : "—"}
       </div>
       <div style={{ fontSize: 12, color: C.textMuted, lineHeight: 1.5, minHeight: 36 }}>{m.available ? explain : m.reason?.replace(/^Not available for any property: /, "")}</div>
@@ -121,7 +121,7 @@ function IncomeExpenseChart({ series }) {
       {w > 0 && <svg width={w} height={H} role="img" aria-label="Monthly income and operating expenses" style={{ display: "block" }} onMouseLeave={() => setHover(null)}>
         {ticks.map((t) => (
           <g key={t}>
-            <line x1={M.l} x2={w - M.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.05)"} />
+            <line x1={M.l} x2={w - M.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? `rgba(${C.veil},0.16)` : `rgba(${C.veil},0.05)`} />
             <text x={M.l - 10} y={y(t) + 4} textAnchor="end" fontSize="11" fill={C.textMuted} fontFamily={font}>{compact(t)}</text>
           </g>
         ))}
@@ -129,7 +129,7 @@ function IncomeExpenseChart({ series }) {
           const cx = M.l + gw * i + gw / 2;
           return (
             <g key={m.month}>
-              {hover === i && <rect x={M.l + gw * i + 1} y={M.t} width={gw - 2} height={ph} fill="rgba(255,255,255,0.035)" rx="4" />}
+              {hover === i && <rect x={M.l + gw * i + 1} y={M.t} width={gw - 2} height={ph} fill={`rgba(${C.veil},0.035)`} rx="4" />}
               <path d={barPath(cx - bw - 1, y(0), y(m.income), bw, 4)} fill={INCOME} />
               <path d={barPath(cx + 1, y(0), y(m.expenses), bw, 4)} fill={EXPENSE} />
               {(i % every === 0) && (
@@ -141,7 +141,7 @@ function IncomeExpenseChart({ series }) {
         })}
       </svg>}
       {h && w > 0 && (
-        <div style={{ position: "absolute", top: 4, left: Math.min(Math.max(M.l + gw * hover + gw / 2 - 90, 0), w - 180), width: 180, pointerEvents: "none", background: "#0F1217", border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.text, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+        <div style={{ position: "absolute", top: 4, left: Math.min(Math.max(M.l + gw * hover + gw / 2 - 90, 0), w - 180), width: 180, pointerEvents: "none", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.text, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
           <div style={{ color: C.textSub, marginBottom: 6 }}>{fmtShortDate(h.from)} – {fmtDate(h.to)}{h.partial ? " (part month)" : ""}</div>
           {[["Income", h.income, INCOME], ["Operating expenses", h.expenses, EXPENSE]].map(([k, v, c]) => (
             <div key={k} style={{ display: "flex", justifyContent: "space-between", gap: 10, marginTop: 3 }}>
@@ -192,7 +192,7 @@ function PropertyList({ rows, onOpen }) {
   const num = (m, label) => (
     <div className="fo-cell" title={m.available ? "" : m.reason}>
       <span className="fo-cell-label">{label}</span>
-      <span style={{ color: !m.available ? C.textMuted : m.value < 0 ? "#D27C7C" : C.text }}>{m.available ? fmtMoney(m.value) : "—"}</span>
+      <span style={{ color: !m.available ? C.textMuted : m.value < 0 ? C.red : C.text }}>{m.available ? fmtMoney(m.value) : "—"}</span>
     </div>
   );
   return (
@@ -248,7 +248,7 @@ function InvestmentMetrics({ metrics }) {
           return (
             <div key={d.key} title={m.available ? (partial ? m.note : "") : m.reason} style={{ minWidth: 0 }}>
               <div style={{ fontSize: 12, color: C.textSub }}>{d.label}</div>
-              <div style={{ fontFamily: serif, fontSize: 24, fontWeight: 600, color: m.available ? (m.value < 0 ? "#D27C7C" : C.text) : C.textMuted, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{m.available ? d.fmt(m.value) : "—"}</div>
+              <div style={{ fontFamily: serif, fontSize: 24, fontWeight: 600, color: m.available ? (m.value < 0 ? C.red : C.text) : C.textMuted, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{m.available ? d.fmt(m.value) : "—"}</div>
               <div style={{ marginTop: 4, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <Prov kind={m.available ? m.kind : null} />
                 {partial && <span style={{ fontSize: 10, color: C.textMuted }}>{m.coverage.have}/{m.coverage.of} properties</span>}
@@ -293,7 +293,7 @@ function Figure({ label, metric, fmt, sub }) {
   return (
     <div style={{ minWidth: 0 }}>
       <div style={{ fontSize: 12, color: C.textSub }}>{label}</div>
-      <div style={{ fontFamily: serif, fontSize: 26, fontWeight: 600, marginTop: 4, color: !m.available ? C.textMuted : m.value < 0 ? "#D27C7C" : C.text, fontVariantNumeric: "tabular-nums" }}>{m.available ? fmt(m.value) : "—"}</div>
+      <div style={{ fontFamily: serif, fontSize: 26, fontWeight: 600, marginTop: 4, color: !m.available ? C.textMuted : m.value < 0 ? C.red : C.text, fontVariantNumeric: "tabular-nums" }}>{m.available ? fmt(m.value) : "—"}</div>
       <div style={{ fontSize: 11, color: C.textMuted, marginTop: 4, lineHeight: 1.45 }}>{m.available ? (sub || m.note || "") : m.reason}</div>
       <div style={{ marginTop: 6 }}><Prov kind={m.available ? m.kind : null} /></div>
     </div>
@@ -536,7 +536,7 @@ export default function FinancialSnapshot() {
 
           {state.loading && <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
           {state.missing && <div style={{ color: C.textSub, fontSize: 13 }}>The financial overview isn't available on this database yet.</div>}
-          {state.error && <div style={{ color: "#D27C7C", fontSize: 13 }}>{state.error}</div>}
+          {state.error && <div style={{ color: C.red, fontSize: 13 }}>{state.error}</div>}
 
           {model && sel && (
             <PropertyDetail row={sel} periodLabel={periodLabel} onBack={back}
