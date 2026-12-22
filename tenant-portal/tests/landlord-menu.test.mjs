@@ -1,4 +1,4 @@
-// Landlord menu clean-up (2026-12-21): six main pages; every other landlord page sits under one of them.
+// Landlord menu clean-up (2026-12-21) and the slim rail (2026-12-22): eight main pages as icons; every other landlord page sits under one of them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -9,8 +9,9 @@ const nav = /export const NAV = \[\n([\s\S]*?)\n\];/.exec(layout)[1];
 const top = [...nav.matchAll(/^  \{ label: "([^"]+)",\s+path: "([^"]+)"/gm)].map((m) => m[1]);
 const paths = [...nav.matchAll(/path: "([^"]+)"/g)].map((m) => m[1]);
 
-test("the sidebar has six main pages, in daily-use order", () => {
-  assert.deepEqual(top, ["Home", "Messages", "Maintenance", "Tenants", "Money", "Settings"]);
+test("the rail has eight main pages, in daily-use order, each with an icon", () => {
+  assert.deepEqual(top, ["Home", "Messages", "Maintenance", "Tenants", "Properties", "Leasing", "Money", "Settings"]);
+  assert.equal([...nav.matchAll(/icon: [A-Z]\w+/g)].length, paths.length);
 });
 
 const hidden = JSON.parse(/export const HIDDEN_PAGES = (\[[^\]]*\]);/.exec(layout)[1]);

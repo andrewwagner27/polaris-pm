@@ -8,7 +8,7 @@ import { VALUE_SOURCES, loanPayment, fmtMoney, dollarsToCents, centsToDollars } 
 // property_loans and ownership_entities.managed_for_client, under the existing landlord-only RLS.
 
 import { C, font } from "./lib/financialTheme";
-const field = { width: "100%", padding: "9px 11px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", fontFamily: font, colorScheme: "dark", boxSizing: "border-box" };
+const field = { width: "100%", padding: "9px 11px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", fontFamily: font, colorScheme:C.scheme, boxSizing: "border-box" };
 export function Btn({ children, onClick, gold, danger, small, disabled }) {
   const color = danger ? C.red : gold ? C.gold : C.textSub;
   const border = danger ? "rgba(224,85,85,0.3)" : gold ? C.goldDim : C.border;

@@ -6,11 +6,8 @@ import { useScope, selectStyle } from "./lib/useScope";
 import {
   CHARGE_CATEGORIES, COLLECTION_STATUS, collectionsCSV, collectionsTotals, filterCollections, fmtCents, parseDollarsToCents, todayNY,
 } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:"#0B0D10", surface:"#15191F", raised:"#1C2129", border:"#303640", text:"#F5F2EB", textSub:"#B7BBC4", textMuted:"#9298A3",
-  gold:"#C9A968", goldDim:"#6B4F24", green:"#72B02A", red:"#F07070", amber:"#F0A430", blue:"#6AAEF0",
-};
 const th = (right) => ({ fontSize:12,fontWeight:600,color:C.textSub,padding:"9px 12px",textAlign:right?"right":"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap" });
 const td = (right, color, bold) => ({ fontSize:13,color:color||(bold?C.text:C.textSub),fontWeight:bold?600:400,padding:"10px 12px",borderBottom:`1px solid ${C.border}`,textAlign:right?"right":"left",fontVariantNumeric:"tabular-nums",verticalAlign:"top" });
 const btn = (gold) => ({ background:"transparent",border:`1px solid ${gold?C.goldDim:C.border}`,color:gold?C.gold:C.textSub,fontSize:11,padding:"4px 9px",borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)",whiteSpace:"nowrap" });

@@ -5,11 +5,8 @@ import { useScope, selectStyle } from "./lib/useScope";
 import {
   balanceSheetModel, balanceSheetCSV, trialBalanceModel, trialBalanceCSV, balanceTotals, fmtCents, todayNY,
 } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:"#0B0D10", surface:"#15191F", raised:"#1C2129", border:"#303640", text:"#F5F2EB", textSub:"#B7BBC4", textMuted:"#9298A3",
-  gold:"#C9A968", green:"#72B02A", red:"#F07070", amber:"#F0A430", blue:"#6AAEF0",
-};
 const th = (right) => ({ fontSize:12,fontWeight:600,color:C.textSub,padding:"10px 16px",textAlign:right?"right":"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap" });
 const td = (right, bold, color, indent) => ({ fontSize:13,color:color||(bold?C.text:C.textSub),fontWeight:bold?600:400,padding:`10px 16px 10px ${indent?32:16}px`,borderBottom:`1px solid ${C.border}`,textAlign:right?"right":"left",fontVariantNumeric:"tabular-nums" });
 const Ghost = ({ children, onClick, disabled }) => <button onClick={onClick} disabled={disabled} style={{ background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:12,fontWeight:500,padding:"7px 14px",borderRadius:7,cursor:disabled?"default":"pointer",fontFamily:"var(--m-font)",opacity:disabled?0.5:1 }}>{children}</button>;

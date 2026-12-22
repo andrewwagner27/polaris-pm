@@ -1,10 +1,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { PAYMENT_CATEGORIES, fmtCents, centsToDecimal, openByCategory } from "./lib/accounting";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  raised:"#1C2129", border:"#303640", text:"#F5F2EB", textSub:"#B7BBC4", textMuted:"#9298A3", gold:"#C9A968",
-};
 const field = { width:"100%",padding:"9px 11px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:7,background:C.raised,color:C.text,outline:"none",fontFamily:"var(--m-font)" };
 const labelStyle = { fontSize:12,fontWeight:600,color:C.textSub,marginBottom:5,};
 

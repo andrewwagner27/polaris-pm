@@ -16,7 +16,7 @@ import KnowledgePanel from "./agent/KnowledgePanel";
 // escalations and emergencies; an unknown outcome is shown as not confirmed, never as emailed.
 function NotifyBadge({ log }) {
   if (!isEscalationRow(log)) return null;
-  const st = notifyStatusLabel(log);
+  const label = notifyStatusLabel(log), st = { ...label, color: C[label.tone] };
   const err = notifyError(log);
   const smsText = smsStatusText(log);
   return (

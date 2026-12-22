@@ -3,12 +3,9 @@ import { supabase } from "./supabase";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
 import { fmtCents, todayNY } from "./lib/accounting";
 import { REQUEST_STATUS, SORTS, addMonths, fetchRequests, filterRequests, focusMonth, matchesStatus, monthLabel, rentBreakdown, requestTotals, unitsWithoutRent } from "./lib/rentRequests";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  surface:"#15191F", raised:"#1C2129", border:"#262B33", text:"#F5F2EB", textSub:"#B7BBC4", gold:"#C9A968", goldDim:"#6B4F24",
-  blue:"#6AAEF0", green:"#72B02A", red:"#F07070", amber:"#F0A430", muted:"#B7BBC4",
-};
-const control = { minHeight:40,padding:"0 12px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:8,background:C.surface,color:C.text,fontFamily:"var(--m-font)",colorScheme:"dark",maxWidth:"100%" };
+const control = { minHeight:40,padding:"0 12px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:8,background:C.surface,color:C.text,fontFamily:"var(--m-font)",colorScheme:C.scheme,maxWidth:"100%" };
 const cell = { padding:"12px 16px",fontSize:13,color:C.textSub,borderBottom:`1px solid ${C.border}`,textAlign:"left" };
 const head = { ...cell,fontSize:12,fontWeight:600,background:C.raised,whiteSpace:"nowrap" };
 const money = { fontVariantNumeric:"tabular-nums" };

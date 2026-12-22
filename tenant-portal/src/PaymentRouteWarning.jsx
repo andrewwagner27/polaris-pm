@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { supabase } from "./supabase";
+import { C } from "./lib/landlordTheme";
 
-const C = { red:"#F07070", text:"#F5F2EB", textSub:"#B7BBC4", gold:"#C9A968" };
 
 const PROBLEM = {
   no_owner_email:      "no owner email on the property",

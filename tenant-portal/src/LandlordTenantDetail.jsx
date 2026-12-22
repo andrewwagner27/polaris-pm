@@ -14,43 +14,29 @@ import TenantLedger from "./TenantLedger";
 import { fetchLandlordBalances, effectiveStanding, pendingByObligation, standingDisplay } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
 import LeaseHousehold from "./LeaseHousehold";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const STATUS = {
-  current:     { label:"Current",     color:"#72B02A", bg:"rgba(114,176,42,0.13)"  },
-  pending:     { label:"Pending",     color:"#F0A430", bg:"rgba(240,164,48,0.13)"  },
-  late:        { label:"Late",        color:"#F07070", bg:"rgba(224,85,85,0.13)"   },
-  paid:        { label:"Paid",        color:"#72B02A", bg:"rgba(114,176,42,0.13)"  },
-  upcoming:    { label:"Upcoming",    color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
-  failed:      { label:"Failed",      color:"#F07070", bg:"rgba(224,85,85,0.13)"   },
-  in_progress: { label:"In Progress", color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
-  resolved:    { label:"Resolved",    color:"#72B02A", bg:"rgba(114,176,42,0.13)"  },
-  open:        { label:"Open",        color:"#F0A430", bg:"rgba(240,164,48,0.13)"  },
+  current:     { label:"Current",     color:C.green, bg:"rgba(114,176,42,0.13)"  },
+  pending:     { label:"Pending",     color:C.amber, bg:"rgba(240,164,48,0.13)"  },
+  late:        { label:"Late",        color:C.red, bg:"rgba(224,85,85,0.13)"   },
+  paid:        { label:"Paid",        color:C.green, bg:"rgba(114,176,42,0.13)"  },
+  upcoming:    { label:"Upcoming",    color:C.blue, bg:"rgba(74,154,232,0.13)"  },
+  failed:      { label:"Failed",      color:C.red, bg:"rgba(224,85,85,0.13)"   },
+  in_progress: { label:"In Progress", color:C.blue, bg:"rgba(74,154,232,0.13)"  },
+  resolved:    { label:"Resolved",    color:C.green, bg:"rgba(114,176,42,0.13)"  },
+  open:        { label:"Open",        color:C.amber, bg:"rgba(240,164,48,0.13)"  },
   // Tenant standing (receivables ledger only; see rentStanding in lib/tenantFinancials)
-  owes:        { label:"Balance due",         color:"#F07070", bg:"rgba(224,85,85,0.13)"   },
-  credit:      { label:"Credit",              color:"#72B02A", bg:"rgba(114,176,42,0.13)"  },
-  untracked:   { label:"Balance not tracked", color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
-  processing:  { label:"Payment processing",  color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
-  balance_loading:     { label:"Loading balance…",     color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
-  balance_unavailable: { label:"Balance unavailable",  color:"#F0A430", bg:"rgba(240,164,48,0.13)"  },
-  priority_high:   { label:"High priority", color:"#F07070", bg:"rgba(224,85,85,0.13)"  },
-  priority_normal: { label:"Normal",        color:"#6AAEF0", bg:"rgba(74,154,232,0.13)"  },
-  archived:    { label:"Past tenant",         color:"#B7BBC4", bg:"rgba(144,149,160,0.13)" },
+  owes:        { label:"Balance due",         color:C.red, bg:"rgba(224,85,85,0.13)"   },
+  credit:      { label:"Credit",              color:C.green, bg:"rgba(114,176,42,0.13)"  },
+  untracked:   { label:"Balance not tracked", color:C.textSub, bg:"rgba(144,149,160,0.13)" },
+  processing:  { label:"Payment processing",  color:C.blue, bg:"rgba(74,154,232,0.13)"  },
+  balance_loading:     { label:"Loading balance…",     color:C.textSub, bg:"rgba(144,149,160,0.13)" },
+  balance_unavailable: { label:"Balance unavailable",  color:C.amber, bg:"rgba(240,164,48,0.13)"  },
+  priority_high:   { label:"High priority", color:C.red, bg:"rgba(224,85,85,0.13)"  },
+  priority_normal: { label:"Normal",        color:C.blue, bg:"rgba(74,154,232,0.13)"  },
+  archived:    { label:"Past tenant",         color:C.textSub, bg:"rgba(144,149,160,0.13)" },
 };
 
 const TABS = ["Overview","Ledger","Payments","Recurring","Maintenance","Lease","Notes"];
@@ -85,7 +71,7 @@ function GhostBtn({ children, onClick, disabled, small }) {
   return (
     <button className="m-touch-min" onClick={onClick} disabled={disabled}
       style={{ background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:small?11:12,fontWeight:500,padding:small?"5px 10px":"7px 14px",borderRadius:7,cursor:"pointer",fontFamily:"var(--m-font)",transition:"all 0.15s",whiteSpace:"nowrap",opacity:disabled?0.6:1 }}
-      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor="#353A44"; }}
+      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor=C.borderStrong; }}
       onMouseOut={e=>{ e.currentTarget.style.color=C.textSub; e.currentTarget.style.borderColor=C.border; }}
     >{children}</button>
   );

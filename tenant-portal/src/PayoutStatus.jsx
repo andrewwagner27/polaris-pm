@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { functionErrorMessage } from "./lib/functionError";
 import { payoutSummary } from "./lib/payoutSummary";
+import { C } from "./lib/landlordTheme";
 
-const C = { text: "#F5F2EB", sub: "#B7BBC4", gold: "#C9A968", border: "#303640", warn: "#F0A430" };
 const usd = (cents) => `$${((cents || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })}`;
 
 // Read-only view of the Stripe account that receives rent: what is waiting, which bank it goes to, what is blocking it.
@@ -31,12 +31,12 @@ export default function PayoutStatus({ landlordId }) {
 
   const summary = status && payoutSummary(status);
   return (
-    <section aria-label="Payout status" style={{ marginTop: 16, padding: 16, border: `1px solid ${C.border}`, borderRadius: 10, color: C.sub, fontSize: 13, lineHeight: 1.6 }}>
+    <section aria-label="Payout status" style={{ marginTop: 16, padding: 16, border: `1px solid ${C.border}`, borderRadius: 10, color: C.textSub, fontSize: 13, lineHeight: 1.6 }}>
       <strong style={{ color: C.text, fontSize: 14 }}>Payouts to your bank</strong>
       {!status && !error && <p role="status">Checking with Stripe…</p>}
-      {error && <p role="alert" style={{ color: C.warn }}>Couldn’t check payouts: {error}</p>}
+      {error && <p role="alert" style={{ color: C.amber }}>Couldn’t check payouts: {error}</p>}
       {summary && <>
-        <p style={{ color: summary.ok ? C.sub : C.warn, margin: "8px 0" }}>{summary.message}</p>
+        <p style={{ color: summary.ok ? C.textSub : C.amber, margin: "8px 0" }}>{summary.message}</p>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 28px", fontVariantNumeric: "tabular-nums" }}>
           <span>Ready to pay out: <b style={{ color: C.text, fontWeight: 600 }}>{usd(status.available_cents)}</b></span>
           <span>Still clearing: <b style={{ color: C.text, fontWeight: 600 }}>{usd(status.pending_cents)}</b></span>
@@ -44,7 +44,7 @@ export default function PayoutStatus({ landlordId }) {
         </div>
       </>}
       <button type="button" onClick={open} disabled={opening || !landlordId}
-        style={{ marginTop: 12, minHeight: 44, padding: "0 16px", background: "transparent", color: C.gold, border: "1px solid #514635", borderRadius: 8, fontWeight: 600, cursor: "pointer" }}>
+        style={{ marginTop: 12, minHeight: 44, padding: "0 16px", background: "transparent", color: C.gold, border: `1px solid ${C.borderStrong}`, borderRadius: 8, fontWeight: 600, cursor: "pointer" }}>
         {opening ? "Opening Stripe…" : "Open my payout account"}
       </button>
     </section>

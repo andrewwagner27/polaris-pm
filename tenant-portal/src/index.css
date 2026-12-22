@@ -24,6 +24,14 @@
 }
 /* The document's own scrollbar follows the portal on screen (no bright native bar on the dark portal). */
 html:has(.l-shell) { color-scheme: dark; }
+/* Landlord portal, warm light (src/lib/landlordTheme.js). Shared buttons read the --m-primary/link/danger values. */
+.l-light {
+  --m-bg: #F6F5F1; --m-surface: #FFFFFF; --m-raised: #F1EFEA; --m-border: #E9E5DD; --m-border-strong: #CFC9BD;
+  --m-shadow-card: 0 1px 2px rgba(24,22,19,0.04), 0 4px 16px rgba(24,22,19,0.03);
+  --m-primary: #181613; --m-on-primary: #FFFFFF; --m-link: #181613; --m-danger: #BE123C;
+}
+html:has(.l-light) { color-scheme: light; --m-sb-thumb: #CFC8BB; --m-sb-thumb-hover: #B5AD9F; background: #F6F5F1; }
+html:has(.l-light) body, html:has(.l-light) #root { background: #F6F5F1; }
 html:has(.t-light) { color-scheme: light; --m-sb-thumb: #CFC8BB; --m-sb-thumb-hover: #B5AD9F; background: #F5F3EE; }
 
 html, body, #root {
@@ -75,7 +83,7 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 /* Form-field outlines stay visible now that dividers are softer (dividers are decoration, field edges are not). */
 /* Inline styles set the field borders, so this needs !important; error states (aria-invalid or a red inline border)
    and focused fields keep their own colour. */
-:is(.l-shell, .t-light) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea, select):not(:focus):not([aria-invalid="true"]):not([style*="rgb(240, 112, 112)"]):not([style*="rgb(185, 28, 28)"]):not([style*="rgb(224, 85, 85)"]) { border-color: var(--m-border-strong) !important; }
+:is(.l-shell, .t-light) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]), textarea, select):not(:focus):not([aria-invalid="true"]):not([style*="rgb(240, 112, 112)"]):not([style*="rgb(185, 28, 28)"]):not([style*="rgb(224, 85, 85)"]):not([style*="rgb(190, 18, 60)"]) { border-color: var(--m-border-strong) !important; }
 
 /* ── Viewport-fitted app shell (Messages) ──────────────────────────────────────────────────────────────────
    The whole shell is pinned to the screen and never scrolls; only the conversation list and the message history do.
@@ -111,6 +119,8 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 .m-btn-small { min-height: 34px; padding: 0 12px; font-size: 12px; }
 .m-btn-ghost { background: transparent; color: #C9A968; border-color: #303640; }
 .t-light .m-btn-ghost { color: #7A5C12; border-color: #E4E1DA; }
+.l-light .m-btn-primary:hover:not(:disabled) { filter: brightness(1.35); }
+.l-light .m-btn-ghost:hover:not(:disabled) { background: rgba(24,22,19,0.05); }
 .m-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
 .m-btn-ghost:hover:not(:disabled) { background: rgba(201,169,104,0.08); }
 .m-btn:disabled { cursor: not-allowed; opacity: 0.55; }
@@ -119,10 +129,12 @@ table, .m-num, time { font-variant-numeric: tabular-nums; }
 /* Keyboard focus: always visible, never on mouse click. Gold on dark, deep gold on the light tenant portal. */
 :focus-visible { outline: 2px solid #C9A968; outline-offset: 2px; }
 .t-light :focus-visible { outline-color: #7A5C12; }
+.l-light :focus-visible { outline-color: #181613; }
 :focus:not(:focus-visible) { outline: none; }
 
 /* Placeholders and disabled fields keep AA contrast (were browser default ~#757575 on #1C2129: 3.6:1). */
 .l-shell input::placeholder, .l-shell textarea::placeholder { color: #9298A3; opacity: 1; }
+.l-light input::placeholder, .l-light textarea::placeholder { color: #6B665E; opacity: 1; }
 .t-light input::placeholder, .t-light textarea::placeholder { color: #6B6B73; opacity: 1; }
 
 /* Responsive helpers used by the management screens. */

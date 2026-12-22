@@ -9,35 +9,21 @@ import { A3_ENABLED } from "./lib/release";
 import { BalanceSheet, TrialBalance } from "./FinancialPosition";
 import { fetchLandlordBalances, rentStanding } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
+import { C } from "./lib/landlordTheme";
 
 // ─── Modus tokens ──────────────────────────────────────────────────────────
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const STATUS = {
-  paid:    { label: "Paid",    color: "#72B02A", bg: "rgba(114,176,42,0.13)" },
-  pending: { label: "Pending", color: "#F0A430", bg: "rgba(240,164,48,0.13)" },
-  late:    { label: "Late",    color: "#F07070", bg: "rgba(224,85,85,0.13)" },
-  vacant:  { label: "Vacant",  color: "#9298A3", bg: "rgba(92,98,112,0.15)" },
+  paid:    { label: "Paid",    color: C.green, bg: "rgba(114,176,42,0.13)" },
+  pending: { label: "Pending", color: C.amber, bg: "rgba(240,164,48,0.13)" },
+  late:    { label: "Late",    color: C.red, bg: "rgba(224,85,85,0.13)" },
+  vacant:  { label: "Vacant",  color: C.textMuted, bg: "rgba(92,98,112,0.15)" },
   // Tenant standing from the receivables ledger (lib/tenantFinancials rentStanding); never inferred from rent.
-  owes:      { label: "Balance due", color: "#F07070", bg: "rgba(224,85,85,0.13)" },
-  current:   { label: "Paid up",     color: "#72B02A", bg: "rgba(114,176,42,0.13)" },
-  credit:    { label: "Credit",      color: "#72B02A", bg: "rgba(114,176,42,0.13)" },
-  untracked: { label: "Not tracked", color: "#B7BBC4", bg: "rgba(144,149,160,0.13)" },
-  upcoming:  { label: "Upcoming",    color: "#6AAEF0", bg: "rgba(74,154,232,0.13)" },
+  owes:      { label: "Balance due", color: C.red, bg: "rgba(224,85,85,0.13)" },
+  current:   { label: "Paid up",     color: C.green, bg: "rgba(114,176,42,0.13)" },
+  credit:    { label: "Credit",      color: C.green, bg: "rgba(114,176,42,0.13)" },
+  untracked: { label: "Not tracked", color: C.textSub, bg: "rgba(144,149,160,0.13)" },
+  upcoming:  { label: "Upcoming",    color: C.blue, bg: "rgba(74,154,232,0.13)" },
 };
 
 // Balance text for exports and cells: a ledger balance in dollars, or "Not tracked" (never a fabricated $0 or debt).
@@ -81,7 +67,7 @@ function GhostBtn({ children, onClick, small }) {
       fontSize: small ? 11 : 12, fontWeight: 500, padding: small ? "5px 10px" : "7px 14px",
       borderRadius: 7, cursor: "pointer", fontFamily: "var(--m-font)", transition: "all 0.15s",
     }}
-      onMouseOver={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = "#353A44"; }}
+      onMouseOver={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = C.borderStrong; }}
       onMouseOut={e => { e.currentTarget.style.color = C.textSub; e.currentTarget.style.borderColor = C.border; }}
     >{children}</button>
   );
@@ -248,7 +234,7 @@ export default function LandlordReports() {
         
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
         body { background: ${C.bg}; }
-        .m-report-card:hover { border-color: #353A44 !important; }
+        .m-report-card:hover { border-color: ${C.borderStrong} !important; }
         .m-row:hover td { background: ${C.raised} !important; }
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
       `}</style>

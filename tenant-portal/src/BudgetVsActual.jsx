@@ -18,7 +18,7 @@ import {
 
 const serif = "var(--m-font)";
 const ACTUAL = "#B5893F", BUDGET = "#5A8FD6";   // validated pair (dataviz validator, dark surface #15191F)
-const GOOD = "#7FA35A", BAD = "#D27C7C";
+const GOOD = C.green, BAD = C.red;
 const card = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 14 };
 const selectStyle = { padding: "7px 10px", border: `1px solid ${C.border}`, borderRadius: 7, fontSize: 12, background: "transparent", color: C.textSub, outline: "none", fontFamily: font, cursor: "pointer" };
 const cellInput = { width: 74, padding: "6px 6px", fontSize: 12, textAlign: "right", border: `1px solid ${C.border}`, borderRadius: 6, background: C.raised, color: C.text, outline: "none", fontFamily: font, fontVariantNumeric: "tabular-nums" };
@@ -27,7 +27,7 @@ const CSS = `
   .ba-sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .ba-split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; align-items: start; }
   .ba-row { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)) 20px; gap: 12px; align-items: center; padding: 15px 22px; border-top: 1px solid ${C.border}; }
-  .ba-click { cursor: pointer; transition: background .15s; } .ba-click:hover { background: rgba(255,255,255,0.025); }
+  .ba-click { cursor: pointer; transition: background .15s; } .ba-click:hover { background: rgba(${C.veil},0.025); }
   .ba-num { text-align: right; font-variant-numeric: tabular-nums; font-size: 14px; }
   .ba-lbl { display: none; }
   .ba-cat { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 12px; padding: 10px 0; border-bottom: 1px solid ${C.border}; font-size: 13px; align-items: baseline; }
@@ -109,12 +109,12 @@ function TrendChart({ trend }) {
     <div ref={ref} style={{ position: "relative", width: "100%", minHeight: H, overflow: "hidden" }}>
       {w > 0 && (
         <svg width={w} height={H} role="img" aria-label="Net operating income by month, budget versus actual" style={{ display: "block" }} onMouseLeave={() => setHover(null)}>
-          {ticks.map((t) => <g key={t}><line x1={M.l} x2={w - M.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? "rgba(255,255,255,0.16)" : "rgba(255,255,255,0.05)"} /><text x={M.l - 10} y={y(t) + 4} textAnchor="end" fontSize="11" fill={C.textMuted} fontFamily={font}>{k(t)}</text></g>)}
+          {ticks.map((t) => <g key={t}><line x1={M.l} x2={w - M.r} y1={y(t)} y2={y(t)} stroke={t === 0 ? `rgba(${C.veil},0.16)` : `rgba(${C.veil},0.05)`} /><text x={M.l - 10} y={y(t) + 4} textAnchor="end" fontSize="11" fill={C.textMuted} fontFamily={font}>{k(t)}</text></g>)}
           {trend.map((m, i) => {
             const cx = M.l + gw * i + gw / 2;
             return (
               <g key={m.month}>
-                {hover === i && <rect x={M.l + gw * i + 1} y={M.t} width={gw - 2} height={ph} fill="rgba(255,255,255,0.035)" rx="4" />}
+                {hover === i && <rect x={M.l + gw * i + 1} y={M.t} width={gw - 2} height={ph} fill={`rgba(${C.veil},0.035)`} rx="4" />}
                 {bar(cx - bw - 1, m.budget, BUDGET)}
                 {m.actual != null && bar(cx + 1, m.actual, ACTUAL, m.partial)}
                 {(gw >= 30 || i % 2 === 0) && <text x={cx} y={H - 9} textAnchor="middle" fontSize="11" fill={C.textMuted} fontFamily={font}>{MONTHS[i]}</text>}
@@ -125,7 +125,7 @@ function TrendChart({ trend }) {
         </svg>
       )}
       {h && w > 0 && (
-        <div style={{ position: "absolute", top: 4, left: Math.min(Math.max(M.l + gw * hover + gw / 2 - 95, 0), w - 190), width: 190, pointerEvents: "none", background: "#0F1217", border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.text, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+        <div style={{ position: "absolute", top: 4, left: Math.min(Math.max(M.l + gw * hover + gw / 2 - 95, 0), w - 190), width: 190, pointerEvents: "none", background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "10px 12px", fontSize: 12, color: C.text, boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
           <div style={{ color: C.textSub, marginBottom: 6 }}>{MONTHS[h.month - 1]} NOI{h.partial ? " · month to date" : ""}</div>
           {(h.partial ? [["Budget (full month)", h.budget, BUDGET], ["Budget to date", h.budgetToDate, BUDGET], ["Actual to date", h.actual, ACTUAL]] : [["Budget", h.budget, BUDGET], ["Actual", h.actual, ACTUAL]]).map(([lab, v, c]) => (
             <div key={lab} style={{ display: "flex", justifyContent: "space-between", marginTop: 3 }}>

@@ -6,22 +6,8 @@ import LandlordLayout from "./LandlordLayout";
 import { getSignedStorageUrl } from "./storageUtils";
 import { escapeHtml, textToHtml } from "./lib/emailSafety";
 import { PrimaryBtn } from "./ui/Button";
+import { C } from "./lib/landlordTheme";
 
-const C = {
-  bg:       "#0B0D10",
-  surface:  "#15191F",
-  raised:   "#1C2129",
-  border:   "#262B33",
-  text:     "#F5F2EB",
-  textSub:  "#B7BBC4",
-  textMuted:"#9298A3",
-  gold:     "#C9A968",
-  goldDim:  "#6B4F24",
-  blue:     "#6AAEF0",
-  green:    "#72B02A",
-  red:      "#F07070",
-  amber:    "#F0A430",
-};
 
 const STATUS = {
   pending:  { label: "Pending",  color: C.amber, bg: `${C.amber}15` },
@@ -65,7 +51,7 @@ function GhostBtn({ children, onClick, small }) {
   return (
     <button className="m-touch-min" onClick={onClick}
       style={{ background:"transparent",border:`1px solid ${C.border}`,color:C.textSub,fontSize:small?11:13,fontWeight:500,padding:small?"5px 10px":"9px 18px",borderRadius:7,cursor:"pointer",fontFamily:"var(--m-font)",whiteSpace:"nowrap" }}
-      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor="#353A44"; }}
+      onMouseOver={e=>{ e.currentTarget.style.color=C.text; e.currentTarget.style.borderColor=C.borderStrong; }}
       onMouseOut={e=>{ e.currentTarget.style.color=C.textSub; e.currentTarget.style.borderColor=C.border; }}
     >{children}</button>
   );
