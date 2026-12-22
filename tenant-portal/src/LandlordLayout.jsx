@@ -33,6 +33,7 @@ export const NAV = [
   { label: "Money",       path: "/landlord/financials", children: [
     { label: "Overview",      path: "/landlord/snapshot" },
     { label: "Reports",       path: "/landlord/reports"  },
+    { label: "Insurance & taxes", path: "/landlord/bills" },
   ]},
   { label: "Settings",    path: "/landlord/settings" },
 ];

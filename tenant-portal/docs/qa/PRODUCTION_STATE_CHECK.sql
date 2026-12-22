@@ -57,6 +57,8 @@ select m.migration, m.applied from (values
      exists (select 1 from information_schema.columns where table_schema='public' and table_name='maintenance_requests' and column_name='vendor_pin_failures')),
   ('STAGED_20261221120000_lock_saved_banks',
      not has_table_privilege('authenticated', 'public.tenant_payment_methods', 'insert')),
+  ('STAGED_20261223010000_property_bills',
+     to_regclass('public.property_bills') is not null),
   ('STAGED_20261223000000_payments_landlord_only_writes',
      exists (select 1 from pg_trigger where tgname = 'payments_landlord_only_writes')),
   ('STAGED_20261221121000_cap_ticket_texts',
