@@ -1,5 +1,7 @@
 # Modus PM release manifest: PR #14 (feature freeze, 2026-12-07)
 
+> **Superseded (2026-12-22).** PR #14 and everything after it, through #63, are merged and deployed. For what is live, and the read-only check of which migrations production has, see `PRODUCTION_STATE.md`. This page is kept as the record of the PR #14 release.
+
 Status: **ready for owner review. Nothing has been merged, deployed or applied.** Production was not reachable from the
 environment that prepared this release, so every statement below about production is a check for the owner to run.
 
