@@ -19,7 +19,7 @@ test("a ticket resolved without a resolved date still counts in its month", () =
 
 test("resolving a ticket records when, and logging a cost leaves the dates alone", () => {
   assert.match(page, /resolved_at: newStatus === "resolved" \? now : null/);
-  assert.match(page, /\.update\(\{ cost \}\)\.eq\("id", id\)/);
+  assert.match(page, /from\("maintenance_private"\)\.upsert\(\[\{ request_id: id, cost,/);
 });
 
 test("every ticket is waiting on exactly one side", () => {

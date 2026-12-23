@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { ArrowRight, Check, ChevronDown, Download, MessageSquare, Phone, Search, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "./supabase";
-import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivate } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import AssignVendorModal from "./AssignVendorModal";
 import { notifyTicketStatusUpdate, notifyTenantNewComment, notifyVendorApproved, notifyVendorMoreWork } from "./notifications";
@@ -22,12 +22,12 @@ registerPreload("landlord", ({ propertyId }) => preloadScoped("maintenance", loa
 async function loadTickets(propertyId) {
   const scoped = propertyId !== ALL;
   let q = supabase.from("maintenance_requests")
-    .select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name, address, city, state)), tenants(name, phone)`)
+    .select(`${STAFF_TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name, address, city, state)), tenants(name, phone)`)
     .order("created_at", { ascending: false });
   if (scoped) q = q.eq("units.property_id", propertyId);
   const [{ data, error }, { data: vendors }] = await Promise.all([q, supabase.from("vendors").select("name, phone, property_id, active")]);
   if (error) throw new Error(error.message);
-  return { tickets: data || [], vendors: vendors || [] };
+  return { tickets: (data || []).map(withPrivate), vendors: vendors || [] };
 }
 
 
@@ -527,11 +527,13 @@ export default function LandlordMaintenance() {
     if (selected?.id === ticket.id) setSelected(prev => ({ ...prev, status: "resolved" }));
 
     // Re-fetch ticket fresh to get latest vendor_email and invoice data
-    const { data: freshTicket } = await supabase
+    const { data: freshRow } = await supabase
       .from("maintenance_requests")
-      .select(`${TICKET_COLUMNS}, units(property_id, properties(name))`)
+      .select(`${STAFF_TICKET_COLUMNS}, units(property_id, properties(name))`)
       .eq("id", ticket.id)
       .single();
+
+    const freshTicket = withPrivate(freshRow);
 
     // Auto-log expense
     const invoiceAmount = freshTicket?.invoice_notes ? parseFloat(freshTicket.invoice_notes) : (freshTicket?.invoice_amount || freshTicket?.quote_amount || null);
@@ -587,7 +589,7 @@ export default function LandlordMaintenance() {
 
   // The ticket's own cost. updated_at is left alone: it stands in for the resolved date on older tickets.
   async function saveCost(id, cost) {
-    const { data, error } = await supabase.from("maintenance_requests").update({ cost }).eq("id", id).select("id");
+    const { data, error } = await supabase.from("maintenance_private").upsert([{ request_id: id, cost, updated_at: new Date().toISOString() }], { onConflict: "request_id" }).select("request_id");
     if (error || !data?.length) return true;
     setTickets(prev => prev.map(t => t.id === id ? { ...t, cost } : t));
     return false;

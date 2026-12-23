@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Wrench, Check, ArrowRight, TrendingUp, TrendingDown } from "lucide-react";
 import { supabase } from "./supabase";
-import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivateRows } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import JobHealth from "./JobHealth";
 import { MoneyReviewNotice } from "./MoneyReview";
@@ -25,7 +25,7 @@ async function loadDashboard(propertyId) {
     units:      supabase.from("units").select("id, property_id, unit_number, rent_amount"),
     tenants:    supabase.from("tenants").select(`id, name, email, unit_id, lease_start, lease_end, lease_end_action, insurance_expires, invite_sent_at, user_id, archived, units${scoped ? "!inner" : ""}(unit_number, property_id)`),
     payments:   supabase.from("payments").select(`id, amount_cents, amount, status, category, paid_at, created_at, voided_at, unit_id, lease_id, tenant_id, tenants(name), units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).is("voided_at", null).gte("created_at", new Date(Date.now() - 62 * 864e5).toISOString()),
-    tickets:    supabase.from("maintenance_requests").select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).neq("status", "resolved").order("created_at", { ascending: false }),
+    tickets:    supabase.from("maintenance_requests").select(`${STAFF_TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name))`).neq("status", "resolved").order("created_at", { ascending: false }),
     incidents:  supabase.from("incident_logs").select("id, category, status, created_at, property_id, details_json, properties(name), tenants(name)").neq("status", "resolved").order("created_at", { ascending: false }).limit(50),
     // Requests of the last 90 days, closed ones included: the weekly line and the average time to close.
     recentTickets: supabase.from("maintenance_requests").select(`id, title, category, status, created_at, resolved_at, units${scoped ? "!inner" : ""}(unit_number, property_id)`).gte("created_at", new Date(Date.now() - 90 * 864e5).toISOString()),
@@ -45,6 +45,7 @@ async function loadDashboard(propertyId) {
   // Only through this month: a credit set aside for a later month (rent paid ahead) must not count toward this one.
   const asOf = `${monthKey(new Date())}-${new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).getDate()}`;
   const charges = q.tenants.then((r) => fetchCharges(supabase, { tenants: (r.data || []).filter((t) => !t.archived), today, asOf })).catch(() => null);
+  q.tickets = q.tickets.then(withPrivateRows);
   const keys = Object.keys(q);
   const read = await Promise.all(keys.map((k) => q[k]));
   const out = {};

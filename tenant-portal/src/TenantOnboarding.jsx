@@ -213,18 +213,18 @@ export default function TenantOnboarding() {
         setLinkedTenantId(invitedTenantId);
 
         // Pre-load name and unit info
-        const { data:t } = await supabase
-          .from("tenants")
-          .select("name, phone, units(unit_number, properties(name, address, city, state))")
-          .eq("id", invitedTenantId)
-          .single();
+        const [{ data:t }, { data:buildings }] = await Promise.all([
+          supabase.from("tenants").select("name, phone, units(unit_number)").eq("id", invitedTenantId).single(),
+          supabase.rpc("my_building"),
+        ]);
+        const building = buildings?.[0];
 
         if (t?.name && !nameEdited.current) setFullName(v => v || t.name);
         if (t?.phone && !phoneEdited.current) setPhone(v => v || t.phone);
         if (t?.units) {
           setFoundProperty({
-            property: t.units.properties?.name || "—",
-            address:  `${t.units.properties?.address||""}, ${t.units.properties?.city||""} ${t.units.properties?.state||""}`,
+            property: building?.name || "—",
+            address:  `${building?.address||""}, ${building?.city||""} ${building?.state||""}`,
             unit:     t.units.unit_number || "—",
           });
         }

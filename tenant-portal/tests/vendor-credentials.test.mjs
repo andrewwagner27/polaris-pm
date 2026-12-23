@@ -12,10 +12,13 @@ const MIG = read("supabase/migrations/20261117000000_vendor_credentials_private.
 const SECRET = ["vendor_token", "vendor_pin", "vendor_phone", "vendor_email", "work_order_accepted_ip"];
 const cols = (s) => s.split(",").map((c) => c.trim()).filter(Boolean);
 
-test("the client column list is exactly the migration's SELECT grant, and excludes every secret", () => {
+// Kept in maintenance_private since STAGED_20261225000000: a page every tenant can use must not ask for them.
+const REPAIR_MONEY = ["cost", "nte_amount", "quote_amount", "quote_notes", "invoice_url", "invoice_notes", "invoice_amount", "receipts"];
+
+test("the client column list is the migration's SELECT grant without repair money, and excludes every secret", () => {
   const grant = MIG.match(/GRANT SELECT \(([\s\S]*?)\) ON public\.maintenance_requests TO authenticated/)[1];
-  assert.deepEqual(cols(TICKET_COLUMNS).sort(), cols(grant).sort());
-  for (const s of SECRET) assert.ok(!cols(TICKET_COLUMNS).includes(s), s);
+  assert.deepEqual(cols(TICKET_COLUMNS).sort(), cols(grant).filter((c) => !REPAIR_MONEY.includes(c)).sort());
+  for (const s of [...SECRET, ...REPAIR_MONEY]) assert.ok(!cols(TICKET_COLUMNS).includes(s), s);
 });
 test("migration: table SELECT revoked, insert guard for non-management clients, landlord-only RPC, transactional", () => {
   assert.match(MIG, /REVOKE SELECT ON public\.maintenance_requests FROM authenticated, anon;/);

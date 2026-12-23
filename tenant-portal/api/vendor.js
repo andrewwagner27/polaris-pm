@@ -18,6 +18,7 @@ import {
 import { sendEmail } from "./_lib/email.js";
 import { vendorQuoteSubmitted, vendorWorkCompleted } from "./_lib/maintenanceNotify.js";
 import { sweepCompletionFollowups } from "./_lib/maintenanceFollowup.js";
+import { TICKET_PRIVATE, withPrivate } from "../src/lib/maintenanceColumns.js";
 
 // ── vendor-ticket helpers ─────────────────────────────────────────────────
 
@@ -100,11 +101,12 @@ async function loadSessionTicket(req) {
   const result = verifyVendorSession(sessionFromRequest(req));
   if (!result.ok) throw new HttpError(401, "Vendor session invalid or expired", result.reason);
 
-  const { data: ticket } = await supabase
+  const { data } = await supabase
     .from("maintenance_requests")
-    .select("*")
+    .select(`*, ${TICKET_PRIVATE}`)
     .eq("id", result.claims.tid)
     .maybeSingle();
+  const ticket = withPrivate(data);
 
   if (!ticket || !ticket.vendor_token) throw new HttpError(401, "Vendor session invalid or expired", "revoked");
   if (!timingSafeEqualStr(hashVendorToken(ticket.vendor_token), result.claims.th)) {

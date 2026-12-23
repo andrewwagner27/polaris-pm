@@ -7,7 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { supabase, sessionUser } from "../supabase";
-import { TICKET_COLUMNS } from "./maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivateRows } from "./maintenanceColumns";
 import { buildAgenda, buildQueue, buildSummary, buildThreads, buildWorkspace, isClosed, approvalTurn, DAY } from "./managerWorkspace";
 
 const STORAGE_PREFIX = "modus.managerScope.v1:";
@@ -20,7 +20,7 @@ const SOURCES = {
   units:       () => supabase.from("units").select("id, property_id, unit_number, bedrooms, bathrooms, rent_amount").order("unit_number"),
   tenants:     () => supabase.from("tenants").select("id, user_id, unit_id, name, email, phone, status, archived, lease_start, lease_end, lease_end_action, rent_due_day, autopay_enabled, insurance_url, insurance_expires, emergency_contact_name, emergency_contact_phone, lease_document_url").order("name"),
   // Vendor phone/e-mail and links are server-only columns, so the shared safe column list is used.
-  tickets:     () => supabase.from("maintenance_requests").select(TICKET_COLUMNS).order("created_at", { ascending: false }).limit(500),
+  tickets:     () => supabase.from("maintenance_requests").select(STAFF_TICKET_COLUMNS).order("created_at", { ascending: false }).limit(500).then(withPrivateRows),
   messages:    () => supabase.from("messages").select("id, sender_id, recipient_id, tenant_id, body, created_at, agent_name, source").gte("created_at", since(180)).order("created_at", { ascending: false }).limit(1000),
   payments:    () => supabase.from("payments").select("id, tenant_id, unit_id, amount, amount_cents, status, category, due_date, paid_at, created_at, failure_reason, voided_at").gte("created_at", since(120)).order("created_at", { ascending: false }).limit(1000),
   inspections: () => supabase.from("inspections").select("id, tenant_id, inspection_date, status, tenant_signed_at, move_out_date, created_at").order("inspection_date", { ascending: false }).limit(200),

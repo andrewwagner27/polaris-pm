@@ -27,6 +27,7 @@ import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import * as T from "./notificationTemplates.js";
 import { ownerTopic, specialistFor } from "./ownerRouting.js";
 import { householdRecipients, isHouseholdMember } from "./householdRecipients.js";
+import { TICKET_PRIVATE, withPrivate } from "../../src/lib/maintenanceColumns.js";
 
 // Fire-and-forget landlord SMS; never throws, logs only real errors (not "disabled").
 async function landlordSms(body, env) {
@@ -65,11 +66,11 @@ export async function trustedNotes(db, ticketId) {
 async function loadTicket(db, ticketId) {
   ticketId = requireUuid(ticketId, "ticket_id");
   const { data, error } = await db.from("maintenance_requests")
-    .select("*, tenants(id, name, email, phone, user_id), units(unit_number, property_id, properties(name, approval_threshold))")
+    .select(`*, ${TICKET_PRIVATE}, tenants(id, name, email, phone, user_id), units(unit_number, property_id, properties(name, approval_threshold))`)
     .eq("id", ticketId).maybeSingle();
   if (error) throw new NotifyError(500, "Could not load the ticket");
   if (!data) throw new NotifyError(404, "Ticket not found");
-  return data;
+  return withPrivate(data);
 }
 
 const ticketView = (t) => ({

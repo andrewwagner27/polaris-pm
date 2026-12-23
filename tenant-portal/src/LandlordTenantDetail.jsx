@@ -5,7 +5,7 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import { lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
 import { dateOnly, displayName } from "./lib/tenantDisplay";
 import { DOT, TENANT_CSS, TenantHeader, TenantOverview, TenantTabs } from "./TenantProfileCards";
-import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivateRows } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
 import LandlordLayout from "./LandlordLayout";
@@ -722,7 +722,7 @@ function TenantDetail({ id }) {
     const [{ data:unitData },{ data:paymentsData, error:paymentsError },{ data:maintData },{ data:checklistData }] = await Promise.all([
       supabase.from("units").select("*, properties(*)").eq("id",tenantData.unit_id).single(),
       paymentsQuery,
-      supabase.from("maintenance_requests").select(TICKET_COLUMNS).eq("tenant_id",id).order("created_at",{ascending:false}),
+      supabase.from("maintenance_requests").select(STAFF_TICKET_COLUMNS).eq("tenant_id",id).order("created_at",{ascending:false}).then(withPrivateRows),
       supabase.from("move_in_checklist").select("*").eq("tenant_id",id).order("created_at",{ascending:true}),
     ]);
     setUnit(unitData||null);
