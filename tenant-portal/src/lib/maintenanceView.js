@@ -71,6 +71,50 @@ export function ageLabel(iso, now = new Date()) {
   return `${Math.floor(d / 7)} wk`;
 }
 
+// "3h ago", "2d ago", "just now".
+export function agoLabel(iso, now = new Date()) {
+  const age = ageLabel(iso, now);
+  return age === "—" || age === "just now" ? age : `${age.replace(" ", "")} ago`;
+}
+
+// Who a ticket is waiting on. Every ticket is in exactly one group: the cards, the row dots and the filters all use it.
+export function ticketGroup(t) {
+  if (t?.status === "resolved") return "resolved";
+  return nextAction(t)?.owner === "you" ? "you" : "contractor";
+}
+
+// When a ticket was resolved. Tickets closed in the landlord app before 2026-12-23 have no resolved date; the last
+// update (the closing itself, unless edited since) stands in, so they are still counted.
+export function resolvedOn(t) {
+  if (t?.status !== "resolved") return null;
+  const d = new Date(t.resolved_at || t.updated_at || NaN);
+  return Number.isFinite(+d) ? d : null;
+}
+
+// Tickets resolved in each of the last `months` calendar months, oldest first; the last one is the current month.
+export function resolvedByMonth(tickets, now = new Date(), months = 6) {
+  return Array.from({ length: months }, (_, i) => {
+    const m = new Date(now.getFullYear(), now.getMonth() - (months - 1 - i), 1);
+    const count = tickets.filter((t) => { const d = resolvedOn(t); return d && d.getFullYear() === m.getFullYear() && d.getMonth() === m.getMonth(); }).length;
+    return { label: m.toLocaleDateString("en-US", { month: "short" }), count };
+  });
+}
+
+const CATEGORY = { hvac: "HVAC", ac: "AC" };
+// "hvac" → "HVAC", "pest_control" → "Pest control"; "other" and blanks have no tag.
+export function categoryLabel(category) {
+  const c = String(category || "").trim().toLowerCase();
+  if (!c || c === "other") return "";
+  return CATEGORY[c] || (c[0].toUpperCase() + c.slice(1)).replace(/_/g, " ");
+}
+
+// What was typed for a cost → { ok, value }. Blank clears it.
+export function parseCost(text) {
+  const s = String(text ?? "").replace(/[$,\s]/g, "");
+  if (!s) return { ok: true, value: null };
+  return /^\d{1,7}(\.\d{1,2})?$/.test(s) ? { ok: true, value: Number(s) } : { ok: false, value: null };
+}
+
 // A tel: link only for a complete North American number (10 digits, or 11 starting with 1). Anything else — partial,
 // placeholder, letters, international without a known format — gets no call chip.
 export function telHref(phone) {
