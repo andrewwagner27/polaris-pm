@@ -28,6 +28,7 @@
 import { note, deliver, deliverToManagement, ownerNeeded, vendorEmailFor, NOTE_AUTHOR } from "./maintenanceNotify.js";
 import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import { contractorContacts } from "../../src/lib/vendorRouting.js";
+import { isAiPaused } from "./aiPause.js";
 import * as T from "./notificationTemplates.js";
 
 export const REMINDER_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -140,7 +141,8 @@ async function askTenant({ db, send, t, anchor, reason, reminder, retryDelayMs }
   const where = reason === "appt" ? "Your repair visit has passed" : "The contractor has marked your repair as complete";
   const body = `${reminder ? "Reminder: " : ""}${where} — "${t.title}". Is it fully fixed? You can just reply here, for example "Yes, it's fixed", "Nobody showed up" or "It's still leaking".`;
   const out = { portal: "skipped", email: "skipped" };
-  if (tenant?.user_id) {
+  if (tenant?.user_id && await isAiPaused(db, t.tenant_id)) out.portal = "paused";   // management has the conversation: email only
+  else if (tenant?.user_id) {
     const { error } = await db.from("messages").insert({ sender_id: null, recipient_id: tenant.user_id, tenant_id: t.tenant_id, body, read: false, agent_name: AI_NAME, agent_photo: null });
     out.portal = error ? "failed" : "sent";
     if (error) await note(db, t.id, `Follow-up portal message FAILED (${reminder ? "reminder" : "completion check"}): ${String(error.message || error).slice(0, 150)}.`);

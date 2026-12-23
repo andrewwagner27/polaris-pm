@@ -10,6 +10,9 @@ test("tenant names are shown in title case, and mixed case is left alone", () =>
   assert.equal(displayName("ann o'neil-smith"), "Ann O'Neil-Smith");
   assert.equal(displayName("Pat McDonald"), "Pat McDonald");
   assert.equal(displayName("JO de la cruz"), "JO De La Cruz");
+  assert.equal(displayName("amin and hannah"), "Amin and Hannah");
+  assert.equal(displayName("Amin And hannah"), "Amin and Hannah");
+  assert.equal(initialsOf("amin and hannah"), "AH");
   assert.equal(displayName(null), "");
   assert.equal(initialsOf("sample person"), "SP");
   assert.equal(initialsOf(""), "?");

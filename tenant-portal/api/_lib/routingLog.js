@@ -42,7 +42,8 @@ function agentContext(classification, { reply, humanRequested, knowledgeIds, wit
   return ctx;
 }
 
-export function buildRoutingLogRow({ classification, tenantId, messageId, ticketId, message, reply, humanRequested, knowledgeIds, withdrawnIds, claim }) {
+export function buildRoutingLogRow({ classification, tenantId, messageId, ticketId, message, reply, humanRequested, knowledgeIds, withdrawnIds, claim, paused = false }) {
+  const silent = paused && !reply;   // the assistant is paused for this conversation and said nothing
   return {
     message_id: messageId || null,
     tenant_id: tenantId,
@@ -50,13 +51,14 @@ export function buildRoutingLogRow({ classification, tenantId, messageId, ticket
     detected_category: classification.category,
     confidence_score: classification.confidence,
     urgency: classification.urgency,
-    action_taken: routingAction(classification),
-    auto_reply_sent: true,
+    action_taken: silent && !classification?.escalate_to_landlord ? "NO_ACTION" : routingAction(classification),
+    auto_reply_sent: !silent,
     ticket_created_id: ticketId,
     raw_message: message,
     raw_openai_response: {
       tier: classification.tier, category: classification.category,
       ...agentContext(classification, { reply, humanRequested, knowledgeIds, withdrawnIds, claim }),
+      ...(paused ? { ai_paused: true } : {}),
     },
   };
 }

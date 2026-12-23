@@ -261,11 +261,79 @@ describe("route: one AI run per message", () => {
   });
 });
 
+// ── Pause AI (api/_lib/aiPause.js, STAGED_20261224000000): management has taken over the conversation ──
+describe("route: a paused conversation", () => {
+  const pause = () => { db.ai_pauses = [{ tenant_id: T }]; };
+  const inLease = () => { db.messages[0].lease_id = "lease-1"; };
+
+  test("the assistant is not asked and writes nothing; the message is logged and finished", async () => {
+    pause(); inLease();
+    const r = await call("When is the plumber coming?");
+    assert.equal(r.code, 200);
+    assert.deepEqual([r.body.paused, r.body.replied, r.body.escalated], [true, false, false]);
+    assert.equal(openaiCalls, 0);
+    assert.equal(aiReplies().length, 0);
+    assert.equal(resend.calls.length, 0, "the owner's text for a message to management comes from the database");
+    const row = db.ai_routing_logs[0];
+    assert.deepEqual([row.action_taken, row.auto_reply_sent, row.raw_openai_response.ai_paused], ["NO_ACTION", false, true]);
+    assert.ok(db.ai_message_claims[0].completed_at, "never answered later");
+    db.ai_pauses = [];
+    assert.equal((await call("When is the plumber coming?")).body.duplicate, true);
+    assert.equal(aiReplies().length, 0, "turning the AI back on doesn't answer old messages");
+  });
+
+  test("a private question still reaches management by email, without a reply", async () => {
+    pause();
+    const r = await call("Can I paint my room?");
+    assert.equal(r.body.escalated, true);
+    assert.equal(aiReplies().length, 0);
+    assert.equal(resend.calls.length, 1);
+  });
+
+  test("life safety: the fixed 911 guidance is sent and management is alerted, without the model", async () => {
+    pause(); inLease();
+    const r = await call("I smell gas in the kitchen");
+    assert.deepEqual([r.body.replied, r.body.escalated], [true, true]);
+    assert.equal(openaiCalls, 0);
+    assert.equal(aiReplies().length, 1);
+    assert.match(aiReplies()[0].body, /911/);
+    assert.equal(db.ai_routing_logs[0].action_taken, "ESCALATE_LANDLORD");
+    assert.equal(resend.calls.length, 1);
+  });
+
+  test("paused while the assistant is thinking: its answer is dropped", async () => {
+    inLease();
+    let open; openaiGate = new Promise((r) => { open = r; });
+    const run = call();
+    await new Promise((r) => setTimeout(r, 20));
+    pause(); open();
+    assert.equal((await run).body.paused, true);
+    assert.equal(openaiCalls, 1);
+    assert.equal(aiReplies().length, 0);
+    assert.equal(db.ai_routing_logs.length, 1);
+  });
+
+  test("someone else's pause changes nothing", async () => {
+    db.ai_pauses = [{ tenant_id: "another-tenant" }];
+    await call();
+    assert.equal(aiReplies().length, 1);
+  });
+
+  test("isAiPaused: a missing table or a failing read means the tenant is answered", async () => {
+    const { isAiPaused } = await import("../api/_lib/aiPause.js");
+    const dbWith = (result) => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: result }) }) }) });
+    assert.equal(await isAiPaused(dbWith(async () => ({ data: null, error: { code: "PGRST205" } })), T), false);
+    const orig = console.error; console.error = () => {};
+    try { assert.equal(await isAiPaused(dbWith(async () => { throw new Error("down"); }), T), false); } finally { console.error = orig; }
+    assert.equal(await isAiPaused(dbWith(async () => ({ data: { tenant_id: T }, error: null })), T), true);
+  });
+});
+
 describe("tenant page and migration", () => {
   const screen = readFileSync(new URL("../src/MessagingScreen.jsx", import.meta.url), "utf8");
   const mig = readFileSync(new URL("../supabase/migrations/20261114120000_ai_message_claims.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
   test("a 202 (another request is answering) is not shown as an error; the page keeps polling for the reply and never retries", () => {
-    assert.match(screen, /\.then\(res => \{ if \(!res\.ok\) setAssistantIssue\(true\); \}\)/, "202 is res.ok → no error banner");
+    assert.match(screen, /\.then\(res => \{ if \(!res\.ok\) setAssistantIssue\(true\);/, "202 is res.ok → no error banner");
     assert.match(screen, /setInterval\(fetchMessages, 2000\)/);
     assert.equal((screen.match(/fetch\("\/api\/classify-and-route"/g) || []).length, 1, "one call, no retry loop");
   });

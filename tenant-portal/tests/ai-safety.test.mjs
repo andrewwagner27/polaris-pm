@@ -88,7 +88,7 @@ describe("2. no automatic violation notices; complaints go to a human", () => {
       assert.match(ins, /recipient_id: tenant\?\.user_id/);
       assert.match(ins, /tenant_id: tenant(_id|Id)\b/);
     }
-    assert.match(api, /if \(!replyAttempted\) \{\s*const \{ error \} = await db\.from\("messages"\)\.insert\(/, "the fail-safe reply is written only when no reply was attempted");
+    assert.match(api, /if \(!replyAttempted && mayReply\) \{\s*const \{ error \} = await db\.from\("messages"\)\.insert\(/, "the fail-safe reply is written only when no reply was attempted");
   });
   test("incidents are recorded as open (never notice_sent), with an exact unit match", () => {
     assert.match(api, /status: "open"/);
