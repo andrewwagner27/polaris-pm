@@ -1,10 +1,14 @@
 import { useState, useEffect } from "react";
 import { supabase } from "./supabase";
 import {
-  PERIOD_PRESETS, SCOPES, EXCEPTION_TEXT, PAYMENT_CATEGORIES, paidAtFromDate, periodRange, todayNY, buildStatement, statementRows,
-  statementCSV, transactionsCSV, fmtCents, comparisonRange, comparisonRows, comparisonCSV, fmtPct,
+  PERIOD_PRESETS, EXCEPTION_TEXT, PAYMENT_CATEGORIES, paidAtFromDate, periodRange, todayNY, buildStatement, statementRows,
+  transactionsCSV, fmtCents, comparisonRange, comparisonRows, fmtPct,
 } from "./lib/accounting";
 import { C } from "./lib/landlordTheme";
+import { ExportButtons, PageSelect } from "./ReportTable";
+import { ScopeSelects } from "./ScopeFilter";
+import { useScope } from "./lib/useScope";
+import { fmtDay } from "./lib/reports";
 
 
 const selectStyle = { padding: "7px 12px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" };
@@ -27,7 +31,7 @@ function download(name, text) {
 }
 
 function TH({ children, right }) {
-  return <th style={{ fontSize:12, fontWeight: 600, color: C.textSub, padding: "10px 16px", textAlign: right ? "right" : "left", borderBottom: `1px solid ${C.border}`, background: C.raised, whiteSpace: "nowrap" }}>{children}</th>;
+  return <th style={{ fontSize:12, fontWeight: 500, color: C.textMuted, padding: "10px 16px", textAlign: right ? "right" : "left", borderBottom: `1px solid ${C.hairline}`, background: C.surface, whiteSpace: "nowrap" }}>{children}</th>;
 }
 function TD({ children, right, bold, color, indent }) {
   return <td style={{ fontSize: 13, color: color || (bold ? C.text : C.textSub), fontWeight: bold ? 600 : 400, padding: `10px 16px 10px ${indent ? 32 : 16}px`, borderBottom: `1px solid ${C.border}`, textAlign: right ? "right" : "left", fontVariantNumeric: "tabular-nums" }}>{children}</td>;
@@ -35,14 +39,12 @@ function TD({ children, right, bold, color, indent }) {
 
 const slug = (s) => String(s).replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
-export default function IncomeStatement({ properties }) {
+export default function IncomeStatement({ properties, propertyId, scopeName }) {
   const today = todayNY();
   const [preset, setPreset]   = useState("ytd");
   const [range, setRange]     = useState(periodRange("ytd", today));
-  const [scope, setScope]     = useState("portfolio");
-  const [scopeId, setScopeId] = useState("");
-  const [owners, setOwners]   = useState([]);
-  const [books, setBooks]     = useState([]);
+  const s = useScope(propertyId);
+  const { scope, scopeId, ready: scopeReady } = s;
   const [result, setResult]   = useState({ key: null, model: null, error: "" });
   const [compare, setCompare] = useState("none");
   const [cmpResult, setCmpResult] = useState({ key: null, model: null });
@@ -54,16 +56,7 @@ export default function IncomeStatement({ properties }) {
   const [rev, setRev]               = useState(0);      // bumped after a classification so everything reloads
   const [fix, setFix]               = useState(null);   // { id, code, category, unit_id, saving, error }
 
-  useEffect(() => {
-    (async () => {
-      const [{ data: o }, { data: b }, { data: u }] = await Promise.all([
-        supabase.from("ownership_entities").select("id, name").order("name"),
-        supabase.from("accounting_entities").select("id, name, owner_entity_id").order("name"),
-        supabase.from("units").select("id, unit_number, property_id"),
-      ]);
-      setOwners(o || []); setBooks(b || []); setUnits(u || []);
-    })();
-  }, []);
+  useEffect(() => { supabase.from("units").select("id, unit_number, property_id").then(({ data }) => setUnits(data || [])); }, []);
 
   useEffect(() => {
     (async () => {
@@ -89,10 +82,7 @@ export default function IncomeStatement({ properties }) {
   const propName = Object.fromEntries((properties || []).map(p => [p.id, p.name]));
   const unitOptions = units.map(u => ({ id: u.id, label: `${propName[u.property_id] || "—"} · ${u.unit_number}` })).sort((a, b) => a.label.localeCompare(b.label));
 
-  const scopeOptions = scope === "owner" ? owners : scope === "books" ? books : scope === "property" ? properties : [];
-  const scopeReady   = scope === "portfolio" || !!scopeId;
-  const scopeLabel   = scope === "portfolio" ? "Portfolio (all books)"
-    : `${SCOPES.find(s => s.value === scope).label}: ${scopeOptions.find(o => o.id === scopeId)?.name || "—"}`;
+  const scopeLabel = s.single || scope === "property" ? scopeName : s.label;
 
   // The statement shown always belongs to the current filters; anything else is still loading.
   const params = { p_from: range?.from, p_to: range?.to, p_scope: scope, p_scope_id: scope === "portfolio" ? null : scopeId };
@@ -144,48 +134,45 @@ export default function IncomeStatement({ properties }) {
   const comparing = !!(model && cmpModel);
   const rows = model ? (comparing ? comparisonRows(model, cmpModel) : statementRows(model)) : [];
   const COLS = comparing ? 5 : 2;
+  // Exports: the rows above, as one table with a heading row per section.
+  const report = model && (!cmpKey || cmpModel) ? {
+    title: "Income Statement", scope: scopeLabel, stamp: `${range.from}_${range.to}`,
+    meta: [["Property", scopeLabel], ["Period", `${range.from} to ${range.to}`], ...(comparing ? [["Compared with", `${cmpRange.from} to ${cmpRange.to}`]] : []), ["Basis", "Cash"]],
+    tables: [{ rows: rows.map(r => ({ section: r.section, code: r.code, name: r.name, cents: r.cents, compare: r.compareCents, change: r.changeCents, pct: r.pct, _total: r.total })),
+      columns: [{ key: "section", label: "Section" }, { key: "code", label: "Account code" }, { key: "name", label: "Account" }, { key: "cents", label: comparing ? "This period" : "Amount", type: "money" },
+        ...(comparing ? [{ key: "compare", label: "Comparison", type: "money" }, { key: "change", label: "Change", type: "money" }, { key: "pct", label: "Change %", type: "pct" }] : [])] }],
+    notes: errors.length ? [`${errors.length} transaction${errors.length === 1 ? "" : "s"} could not be posted and ${errors.length === 1 ? "is" : "are"} not in this report.`] : [],
+  } : null;
 
   return (
     <>
-      {/* Header */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap", gap: 10 }}>
+      <div className="pg-head" style={{ marginBottom: 14, alignItems: "center" }}>
         <div>
-          <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Income Statement <span style={{ fontWeight: 400, color: C.textSub }}>· cash basis</span></div>
-          <div style={{ fontSize: 12, color: C.textSub, marginTop: 3 }}>{scopeLabel} · {range?.from} to {range?.to}{cmpRange ? ` · compared with ${cmpRange.from} to ${cmpRange.to}` : ""}</div>
+          <h2 style={{ fontSize: 18, fontWeight: 600, margin: 0 }}>Income Statement</h2>
+          <p>{scopeLabel} · {fmtDay(range?.from)} to {fmtDay(range?.to)}{cmpRange ? ` · compared with ${fmtDay(cmpRange.from)} to ${fmtDay(cmpRange.to)}` : ""} · cash basis</p>
         </div>
-        <GhostBtn disabled={!model} onClick={() => download(`Modus_Income_Statement_${slug(scopeLabel)}_${range.from}_${range.to}.csv`, comparing
-          ? comparisonCSV(rows, { scopeLabel, from: range.from, to: range.to, compareFrom: cmpRange.from, compareTo: cmpRange.to })
-          : statementCSV(model, { scopeLabel, from: range.from, to: range.to }))}>⬇ CSV</GhostBtn>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          <PageSelect aria-label="Period" value={preset} onChange={e => choosePreset(e.target.value)}>
+            {PERIOD_PRESETS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
+          </PageSelect>
+          {preset === "custom" && (
+            <>
+              <input aria-label="From" type="date" className="pg-date" value={range?.from || ""} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} />
+              <span style={{ color: C.textMuted, fontSize: 12 }}>to</span>
+              <input aria-label="To" type="date" className="pg-date" value={range?.to || ""} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} />
+            </>
+          )}
+          <PageSelect aria-label="Compare with" value={compare} onChange={e => setCompare(e.target.value)}>
+            <option value="none">No comparison</option>
+            <option value="previous">Compare: previous period</option>
+            <option value="last_year">Compare: same period last year</option>
+          </PageSelect>
+          {!s.single && <ScopeSelects s={s}/>}
+          <ExportButtons report={report}/>
+        </div>
       </div>
 
-      {/* Filters */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 20px", borderBottom: `1px solid ${C.border}`, flexWrap: "wrap" }}>
-        <select aria-label="Period" value={preset} onChange={e => choosePreset(e.target.value)} style={selectStyle}>
-          {PERIOD_PRESETS.map(p => <option key={p.value} value={p.value}>{p.label}</option>)}
-        </select>
-        {preset === "custom" && (
-          <>
-            <input aria-label="From" type="date" value={range?.from || ""} onChange={e => setRange(r => ({ ...r, from: e.target.value }))} style={dateStyle} />
-            <span style={{ color: C.textMuted, fontSize: 12 }}>to</span>
-            <input aria-label="To" type="date" value={range?.to || ""} onChange={e => setRange(r => ({ ...r, to: e.target.value }))} style={dateStyle} />
-          </>
-        )}
-        <select aria-label="Compare with" value={compare} onChange={e => setCompare(e.target.value)} style={selectStyle}>
-          <option value="none">No comparison</option>
-          <option value="previous">Compare: previous period</option>
-          <option value="last_year">Compare: same period last year</option>
-        </select>
-        <select aria-label="Scope" value={scope} onChange={e => { setScope(e.target.value); setScopeId(""); }} style={selectStyle}>
-          {SCOPES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-        </select>
-        {scope !== "portfolio" && (
-          <select aria-label="Scope item" value={scopeId} onChange={e => setScopeId(e.target.value)} style={selectStyle}>
-            <option value="">Select…</option>
-            {scopeOptions.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
-        )}
-      </div>
-
+      <div className="pg-card pg-stick">
       {/* Ledger completeness */}
       {(errors.length > 0 || outOfBalance.length > 0) && (
         <div style={{ margin: "14px 20px 0", background: `${C.amber}11`, border: `1px solid ${C.amber}33`, borderRadius: 8, padding: "10px 14px", fontSize: 12, color: C.amber, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -201,7 +188,7 @@ export default function IncomeStatement({ properties }) {
 
       {/* Statement */}
       <div style={{ overflowX: "auto", marginTop: 14 }}>
-        {!scopeReady && <div style={{ padding: 24, textAlign: "center", color: C.textSub, fontSize: 13 }}>Select a {SCOPES.find(s => s.value === scope).label.toLowerCase()}.</div>}
+        {!scopeReady && <div style={{ padding: 24, textAlign: "center", color: C.textSub, fontSize: 13 }}>Choose what to report on.</div>}
         {scopeReady && loading && <div style={{ padding: 24, textAlign: "center", color: C.textSub, fontSize: 13 }}>Loading…</div>}
         {scopeReady && error && <div style={{ padding: 24, textAlign: "center", color: C.red, fontSize: 13 }}>{error}</div>}
         {scopeReady && !loading && model && (
@@ -300,6 +287,7 @@ export default function IncomeStatement({ properties }) {
           </table>
         </div>
       )}
+      </div>
     </>
   );
 }
@@ -313,7 +301,7 @@ function Drill({ drill, range }) {
     <div>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 0 6px" }}>
         <span style={{ fontSize: 11, color: C.textMuted }}>{drill.rows.length} transaction{drill.rows.length === 1 ? "" : "s"} · {drill.code} {drill.name}</span>
-        <GhostBtn small onClick={() => download(`Modus_${drill.code}_${slug(drill.name)}_${range.from}_${range.to}.csv`, transactionsCSV(drill.rows, { accountLabel: `${drill.code} ${drill.name}`, from: range.from, to: range.to }))}>⬇ CSV</GhostBtn>
+        <GhostBtn small onClick={() => download(`Modus_${drill.code}_${slug(drill.name)}_${range.from}_${range.to}.csv`, transactionsCSV(drill.rows, { accountLabel: `${drill.code} ${drill.name}`, from: range.from, to: range.to }))}>CSV</GhostBtn>
       </div>
       <table style={{ width: "100%", borderCollapse: "collapse" }}>
         <thead><tr>{["Date", "Description", "Books", "Property", "Tenant", "Amount"].map((h, i) => <th key={h} style={{ ...cell, fontSize:12, textAlign: i === 5 ? "right" : "left", fontWeight: 600 }}>{h}</th>)}</tr></thead>

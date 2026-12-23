@@ -28,7 +28,7 @@ test("no portal's screens are part of the first download", () => {
 });
 
 test("the PDF tools download only when a PDF is made", () => {
-  for (const f of ["src/LandlordReports.jsx", "src/lib/conversationExport.js"]) {
+  for (const f of ["src/lib/reportExport.js", "src/lib/conversationExport.js"]) {
     assert.doesNotMatch(read(f), /^import .*jspdf/m, f);
     assert.match(read(f), /await Promise\.all\(\[import\("jspdf"\), import\("jspdf-autotable"\)\]\)/, f);
   }
