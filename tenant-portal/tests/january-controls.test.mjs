@@ -102,6 +102,13 @@ test("the controls, on the real money rules", async (t) => {
     assert.equal((await service(`select begin_payment_submission('${A}','${LEASE}',null,1,'','','') j`))[0].j.outcome, "new");
     assert.equal((await pg.query("select to_regprocedure('public.money_items_to_review()') f")).rows[0].f, null);
   });
+  await t.test("it can be applied again after a rollback, and the record of undone returns is still there", async () => {
+    await pg.exec("insert into payment_returns_undone(stripe_dispute_id, payment_id, undone_at) select 'dp_kept', id, now() from payments limit 1");
+    await pg.exec(mig("STAGED_20261229000000_january_controls"));
+    assert.equal((await owner("select count(*)::int n from payment_returns_undone where stripe_dispute_id='dp_kept'"))[0].n, 1);
+    const guard = (await pg.query("select pg_get_functiondef('public.a3_return_guard()'::regprocedure) d")).rows[0].d;
+    assert.equal(guard.split("payment_returns_undone").length, 2, "the guard is changed once, not twice");
+  });
 });
 
 test("the privacy rollback stops unless the owner decided to expose the notes", async (t) => {

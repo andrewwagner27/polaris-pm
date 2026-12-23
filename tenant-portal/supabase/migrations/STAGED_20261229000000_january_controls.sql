@@ -36,7 +36,8 @@ do $$ declare d text := pg_get_functiondef('public.a3_issue_rental_credit(uuid,b
 end $$;
 
 -- 6 ─────────────────────────────────────────────────────────────────────────
-create table public.payment_returns_undone (
+-- Kept by the rollback, with a3_return_guard, so both may be here already when this is applied again.
+create table if not exists public.payment_returns_undone (
   stripe_dispute_id text primary key, payment_id uuid not null references public.payments(id) on delete restrict,
   original jsonb,                         -- the return as it was recorded; null when the win arrived first
   owner_returned_cents bigint not null default 0,   -- the owner's share already taken back, which is theirs again
@@ -45,14 +46,15 @@ create table public.payment_returns_undone (
 alter table public.payment_returns_undone enable row level security;
 revoke all on public.payment_returns_undone from public, anon, authenticated;
 grant select on public.payment_returns_undone to authenticated, service_role;
+drop policy if exists payment_returns_undone_owner on public.payment_returns_undone;
 create policy payment_returns_undone_owner on public.payment_returns_undone for select to authenticated using (is_landlord());
 
 do $$ declare g text := replace(pg_get_functiondef('public.a3_return_guard()'::regprocedure), chr(13), ''); b text := replace(pg_get_functiondef('public.a3_book_txn_guard()'::regprocedure), chr(13), ''); begin
-  if md5(g) <> 'e2f6132318d2ed049f479d1096e04126' then raise exception 'a3_return_guard differs from the reviewed version; stop and compare before applying'; end if;
+  if position('payment_returns_undone' in g) = 0 and md5(g) <> 'e2f6132318d2ed049f479d1096e04126' then raise exception 'a3_return_guard differs from the reviewed version; stop and compare before applying'; end if;
   if md5(b) <> 'ee7dc5f9247f1853bc66533210405a9b' then raise exception 'a3_book_txn_guard differs from the reviewed version; stop and compare before applying'; end if;
   -- Only undo_payment_return() sets modus.undo_return, inside its own transaction.
-  execute replace(g, E'BEGIN\n', E'BEGIN\n  IF TG_OP = ''DELETE'' AND current_setting(''modus.undo_return'', true) = ''yes'' THEN RETURN OLD; END IF;\n'
-    || E'  IF TG_OP = ''INSERT'' AND EXISTS (SELECT 1 FROM payment_returns_undone u WHERE u.stripe_dispute_id = NEW.stripe_dispute_id) THEN RETURN NULL; END IF;   -- an old message about a return already undone\n');
+  if position('payment_returns_undone' in g) = 0 then execute replace(g, E'BEGIN\n', E'BEGIN\n  IF TG_OP = ''DELETE'' AND current_setting(''modus.undo_return'', true) = ''yes'' THEN RETURN OLD; END IF;\n'
+    || E'  IF TG_OP = ''INSERT'' AND EXISTS (SELECT 1 FROM payment_returns_undone u WHERE u.stripe_dispute_id = NEW.stripe_dispute_id) THEN RETURN NULL; END IF;   -- an old message about a return already undone\n'); end if;
   execute replace(b, E'BEGIN\n', E'BEGIN\n  IF TG_OP = ''UPDATE'' AND current_setting(''modus.undo_return'', true) = ''yes'' THEN RETURN NEW; END IF;\n');
 end $$;
 
