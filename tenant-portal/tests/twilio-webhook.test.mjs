@@ -309,3 +309,24 @@ test("escalation: email failing and retried three times → still one SMS", asyn
   // 3 calls are made — idempotency is enforced at the DB layer
   assert.equal(routeCalls, 3);
 });
+
+// ── One-way alerts: what counts as asking to stop texts ─────────────────────
+const inbound = async (Body, extra = {}) => { const deps = mockDeps({ notificationsOnly: true }); await handle(twilioReq({ From: "+16145550001", Body, MessageSid: "SM-words", ...extra }), deps); return deps._calls; };
+
+test("everyday messages about the home never switch texts off", async () => {
+  for (const body of ["The leak won't stop", "The toilet won't stop running", "Can you stop by at 5?", "Please stop by tomorrow", "Please cancel my maintenance request", "Cancel the appointment", "The noise doesn't stop. Text me back",
+    "My lease ends in May, end of story", "Don't message the plumber yet", "I quit my job", "The bus stop is outside", "It stopped working", "Can we end the lease early?", "Don't stop", "No more heat in the bedroom", "The alarm keeps going and won't stop!", "yes, water is off", ""])
+    assert.equal((await inbound(body)).optOut.length, 0, body);
+});
+test("keywords and clear requests to stop texts are honored", async () => {
+  for (const body of ["STOP", "stop", "Stop.", "STOP!!", " stop ", "Please stop", "stop please", "STOP ALL", "stopall", "Unsubscribe", "unsubscribe me", "CANCEL", "End", "quit", "Revoke", "OPT OUT", "opt-out", "optout", "I want to opt out",
+    "Stop texting me", "please stop sending me these texts", "Stop messaging me", "stop the alerts", "cancel texts", "No more texts", "no more messages please", "Don't text me", "don’t text me anymore", "do not text this number", "do not message me",
+    "I don't want these messages", "I no longer want to receive texts", "remove me", "Remove me from this list", "take my number off your list", "I revoke my consent", "The leak is fixed. Stop texting me", "stop contacting me"])
+    assert.equal((await inbound(body)).optOut.length, 1, body);
+});
+test("Twilio's own opt-out decision wins over the words", async () => {
+  assert.equal((await inbound("The leak won't stop", { OptOutType: "STOP" })).optOut.length, 1);
+  const c = await inbound("stop texting me", { OptOutType: "HELP" }); assert.equal(c.optOut.length, 0);
+  assert.equal((await inbound("whatever", { OptOutType: "START" })).optIn.length, 1);
+});
+test("texts stay one-way: nothing is added to a conversation", async () => { for (const b of ["The leak won't stop", "stop texting me", "HELP"]) assert.equal((await inbound(b)).routeInbound.length, 0); });

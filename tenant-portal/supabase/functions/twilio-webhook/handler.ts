@@ -57,6 +57,21 @@ const STOP_WORDS  = new Set(["STOP","STOPALL","UNSUBSCRIBE","CANCEL","END","QUIT
 const START_WORDS = new Set(["START","YES","UNSTOP"]);
 const HELP_WORDS  = new Set(["HELP","INFO"]);
 
+// Clear requests to stop texts that aren't a bare keyword ("please stop", "stop texting me"). A tenant writing about a
+// leak that won't stop, or asking someone to stop by, must keep their alerts. Checked one sentence at a time.
+const TEXTS = "(?:texts?|texting|text messages?|messages?|messaging|sms|alerts?|notifications?)";
+const OPT_OUT_REQUESTS = [
+  /^(?:(?:please|pls|just|ok|okay|hi|hello) )*(?:stop|stop ?all|end|quit|cancel|unsubscribe|revoke|opt ?out)(?: (?:please|pls|now|all|it|this|thanks|thank you))*$/,
+  /\bunsubscribe\b/, /\bopt(?:ing)? ?(?:me )?out\b/, /^(?:please )?remove me$/, /\b(?:remove|take) (?:me|my (?:phone )?number|this number) (?:from|off)\b/,
+  new RegExp(`\\b(?:stop|quit|end|cancel) (?:(?:sending|getting|receiving|all|any|the|these|those|this|my|your|me|us|with|automated|modus) )*${TEXTS}\\b`),
+  /\bstop contacting (?:me|us|this number)\b/, new RegExp(`\\bno more ${TEXTS}\\b`),
+  /\b(?:do not|dont|never) (?:text|message|sms|contact)(?: (?:me|us|this (?:number|phone)|again|any ?more).*)?$/,
+  new RegExp(`\\b(?:do not|dont|no longer) (?:want|wish)(?: to)? (?:(?:get|receive|be sent|have|any|more|these|those|your|the) )*${TEXTS}\\b`),
+  /\b(?:revoke|withdraw) (?:my )?(?:text |sms |texting )?(?:consent|permission)\b/,
+];
+export const asksToStopTexts = (body: string): boolean => body.toLowerCase().replace(/['’`]/g, "").split(/[.!?;,\n]+/)
+  .map((part) => part.replace(/[^\p{L}\p{N}]+/gu, " ").trim()).some((part) => part !== "" && OPT_OUT_REQUESTS.some((r) => r.test(part)));
+
 const HELP_TEXT = "Modus PM: For support, sign in at https://www.getmodusam.com and open Messages. Reply STOP to unsubscribe. Standard msg rates apply.";
 
 function twimlOk(body?: string): Response {
@@ -175,8 +190,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
   }
 
   // Compliance: STOP / START / HELP keywords
-  if (STOP_WORDS.has(keyword) || (deps.notificationsOnly &&
-      /\b(stop|unsubscribe|opt[ -]?out|remove me|no more (texts?|messages?)|do not (text|message)|don['’]?t (text|message)|cancel|revoke)\b/i.test(body))) {
+  // Twilio's own decision (OptOutType) always wins over reading the words.
+  if (STOP_WORDS.has(keyword) || (deps.notificationsOnly && !form.OptOutType && asksToStopTexts(body))) {
     await deps.recordOptOut(from);
     // No TwiML reply — Twilio's carrier-level STOP handling already replied
     return twimlOk();
