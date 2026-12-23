@@ -151,7 +151,7 @@ describe("delinquency report and CSV", () => {
 describe("wiring", () => {
   test("Receivables, Delinquency, the Ledger tab and payment actions are reachable", () => {
     assert.ok(src("src/LandlordFinancials.jsx").includes("<Receivables tenants={tenants}"));
-    assert.ok(src("src/LandlordReports.jsx").includes("<DelinquencyReport properties={properties}/>"));
+    assert.ok(src("src/LandlordReports.jsx").includes("<DelinquencyReport {...scope}"));
     assert.ok(src("src/LandlordTenantDetail.jsx").includes("<TenantLedger tenantId={id}/>"));
     for (const f of ["src/LandlordFinancials.jsx", "src/LandlordTenantDetail.jsx"]) assert.ok(src(f).includes("<PaymentActions"), f);
   });
@@ -171,11 +171,12 @@ describe("wiring", () => {
     assert.doesNotMatch(src("supabase/functions/create-payment-intent/index.ts"), /a3_/);
     for (const f of ["src/Receivables.jsx", "src/TenantLedger.jsx", "src/PaymentActions.jsx", "src/RentPaymentScreen.jsx", "src/LandlordFinancials.jsx", "src/LandlordReports.jsx"]) assert.match(src(f), /A3_ENABLED/, f);
   });
-  test("no aging report ships in A2", () => {
+  // Since 2026-12 Reports ages the open charges it reads (lib/reports.js); A2's own database code and screens still don't.
+  test("A2's migration and its screens hold no aging", () => {
     const m = src("supabase/migrations/20261104000000_a2_receivables.sql");
     assert.doesNotMatch(m, /aging|bucket/i);
     assert.doesNotMatch(m, /d30_cents|d60_cents|d90_cents|current_cents/);
-    for (const f of ["src/LandlordReports.jsx", "src/Receivables.jsx", "src/Collections.jsx", "src/FinancialPosition.jsx", "src/lib/accounting.js"]) assert.doesNotMatch(src(f), /aging|AGING|AgingReport/, f);
+    for (const f of ["src/Receivables.jsx", "src/Collections.jsx", "src/FinancialPosition.jsx", "src/lib/accounting.js"]) assert.doesNotMatch(src(f), /aging|AGING|AgingReport/, f);
     assert.throws(() => src("src/AgingReport.jsx"), /ENOENT/);
   });
   test("A2 reads only columns production has: no payments.method anywhere", () => {

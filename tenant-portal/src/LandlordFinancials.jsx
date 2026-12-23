@@ -16,9 +16,14 @@ import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
-import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, rentStanding, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
 import { C } from "./lib/landlordTheme";
 import { useOpenRequest } from "./lib/useOpenRequest";
+import { Check } from "lucide-react";
+import { displayName } from "./lib/tenantDisplay";
+import { collectedByMonth, plural } from "./lib/reports";
+import { INK, PAGE_CSS, TONE } from "./lib/landlordPage";
+import { Dot, PageSelect } from "./ReportTable";
 
 
 // ─── Shared UI atoms ───────────────────────────────────────────────────────
@@ -57,25 +62,24 @@ function Select({ value, onChange, children, disabled }) {
 }
 
 function TH({ children, right }) {
-  return <th style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"11px 16px",textAlign:right?"right":"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap" }}>{children}</th>;
+  return <th style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"11px 16px",textAlign:right?"right":"left",borderBottom:`1px solid ${C.hairline}`,background:C.surface,whiteSpace:"nowrap" }}>{children}</th>;
 }
 
 function TD({ children, right, bold, muted, label = "" }) {
-  return <td data-label={label} style={{ padding:"12px 16px",fontSize:13,color:muted?C.textSub:bold?C.text:C.textSub,fontWeight:bold?500:400,textAlign:right?"right":"left",borderBottom:`1px solid ${C.border}` }}>{children}</td>;
+  return <td data-label={label} style={{ padding:"12px 16px",fontSize:13,color:muted?C.textSub:bold?C.text:C.textSub,fontWeight:bold?500:400,textAlign:right?"right":"left",fontVariantNumeric:"tabular-nums",borderBottom:`1px solid ${C.hairline}` }}>{children}</td>;
 }
 
+const BADGE = { paid:["Paid","green"], pending:["Pending","amber"], failed:["Failed","red"], late:["Late","red"], unpaid:["Unpaid","amber"], void:["Void","muted"], returned:["Returned","red"] };
 function Badge({ status }) {
-  const map = {
-    paid:    { bg:"rgba(114,176,42,0.13)",  color:C.green,  label:"Paid"    },
-    pending: { bg:"rgba(240,164,48,0.13)",  color:C.amber,  label:"Pending" },
-    failed:  { bg:"rgba(224,85,85,0.13)",   color:C.red,    label:"Failed"  },
-    late:    { bg:"rgba(224,85,85,0.13)",   color:C.red,    label:"Late"    },
-    unpaid:  { bg:"rgba(240,164,48,0.13)",  color:C.amber,  label:"Unpaid"  },
-    void:    { bg:"rgba(92,98,112,0.13)",   color:C.textSub,label:"Void"    },
-    returned:{ bg:"rgba(224,85,85,0.13)",   color:C.red,    label:"Returned"},
-  };
-  const cfg = map[status] || { bg:"rgba(92,98,112,0.13)", color:C.textSub, label:status||"—" };
-  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color }}>{cfg.label}</span>;
+  const [label, tone] = BADGE[status] || [status || "—", "muted"];
+  return <Dot tone={tone}>{label}</Dot>;
+}
+function StatusFilter({ options, value, onChange }) {
+  return (
+    <div className="pg-seg" role="group" aria-label="Status">
+      {options.map(f=><button key={f} type="button" aria-pressed={value===f} onClick={()=>onChange(f)}>{f.charAt(0).toUpperCase()+f.slice(1)}</button>)}
+    </div>
+  );
 }
 
 const fmt = (n) => `$${parseFloat(n||0).toLocaleString("en-US",{minimumFractionDigits:2})}`;
@@ -491,10 +495,10 @@ function RecurringChargesTab({ charges, tenantMap, units, tenants, onRefresh }) 
           No recurring charges yet. Add one above.
         </div>
       ):(
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+        <div className="pg-card" style={{ overflow:"auto" }}>
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
-              <tr style={{ background:C.raised }}>
+              <tr>
                 <TH>Unit / Lease</TH><TH>Category</TH><TH>Amount</TH><TH>Start → End</TH><TH>Actions</TH>
               </tr>
             </thead>
@@ -576,24 +580,17 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRe
   return (
     <div>
       <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,flexWrap:"wrap",gap:10 }}>
-        <div className="m-scroll-x" style={{ display:"flex",gap:8,maxWidth:"100%" }}>
-          {["all","paid","pending","failed","returned","void"].map(f=>(
-            <button key={f} type="button" className="f-pill" aria-pressed={filter===f} onClick={()=>setFilter(f)}
-              style={{ padding:"5px 12px",fontSize:12,fontWeight:500,borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)",border:`1px solid ${filter===f?C.goldDim:C.border}`,background:filter===f?"rgba(201,169,110,0.12)":"transparent",color:filter===f?C.gold:C.textSub,transition:"all 0.15s" }}>
-              {f.charAt(0).toUpperCase()+f.slice(1)}
-            </button>
-          ))}
-        </div>
+        <StatusFilter options={["all","paid","pending","failed","returned","void"]} value={filter} onChange={setFilter}/>
         <PrimaryBtn small onClick={()=>setShowRecord(true)}>+ Record payment</PrimaryBtn>
       </div>
 
       {/* Summary strip */}
       <div className="m-grid" style={{ marginBottom:18 }}>
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px" }}>
+        <div className="pg-card" style={{ padding:"14px 16px" }}>
           <div style={{ fontSize:12,fontWeight:600,color:C.textMuted,marginBottom:6 }}>Paid, net of refunds (all time)</div>
           <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.green }}>{fmtCents(totalPaid)}</div>
         </div>
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px" }}>
+        <div className="pg-card" style={{ padding:"14px 16px" }}>
           <div style={{ fontSize:12,fontWeight:600,color:C.textMuted,marginBottom:6 }}>Pending</div>
           <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.amber }}>{fmtCents(totalPending)}</div>
         </div>
@@ -602,13 +599,13 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRe
       {filtered.length===0?(
         <div style={{ textAlign:"center",padding:"40px 20px",color:C.textSub,fontSize:13 }}>No payments match this filter.</div>
       ):(
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflowX:"auto" }}>
+        <div className="pg-card" style={{ overflow:"auto" }}>
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
-              <tr style={{ background:C.raised }}>
+              <tr>
                 {[["tenant","Tenant"],["for","For"],["amount","Gross"],["date","Date"],["channel","Channel"],["status","Status"]].map(([col,label])=>(
                   <th key={col} onClick={()=>["tenant","amount","date","status"].includes(col)&&toggleSort(col)}
-                    style={{ fontSize:12,fontWeight:600,color:sortCol===col?C.gold:C.textSub,padding:"11px 16px",textAlign:"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap",cursor:["tenant","amount","date","status"].includes(col)?"pointer":"default",userSelect:"none" }}>
+                    style={{ fontSize:12,fontWeight:600,color:sortCol===col?C.text:C.textMuted,padding:"11px 16px",textAlign:"left",borderBottom:`1px solid ${C.hairline}`,background:C.surface,whiteSpace:"nowrap",cursor:["tenant","amount","date","status"].includes(col)?"pointer":"default",userSelect:"none" }}>
                     {label}{sortCol===col ? (sortDir==="asc"?" ↑":" ↓") : ""}
                   </th>
                 ))}
@@ -793,23 +790,16 @@ function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, o
   return (
     <div>
       <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:16,flexWrap:"wrap",gap:10 }}>
-        <div style={{ display:"flex",gap:8,flexWrap:"wrap" }}>
-          {["all","paid","unpaid","void"].map(f=>(
-            <button key={f} type="button" className="f-pill" aria-pressed={filter===f} onClick={()=>setFilter(f)}
-              style={{ padding:"5px 12px",fontSize:12,fontWeight:500,borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)",border:`1px solid ${filter===f?C.goldDim:C.border}`,background:filter===f?"rgba(201,169,110,0.12)":"transparent",color:filter===f?C.gold:C.textSub,transition:"all 0.15s" }}>
-              {f.charAt(0).toUpperCase()+f.slice(1)}
-            </button>
-          ))}
-        </div>
+        <StatusFilter options={["all","paid","unpaid","void"]} value={filter} onChange={setFilter}/>
         <PrimaryBtn small onClick={()=>setShowRecord(true)}>+ Record expense</PrimaryBtn>
       </div>
 
       <div className="m-grid" style={{ marginBottom:18 }}>
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px" }}>
+        <div className="pg-card" style={{ padding:"14px 16px" }}>
           <div style={{ fontSize:12,fontWeight:600,color:C.textMuted,marginBottom:6 }}>Paid (all time)</div>
           <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.text }}>{fmtCents(paidCents)}</div>
         </div>
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,padding:"14px 16px" }}>
+        <div className="pg-card" style={{ padding:"14px 16px" }}>
           <div style={{ fontSize:12,fontWeight:600,color:C.textMuted,marginBottom:6 }}>Unpaid — not yet on the income statement</div>
           <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.amber }}>{fmtCents(unpaidCents)}</div>
         </div>
@@ -820,10 +810,10 @@ function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, o
       {filtered.length===0?(
         <div style={{ textAlign:"center",padding:"40px 20px",color:C.textSub,fontSize:13 }}>No expenses match this filter.</div>
       ):(
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"auto" }}>
+        <div className="pg-card" style={{ overflow:"auto" }}>
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
-              <tr style={{ background:C.raised }}>
+              <tr>
                 <TH>Date</TH><TH>Property</TH><TH>Category</TH><TH>Vendor / description</TH><TH right>Amount</TH><TH>Status</TH><TH>Actions</TH>
               </tr>
             </thead>
@@ -902,7 +892,8 @@ async function loadFinancials(propertyId) {
   ]);
   const err = t.error || u.error || p.error || pay.error;
   if (err) throw new Error(err.message);
-  const tenants = (t.data || []).filter(x => !x.archived);
+  // Names are typed by tenants ("hannah brown"); shown here with capitals. Nothing on this page saves a name.
+  const tenants = (t.data || []).filter(x => !x.archived).map(x => ({ ...x, name: displayName(x.name) }));
   const ids = new Set((t.data || []).map(x => x.id));
   return {
     tenants, units: u.data || [], properties: p.data || [], payments: pay.data || [],
@@ -916,7 +907,10 @@ async function loadFinancials(propertyId) {
 export default function LandlordFinancials() {
   const { tenantId: paramTenantId } = useParams();
   const navigate = useNavigate();
-  const { selectedName, isAll } = usePropertyScope();
+  const { selectedName: scopeName, isAll: scopeAll, options } = usePropertyScope();
+  const only = scopeAll && options.length === 1 ? options[0] : null;   // one property: name it, like the top bar
+  const isAll = scopeAll && !only, selectedName = only ? only.name : scopeName;
+  const [toolbar, setToolbar] = useState(null);   // where the Rent tab puts its month, search and sort
   const { data, loading: loadingAny, error, reload: fetchAll, propertyId } = useScopedLoad("financials", loadFinancials);
   const loading = loadingAny && !data;
   const tenants = data?.tenants || [], units = data?.units || [], properties = data?.properties || [];
@@ -948,7 +942,7 @@ export default function LandlordFinancials() {
     if (!selectedLeaseId) { setLeaseMembers([]); setLeaseSummary(null); return; }
     fetchLeaseFinancialSummary(supabase, selectedLeaseId).then((summary) => {
       if (summary?.members?.length) {
-        setLeaseMembers(summary.members.map((m) => ({ id: m.tenant_id, name: m.name })));
+        setLeaseMembers(summary.members.map((m) => ({ id: m.tenant_id, name: displayName(m.name) })));
         setLeaseSummary(summary);
       } else {
         setLeaseSummary(null);
@@ -990,10 +984,15 @@ export default function LandlordFinancials() {
   if (selectedLeaseId && leaseSummary?.pending_cents != null) {
     pendingByLeaseLocal.set(selectedLeaseId, Number(leaseSummary.pending_cents));
   }
+  const standingOf = (t) => effectiveStanding(t, balances, { pendingByLease: pendingByLeaseLocal, leaseByTenant: balances.leaseByTenant });
   const owing  = ledger ? tenants.filter(t => {
     if (balances.coTenantIds?.has(t.id)) return false;
-    return effectiveStanding(t, balances, { pendingByLease: pendingByLeaseLocal, leaseByTenant: balances.leaseByTenant }).status === "owes";
+    return standingOf(t).status === "owes";
   }) : [];
+
+  const owedCents = owing.reduce((s,t)=>s+standingOf(t).cents,0);
+  const activeCharges = recurringCharges.filter(c=>!scheduleEnded(c,todayNY())).length;
+  const months = collectedByMonth(payments, p=>netPaymentCents(p,refunded), todayNY().slice(0,7)), topMonth = Math.max(1,...months.map(m=>m.cents));
 
   // Exceptions worth acting on, listed only when they exist.
   const since = now.getTime() - 60 * 864e5;
@@ -1013,12 +1012,9 @@ export default function LandlordFinancials() {
 
   return (
     <LandlordLayout>
-      <style>{`
-        .f-tabs{display:flex;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid ${C.border};margin-bottom:20px;}
-        .f-tabs::-webkit-scrollbar{display:none;}
+      <style>{`${PAGE_CSS}
         .f-pill{white-space:nowrap;flex-shrink:0;}
         @media (max-width:1024px){ .f-pill{min-height:44px;padding:0 14px!important;font-size:13px!important;} }
-        .f-tile{background:${C.surface};border:1px solid ${C.border};border-radius:12px;padding:14px 16px;}
         /* Phones: wide tables become record cards (each cell shows its column label). */
         @media (max-width:720px){
           table.m-rtable, table.m-rtable tbody, table.m-rtable tr, table.m-rtable td{display:block;width:100%;}
@@ -1031,16 +1027,13 @@ export default function LandlordFinancials() {
         }
       `}</style>
 
-      <div className="m-page" style={{ color:C.text,fontFamily:"var(--m-font)" }}>
-        <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:18,flexWrap:"wrap",gap:12 }}>
+      <div className="m-page"><div className="pg">
+        <div className="pg-head">
           <div>
-            <h1 style={{ fontFamily:"var(--m-font)",fontSize:"clamp(22px, 4vw, 28px)",fontWeight:600,margin:0 }}>Money</h1>
-            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>
-              {loading?"Loading…":`${tenants.length} active tenant${tenants.length===1?"":"s"} · ${selectedName}`}
-            </div>
+            <h1>Money</h1>
+            <p>{loading?<span className="m-late">Loading…</span>:`${tenants.length} active tenant${tenants.length===1?"":"s"} · ${selectedName}`}</p>
           </div>
-          <select value={tenantFilter} onChange={e=>setTenantFilter(e.target.value)} aria-label="Filter by tenant"
-            style={{ minHeight:44,padding:"0 14px",border:`1px solid ${C.border}`,borderRadius:10,fontSize:14,background:C.surface,color:C.text,outline:"none",fontFamily:"var(--m-font)",cursor:"pointer",maxWidth:"100%",colorScheme:C.scheme }}>
+          <PageSelect value={tenantFilter} onChange={e=>setTenantFilter(e.target.value)} aria-label="Filter by tenant">
             <option value="all">All tenants{isAll ? "" : " at this property"}</option>
             {(() => {
               const unitMap = Object.fromEntries(units.map(u => [u.id, u]));
@@ -1061,7 +1054,7 @@ export default function LandlordFinancials() {
                 return <option key={t.id} value={t.id}>{label}</option>;
               });
             })()}
-          </select>
+          </PageSelect>
         </div>
 
         {error && (
@@ -1076,62 +1069,55 @@ export default function LandlordFinancials() {
 
         {/* Exceptions first, only when there are any */}
         {!loading && exceptions.length > 0 && (
-          <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,marginBottom:16,overflow:"hidden" }}>
+          <div className="pg-alerts">
             {exceptions.map(x => (
-              <div key={x.key} style={{ display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,padding:"10px 16px",borderBottom:`1px solid ${C.border}`,flexWrap:"wrap" }}>
-                <span style={{ display:"flex",alignItems:"center",gap:10,fontSize:14,color:C.text }}><span aria-hidden="true" style={{ width:8,height:8,borderRadius:"50%",background:x.tone }}/>{x.text}</span>
-                <button type="button" className="m-btn m-btn-ghost m-btn-small" onClick={x.go}>{x.action}</button>
-              </div>
+              <div key={x.key} className="pg-alert"><span className="pg-dot" aria-hidden="true" style={{ background:x.tone }}/>{x.text}<button type="button" className="pg-link" onClick={x.go}>{x.action} →</button></div>
             ))}
           </div>
         )}
 
         {/* Summary: recorded money, scheduled charges, and ledger balances (or a clear "not tracked") */}
         {!loading&&(
-          <div className="m-grid" style={{ marginBottom:20 }}>
-            <div className="f-tile">
-              <div style={{ fontSize:12,fontWeight:600,color:C.textSub,}}>Collected · {now.toLocaleDateString("en-US",{ month:"long" })}</div>
-              <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.text,marginTop:4 }}>{fmt(collectedThisMonth)}</div>
-              <div style={{ fontSize:12,color:C.textSub }}>Recorded payments, net of refunds</div>
+          <div className="pg-kpis">
+            <div className="pg-card pg-kpi">
+              <span className="pg-kpi-label">Collected · {now.toLocaleDateString("en-US",{ month:"long" })}</span>
+              <span className="pg-kpi-value">{fmt(collectedThisMonth)}</span>
+              <span className="pg-kpi-note">Net of refunds
+                <span className="pg-bars" role="img" aria-label={`Collected by month: ${months.map(m=>`${m.label} ${fmtCents(m.cents)}`).join(", ")}`}>
+                  {months.map((m,i)=><span key={m.id} title={`${m.label}: ${fmtCents(m.cents)}`} style={{ height:Math.max(2,Math.round(m.cents/topMonth*22)),background:!m.cents?TONE.muted:TONE.green,opacity:i===months.length-1?1:0.45 }}/>)}
+                </span>
+              </span>
             </div>
-            <div className="f-tile">
-              <div style={{ fontSize:12,fontWeight:600,color:C.textSub,}}>Scheduled monthly charges</div>
-              <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:C.text,marginTop:4 }}>{fmt(monthlyRecurring)}</div>
-              <div style={{ fontSize:12,color:C.textSub }}>Recurring charges on file, not a balance</div>
+            <div className="pg-card pg-kpi">
+              <span className="pg-kpi-label">Scheduled monthly charges</span>
+              <span className="pg-kpi-value">{fmt(monthlyRecurring)}</span>
+              <span className="pg-kpi-note">{plural(activeCharges,"charge")} each month, not a balance</span>
             </div>
-            <div className="f-tile">
-              <div style={{ fontSize:12,fontWeight:600,color:C.textSub,}}>Balances due</div>
-              <div style={{ fontFamily:"var(--m-font)", fontVariantNumeric:"tabular-nums",fontSize:"var(--m-fs-stat)",fontWeight:600,color:ledger&&owing.length?C.red:C.text,marginTop:4 }}>{ledger ? owing.length : "Not tracked"}</div>
-              <div style={{ fontSize:12,color:C.textSub }}>{ledger ? "Tenants with a receivables-ledger balance" : "Receivables aren't active: unknown, not $0"}</div>
+            <div className="pg-card pg-kpi">
+              <span className="pg-kpi-label">Balances due</span>
+              <span className="pg-kpi-value" style={owedCents?{ color:INK.red }:undefined}>{ledger ? fmtCents(owedCents) : "Not tracked"}</span>
+              <span className="pg-kpi-note">{!ledger ? "Receivables aren't active: unknown, not $0" : owing.length ? `${plural(owing.length,"household")} with a balance` : <span style={{ display:"inline-flex",alignItems:"center",gap:5,color:INK.green }}><Check size={14} aria-hidden="true"/>Everyone is paid up</span>}</span>
             </div>
           </div>
         )}
 
-        <div className="f-tabs" role="tablist" aria-label="Money views">
-          {TABS.map(tab=>{
-            const active = tab==="advanced" ? inAdvanced : activeTab===tab;
-            return (
-              <button key={tab} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab==="advanced" ? (inAdvanced ? activeTab : ADVANCED_TABS.includes(lastAdvanced) ? lastAdvanced : ADVANCED_TABS[0]) : tab)}
-                style={{ minHeight:44,padding:"0 18px",fontSize:14,fontWeight:active?600:500,color:active?C.gold:C.textSub,background:"transparent",border:"none",borderBottom:active?`2px solid ${C.gold}`:"2px solid transparent",cursor:"pointer",fontFamily:"var(--m-font)",whiteSpace:"nowrap",marginBottom:-1,flexShrink:0 }}>
-                {TAB_LABELS[tab]}
-              </button>
-            );
-          })}
+        <div className="pg-bar">
+          <div className="pg-tabs" role="tablist" aria-label="Money views">
+            {TABS.map(tab=>{
+              const active = tab==="advanced" ? inAdvanced : activeTab===tab;
+              return (
+                <button key={tab} type="button" role="tab" className="pg-tab" aria-selected={active} onClick={()=>setActiveTab(tab==="advanced" ? (inAdvanced ? activeTab : ADVANCED_TABS.includes(lastAdvanced) ? lastAdvanced : ADVANCED_TABS[0]) : tab)}>{TAB_LABELS[tab]}</button>
+              );
+            })}
+          </div>
+          <div className="pg-tools" ref={setToolbar}/>
         </div>
 
         {inAdvanced && (
           <div style={{ marginBottom:16 }}>
             <div style={{ fontSize:13,color:C.textSub,marginBottom:10 }}>Setup and bookkeeping tools. You won't need these day to day.</div>
-            <div role="tablist" aria-label="Advanced views" style={{ display:"flex",gap:8,flexWrap:"wrap" }}>
-              {ADVANCED_TABS.map(tab=>{
-                const active = activeTab===tab;
-                return (
-                  <button key={tab} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab)} className="f-pill"
-                    style={{ minHeight:36,padding:"0 14px",borderRadius:18,fontSize:13,fontWeight:active?600:500,color:active?C.gold:C.textSub,background:active?"rgba(201,169,104,0.10)":"transparent",border:`1px solid ${active?C.gold:C.border}`,cursor:"pointer",fontFamily:"var(--m-font)" }}>
-                    {TAB_LABELS[tab]}
-                  </button>
-                );
-              })}
+            <div role="tablist" aria-label="Advanced views" className="pg-seg">
+              {ADVANCED_TABS.map(tab=><button key={tab} type="button" role="tab" aria-selected={activeTab===tab} aria-pressed={activeTab===tab} onClick={()=>setActiveTab(tab)}>{TAB_LABELS[tab]}</button>)}
             </div>
           </div>
         )}
@@ -1140,7 +1126,7 @@ export default function LandlordFinancials() {
           <div className="m-late" style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
         ):activeTab==="requests"?(
           ledger ? (
-            <RentRequests key={propertyId} scope={propertyId} tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} schedules={data.recurringCharges} tenantId={tenantFilter}
+            <RentRequests key={propertyId} scope={propertyId} tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} schedules={data.recurringCharges} tenantId={tenantFilter} toolbar={toolbar}
               onRecordPayment={r=>setRecordFor({ tenantId:r.members.length===1?r.members[0].id:"", tenants:r.members, lines:[{ category:r.category, amount:centsToDecimal(r.openCents-r.processingCents) }] })}/>
           ) : (
             <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>{balances.mode==="inactive"?"Receivables aren't active, so there are no requests yet.":"Requests couldn't load. Refresh the page to try again."}</div>
@@ -1171,7 +1157,7 @@ export default function LandlordFinancials() {
           <RecordPaymentModal tenants={recordFor.tenants||tenants} initialTenant={recordFor.tenantId} initialLines={recordFor.lines} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>
         )}
         {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
-      </div>
+      </div></div>
     </LandlordLayout>
   );
 }

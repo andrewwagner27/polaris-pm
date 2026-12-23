@@ -23,8 +23,10 @@ for (const [file, varName] of [["src/LandlordProperties.jsx", "tenantsData"], ["
     // Reports filters where it stores the list; Properties filters in its one loader (shared with the background preload).
     const stored = src.includes(`setTenants((${varName} || []).filter(t => !t.archived));`);
     const loaded = src.includes(`tenants: (${varName} || []).filter(t => !t.archived),`) && src.includes("setTenants(d.tenants);");
-    assert.ok(stored || loaded, "archived filter missing");
-    assert.equal((src.match(/setTenants\(/g) || []).length, 1, "a second, unfiltered tenant list is set");
+    // Reports keeps everything its loader returns in one value, so there is no separate tenant list to set.
+    const whole = src.includes(`tenants: (${varName} || []).filter(t => !t.archived),`) && src.includes("setData(d);");
+    assert.ok(stored || loaded || whole, "archived filter missing");
+    assert.equal((src.match(/setTenants\(/g) || []).length, whole && !loaded ? 0 : 1, "a second, unfiltered tenant list is set");
     assert.ok(!src.includes(`setTenants(${varName} || []);`), "unfiltered tenant list still set");
   });
 }

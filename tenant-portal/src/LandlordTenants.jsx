@@ -1,18 +1,21 @@
 import { useState, useEffect, useRef } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel } from "./lib/portalStatus";
+import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel, linkedBank } from "./lib/portalStatus";
 import LandlordLayout from "./LandlordLayout";
-import { fetchLandlordBalances, rentStanding, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, effectiveStanding, standingDisplay, pendingByObligation } from "./lib/tenantFinancials";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
 import { telHref } from "./lib/maintenanceView";
 import { PrimaryBtn } from "./ui/Button";
-import { C, solid } from "./lib/landlordTheme";
+import { C } from "./lib/landlordTheme";
 import { useOpenRequest } from "./lib/useOpenRequest";
+import { ChevronRight, Search } from "lucide-react";
+import { dateOnly, displayName, initialsOf } from "./lib/tenantDisplay";
+import { fmtDay } from "./lib/reports";
+import { INK, PAGE_CSS } from "./lib/landlordPage";
+import { Dot } from "./ReportTable";
 
-
-const AVATAR_COLORS = [C.gold, C.blue, C.green, C.amber, C.red];
 
 function useWindowWidth() {
   const [w, setW] = useState(window.innerWidth);
@@ -49,34 +52,14 @@ function GhostBtn({ children, onClick, small }) {
   return <button type="button" onClick={onClick} className={`m-btn m-btn-ghost${small?" m-btn-small":""}`} style={{ borderColor:C.border,color:C.textSub,fontWeight:500,fontFamily:"var(--m-font)" }}>{children}</button>;
 }
 
-// ─── Lease countdown badge ─────────────────────────────────────────────────
-function LeaseBadge({ daysLeft, leaseEnd }) {
-  const endLabel = leaseEnd ? new Date(leaseEnd).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}) : null;
-  if (daysLeft === null) return <span style={{ fontSize:12,color:C.textSub }}>No end date</span>;
-  if (daysLeft <= 0)  return (
-    <div>
-      <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:20,background:"rgba(224,85,85,0.18)",color:C.red,border:"1px solid rgba(224,85,85,0.3)",display:"inline-block" }}>Expired</span>
-      {endLabel&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{endLabel}</div>}
-    </div>
-  );
-  if (daysLeft <= 30) return (
-    <div>
-      <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:20,background:"rgba(224,85,85,0.15)",color:C.red,border:"1px solid rgba(224,85,85,0.25)",display:"inline-block" }}>Expires in {daysLeft} days</span>
-      {endLabel&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{endLabel}</div>}
-    </div>
-  );
-  if (daysLeft <= 90) return (
-    <div>
-      <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:20,background:"rgba(240,164,48,0.15)",color:C.amber,border:"1px solid rgba(240,164,48,0.25)",display:"inline-block" }}>Expires in {daysLeft} days</span>
-      {endLabel&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{endLabel}</div>}
-    </div>
-  );
-  return (
-    <div>
-      <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:20,background:"rgba(114,176,42,0.13)",color:C.green,border:"1px solid rgba(114,176,42,0.22)",display:"inline-block" }}>Expires in {daysLeft} days</span>
-      {endLabel&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{endLabel}</div>}
-    </div>
-  );
+// When the lease ends, in one quiet line. Amber only when it is close (under 60 days).
+function LeaseText({ t }) {
+  if (t.daysLeft === null) return "No end date";
+  const day = fmtDay(t.lease_end);
+  if (t.archived) return `Ended ${day}`;
+  if (t.daysLeft < 0) return t.lease_end_action === "month_to_month" ? `Month to month since ${day}` : <span style={{ color:INK.amber }}>Ended {day}</span>;
+  const text = `${t.daysLeft === 0 ? "Ends today" : `Expires in ${t.daysLeft}d`} · ${day}`;
+  return t.daysLeft < 60 ? <span style={{ color:INK.amber,fontWeight:500 }}>{text}</span> : text;
 }
 
 // ─── Add Tenant Modal ──────────────────────────────────────────────────────
@@ -312,7 +295,10 @@ export default function LandlordTenants() {
   const width    = useWindowWidth();
   const isMobile = width < 768;
   const navigate = useNavigate();
-  const { selectedPropertyId, selectedName, isAll } = usePropertyScope();
+  const { selectedPropertyId, selectedName: scopeName, isAll: scopeAll, options } = usePropertyScope();
+  // With one property the page names it, like the top bar, and rows don't repeat it.
+  const only = scopeAll && options.length === 1 ? options[0] : null;
+  const isAll = scopeAll && !only, selectedName = only ? only.name : scopeName;
   const { data, loading: loadingAny, error, reload: fetchAll } = useScopedLoad("tenants", loadTenants);
   const loading = loadingAny && !data;
   const [unfinished, setUnfinished] = useState(lastUnfinished);
@@ -338,7 +324,6 @@ export default function LandlordTenants() {
   const closeTenant = () => { setOpenFor(null); const el = openerRef.current; if (el?.isConnected) setTimeout(() => el.focus(), 0); };
 
   const [todayDate] = useState(() => new Date());   // one clock per visit: lease countdowns don't shift mid-render
-  const now = todayDate.getTime();
 
   function paidThisMonth(tenantId) {
     const y = todayDate.getFullYear(), m = todayDate.getMonth();
@@ -354,21 +339,19 @@ export default function LandlordTenants() {
   // which could attach a payment to the wrong lease after a lease change.
   const pendingByLease = pendingByObligation(payments);
 
-  const enriched = tenants.map((t,i) => {
+  const enriched = tenants.map((t) => {
     const unit        = units.find(u=>u.id===t.unit_id);
     const property    = properties.find(p=>p.id===unit?.property_id);
     const latestPay   = payments.find(p=>p.tenant_id===t.id);
-    const accentColor = AVATAR_COLORS[i%AVATAR_COLORS.length];
-    const initials    = (t.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
     const portal       = portalStatus(t, unfinished);
     const isRegistered = portal === "registered";
     const isUnfinished = portal === "unfinished";
     const isInvited    = portal === "invited";
-    const leaseEnd   = t.lease_end   ? new Date(t.lease_end)   : null;
-    const leaseStart = t.lease_start ? new Date(t.lease_start) : null;
-    const daysLeft   = leaseEnd ? Math.ceil((leaseEnd.getTime() - now) / 86400000) : null;
-    const isEndingSoon = daysLeft !== null && daysLeft > 0 && daysLeft <= 90;
-    const isNewMoveIn  = leaseStart && ((now - leaseStart.getTime()) / 86400000) <= 30;
+    const noon       = new Date(todayDate); noon.setHours(12, 0, 0, 0);
+    const daysTo     = (d) => Math.round((dateOnly(d) - noon) / 86400000);   // whole calendar days
+    const daysLeft   = t.lease_end ? daysTo(t.lease_end) : null;
+    const isEndingSoon = daysLeft !== null && daysLeft >= 0 && daysLeft <= 90;
+    const isNewMoveIn  = Boolean(t.lease_start) && daysTo(t.lease_start) >= -30;
     // Balance and "balance due" come only from the receivables ledger, never from rent minus payment records.
     const hasPaidThisMonth = paidThisMonth(t.id);
     const standing  = effectiveStanding(t, balances, { pendingByLease, leaseByTenant: balances?.leaseByTenant });
@@ -381,13 +364,13 @@ export default function LandlordTenants() {
       rent:        unit?.rent_amount || 0,
       isRegistered, isUnfinished, isInvited,
       bankSetupLabel: bankSetupLabel(unfinished, t.id),
+      noBank: linkedBank(unfinished, t) === null,
       setupLabel: isUnfinished ? unfinishedSetupLabel(unfinished, t.id) : null,
       daysLeft, isEndingSoon, isNewMoveIn,
       payStatus: standing.status, isLate, hasPaidThisMonth,
       lastPaid:  latestPay?.paid_at ? new Date(latestPay.paid_at).toLocaleDateString("en-US",{month:"short",day:"numeric"}) : "—",
       balance: standing.cents,
       pendingCents: standing.pendingCents ?? 0,
-      initials, accentColor,
     };
   });
 
@@ -431,21 +414,18 @@ export default function LandlordTenants() {
 
   const q = search.trim().toLowerCase();
   const matches = v => String(v || "").toLowerCase().includes(q);
-  const filtered = tabPool.filter(t => !q || [t.unit, t.property].some(matches) ||
+  const filtered = tabPool.filter(t => !q || [t.unit, `unit ${t.unit}`, t.property].some(matches) ||
     t._members.some(m => [m.name, m.email, m.phone].some(matches)));
 
   function handleSort(col) {
     if (sortCol===col) setSortDir(d=>d==="asc"?"desc":"asc");
     else { setSortCol(col); setSortDir("asc"); }
   }
-  function SortIcon({ col }) {
-    if (sortCol!==col) return <span aria-hidden="true" style={{ color:C.textMuted,marginLeft:3 }}>↕</span>;
-    return <span aria-hidden="true" style={{ color:C.gold,marginLeft:3 }}>{sortDir==="asc"?"↑":"↓"}</span>;
-  }
+  const sortMark = (col) => sortCol===col ? (sortDir==="asc" ? " ↑" : " ↓") : "";
   const sorted = [...filtered].sort((a,b) => {
     let aVal, bVal;
-    if (sortCol==="name")     { aVal=a.name||"";    bVal=b.name||""; }
-    if (sortCol==="property") { aVal=a.property+a.unit; bVal=b.property+b.unit; }
+    if (sortCol==="name")     { aVal=displayName(a.name); bVal=displayName(b.name); }
+    if (sortCol==="property") { const byUnit = (a.property).localeCompare(b.property) || String(a.unit).localeCompare(String(b.unit), "en", { numeric:true }); return sortDir==="asc" ? byUnit : -byUnit; }
     if (sortCol==="rent")     { aVal=a.rent;    bVal=b.rent; }
     if (sortCol==="lease")    { aVal=a.daysLeft??99999; bVal=b.daysLeft??99999; }
     if (sortCol==="balance")  { aVal=a.balance ?? -Infinity; bVal=b.balance ?? -Infinity; }
@@ -455,58 +435,55 @@ export default function LandlordTenants() {
 
   const TABS = [
     { key:"all",          label:"All leases",  count:activeGroups.length },
-    ...(balances.mode === "ledger" ? [{ key:"late", label:"Balance due", count:lateCount, accent:C.red }] : []),
-    { key:"ending_soon",  label:"Ending soon", count:endingSoonCount, accent:C.amber },
-    { key:"new_move_ins", label:"New move-ins",count:newMoveInCount,  accent:C.green },
-    { key:"past",         label:"Past tenants",count:pastCount,       accent:C.textSub },
+    ...(balances.mode === "ledger" ? [{ key:"late", label:"Balance due", count:lateCount }] : []),
+    { key:"ending_soon",  label:"Ending soon", count:endingSoonCount },
+    { key:"new_move_ins", label:"New move-ins",count:newMoveInCount },
+    { key:"past",         label:"Past tenants",count:pastCount },
   ];
   const emptyText = activeTab==="late"?"No tenant has a ledger balance due.":activeTab==="ending_soon"?"No leases ending within 90 days.":activeTab==="new_move_ins"?"No move-ins in the last 30 days.":activeTab==="past"?"No past tenants.":q?"No leases match your search.":`No tenants${isAll?"":" at this property"} yet.`;
   const balanceText = (t) => { const v = standingDisplay({ status:t.payStatus, cents:t.balance, pendingCents:t.pendingCents }); return { v, text: balances.mode==="loading" ? "—" : (v.amountText ?? v.label) }; };
-  const portalBadge = (t) => t.isRegistered
-    ? <span className="t-badge" style={solid(C.green)}>Registered</span>
-    : t.isUnfinished ? <span className="t-badge" style={solid(C.amber)}>{t.setupLabel || "Setup not finished"}</span>
-    : t.isInvited ? <span className="t-badge" style={solid(C.blue)}>Invite sent</span>
-    : <span className="t-badge" style={solid(C.textMuted)}>Not invited</span>;
-  const memberRows = members => (
-    <span className="t-members">
-      {members.map(member => (
-        <Link key={member.id} className="t-member" to={`/landlord/tenants/${member.id}`}
-          state={{ prefetch: member }} onClick={event => event.stopPropagation()}>
-          <span style={{ overflowWrap:"anywhere" }}>{member.name}</span>
-          {portalBadge(member)}
-        </Link>
-      ))}
+  // Where a person is with their Modus account, as one quiet dot.
+  const portalDot = (t) => {
+    if (t.archived) return null;
+    const [tone, label] = t.eviction_watch ? ["red", "Eviction watch"]
+      : t.isUnfinished ? ["amber", /bank/i.test(t.setupLabel || "") ? "Bank not linked" : "Setup not finished"]
+      : t.isRegistered ? (t.noBank ? ["amber", "Bank not linked"] : ["green", "Registered"])
+      : t.isInvited ? ["blue", "Invite sent"] : ["muted", "Not invited"];
+    return <span title={t.bankSetupLabel || t.setupLabel || undefined}><Dot tone={tone}>{label}</Dot></span>;
+  };
+  const people = (t) => t._members.map(m => (
+    <span key={m.id} className="t-person">
+      {t._members.length > 1
+        ? <Link to={`/landlord/tenants/${m.id}`} state={{ prefetch:m }} onClick={e=>e.stopPropagation()}>{displayName(m.name)}</Link>
+        : <b>{displayName(m.name)}</b>}
+      {portalDot(m)}
     </span>
-  );
+  ));
+  const balanceCell = (t, column = false) => {
+    const b = balanceText(t);
+    if (b.text === "Paid up") return <Dot tone="green">Paid up</Dot>;
+    return <span title={b.v.note} style={{ color:INK[b.v.tone] || C.textSub,fontWeight:b.v.amountText?600:400,whiteSpace:"nowrap" }}>{column ? b.text.replace(/^(\$[\d,.]+) due$/, "$1") : b.text}</span>;
+  };
+  const rentText = (t) => t.rent ? `$${Number(t.rent).toLocaleString("en-US")}/mo` : "";
   const openTenantRow = enriched.find(t => t.id === openId) ?? null;
 
   return (
     <LandlordLayout openMaintenance={0} unreadMessages={0}>
-      <style>{`
-        .m-row:hover td{background:${C.raised}!important;cursor:pointer;}
-        .t-badge{display:inline-block;font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid ${C.border};color:${C.textSub};white-space:nowrap;}
-        .t-card{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:${C.surface};border:1px solid ${C.border};border-radius:12px;padding:14px 16px;margin-bottom:10px;cursor:pointer;}
-        .t-card:hover{border-color:${C.borderStrong};}
-        .t-members{display:grid;min-width:0;gap:2px;}
-        .t-members a{text-decoration:none;}
-        .t-member{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;background:transparent;border:0;padding:4px 0;text-align:left;font:inherit;font-weight:600;color:inherit;cursor:pointer;}
-        .t-member:hover>span:first-child,.t-member:focus-visible>span:first-child{text-decoration:underline;}
-        .t-member .t-badge{white-space:normal;overflow-wrap:anywhere;}
-        .t-card .t-member{min-height:44px;}
+      <style>{`${PAGE_CSS}
+        .t-person{display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;padding:2px 0;} .t-person>:is(a,b){font-size:14px;font-weight:600;color:${C.text};text-decoration:none;overflow-wrap:anywhere;} .t-person>a:hover{text-decoration:underline;}
+        .t-initials{display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;flex-shrink:0;background:${C.raised};color:${C.textSub};font-size:12px;font-weight:600;}
+        .t-table tbody tr{cursor:pointer;} .t-table .t-chev{color:${C.textMuted};width:44px;} .t-chev button{display:block;} .t-table tr:hover .t-chev{color:${C.text};}
+        .t-card{padding:14px 16px;margin-bottom:10px;cursor:pointer;} .t-card .t-person>a{display:inline-flex;align-items:center;min-height:44px;}
         .t-chip{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid ${C.border};background:${C.raised};color:${C.text};font:inherit;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer;}
         .t-chip:hover{border-color:${C.gold};}
         .t-related{display:flex;justify-content:space-between;gap:12px;align-items:center;width:100%;min-height:44px;padding:0 12px;margin-bottom:6px;background:${C.raised};border:1px solid ${C.border};border-radius:10px;color:${C.text};font:inherit;font-size:13px;cursor:pointer;text-align:left;}
-        .t-tabs{display:flex;overflow-x:auto;scrollbar-width:none;border-bottom:1px solid ${C.border};}
-        .t-tabs::-webkit-scrollbar{display:none;}
-        .t-sort{background:none;border:none;font:inherit;color:inherit;cursor:pointer;text-transform:inherit;letter-spacing:inherit;padding:0;}
-        @media (max-width:1024px){ .t-sort{min-height:44px;} }
       `}</style>
 
-      <div className="m-page" style={{ color:C.text,fontFamily:"var(--m-font)" }}>
-        <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:18,flexWrap:"wrap",gap:12 }}>
+      <div className="m-page"><div className="pg">
+        <div className="pg-head">
           <div>
-            <h1 style={{ fontFamily:"var(--m-font)",fontSize:"clamp(22px, 4vw, 28px)",fontWeight:600,margin:0 }}>Tenants</h1>
-            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{loading?<span className="m-late">Loading…</span>:`${activeGroups.length} active lease${activeGroups.length===1?"":"s"} · ${selectedName}`}</div>
+            <h1>Tenants</h1>
+            <p>{loading?<span className="m-late">Loading…</span>:`${activeGroups.length} active lease${activeGroups.length===1?"":"s"} · ${selectedName}`}</p>
           </div>
           <PrimaryBtn onClick={()=>setShowAdd(true)}>+ Add tenant</PrimaryBtn>
         </div>
@@ -518,24 +495,15 @@ export default function LandlordTenants() {
           </div>
         )}
 
-        <label style={{ display:"flex",alignItems:"center",gap:8,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"0 12px",minHeight:44,maxWidth:420,marginBottom:14 }}>
-          <span aria-hidden="true" style={{ color:C.textMuted }}>⌕</span>
-          <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search name, unit, email or phone" aria-label="Search tenants"
-            style={{ flex:1,minWidth:0,border:"none",outline:"none",fontSize:14,fontFamily:"var(--m-font)",background:"transparent",color:C.text }}/>
-        </label>
-
-        <div className="t-tabs" role="tablist" aria-label="Lease filters">
-          {TABS.map(tab=>{
-            const active = activeTab===tab.key;
-            const accentCol = tab.accent||C.gold;
-            return (
-              <button key={tab.key} type="button" role="tab" aria-selected={active} onClick={()=>setActiveTab(tab.key)}
-                style={{ minHeight:44,padding:"0 16px",fontSize:13,fontWeight:active?600:500,color:active?accentCol:C.textSub,background:"transparent",border:"none",borderBottom:active?`2px solid ${accentCol}`:"2px solid transparent",marginBottom:-1,cursor:"pointer",fontFamily:"var(--m-font)",whiteSpace:"nowrap",display:"flex",alignItems:"center",gap:6,flexShrink:0 }}>
-                {tab.label}
-                {tab.count>0&&<span style={{ fontSize:11,fontWeight:600,padding:"1px 7px",borderRadius:10,background:C.raised,color:active?accentCol:C.textSub }}>{tab.count}</span>}
-              </button>
-            );
-          })}
+        <div className="pg-bar">
+          <div className="pg-tabs" role="tablist" aria-label="Lease filters">
+            {TABS.map(tab=>(
+              <button key={tab.key} type="button" role="tab" className="pg-tab" aria-selected={activeTab===tab.key} onClick={()=>setActiveTab(tab.key)}>{tab.label}{!loading&&<i>{tab.count}</i>}</button>
+            ))}
+          </div>
+          <div className="pg-tools">
+            <label className="pg-search"><Search size={15} aria-hidden="true"/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search name, unit, email…" aria-label="Search tenants"/></label>
+          </div>
         </div>
         {balances.mode !== "ledger" && balances.mode !== "loading" && (
           <div style={{ fontSize:12,color:C.textMuted,margin:"10px 0 0" }}>Balances aren't tracked: receivables aren't active, so "Not tracked" means unknown, not $0.</div>
@@ -557,90 +525,51 @@ export default function LandlordTenants() {
               ))}
             </>
           )}
-          {!loading && sorted.length===0 && <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:14,border:`1px dashed ${C.border}`,borderRadius:12 }}>{emptyText}</div>}
+          {!loading && sorted.length===0 && <div className="pg-card pg-empty">{emptyText}</div>}
 
           {/* Phones: readable record cards */}
-          {!loading && isMobile && sorted.map(t => {
-            const b = balanceText(t);
-            const shared = t._members.length > 1;
-            const Card = shared ? "div" : "button";
-            return (
-              <Card key={t.id} className="t-card" {...(shared ? {style:{cursor:"default"}} : {type:"button",onClick:()=>openTenant(t.id),"aria-haspopup":"dialog"})}>
-                <span style={{ display:"flex",justifyContent:"space-between",gap:12,alignItems:"flex-start" }}>
-                  <span style={{ minWidth:0 }}>
-                    <span style={{ display:"block",fontSize:15,fontWeight:600,overflowWrap:"anywhere" }}>{shared ? memberRows(t._members) : t.name}</span>
-                    <span style={{ display:"block",fontSize:12,color:C.textSub,marginTop:2 }}>{isAll?`${t.property} · `:""}Unit {t.unit}{t.rent?` · $${Number(t.rent).toLocaleString("en-US")}/mo`:""}</span>
-                  </span>
-                  <span style={{ fontSize:13,fontWeight:600,whiteSpace:"nowrap",color:b.v.tone==="red"?C.red:b.v.tone==="green"?C.green:C.textSub }}>{b.text}</span>
-                </span>
-                <span style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:10,alignItems:"center" }}>
-                  {!shared && portalBadge(t)}
-                  {t.isLate&&<span className="t-badge" style={solid(C.red)}>Balance due</span>}
-                  {t.eviction_watch&&<span className="t-badge" style={solid(C.red)}>Eviction watch</span>}
-                  <span style={{ fontSize:12,color:t.daysLeft!=null&&t.daysLeft<=90?C.amber:C.textSub }}>{t.daysLeft==null?"No lease end date":t.daysLeft<=0?"Lease ended":`Lease ends in ${t.daysLeft} d`}</span>
-                </span>
-              </Card>
-            );
-          })}
+          {!loading && isMobile && sorted.map(t => (
+            <div key={t.id} className="pg-card t-card" role={t._members.length>1?undefined:"button"} tabIndex={t._members.length>1?undefined:0} onClick={()=>openTenant(t.id)} onKeyDown={e=>{ if (e.key==="Enter"&&e.target===e.currentTarget) openTenant(t.id); }}>
+              <div style={{ display:"flex",justifyContent:"space-between",gap:12,alignItems:"flex-start" }}>
+                <div style={{ minWidth:0 }}>{people(t)}</div>
+                <div style={{ flexShrink:0,paddingTop:3 }}>{balanceCell(t)}</div>
+              </div>
+              <div style={{ fontSize:13,color:C.textSub,marginTop:6,fontVariantNumeric:"tabular-nums" }}>{isAll?`${t.property} · `:""}Unit {t.unit}{t.rent?` · ${rentText(t)}`:""}</div>
+              <div style={{ fontSize:13,color:C.textMuted,marginTop:2,fontVariantNumeric:"tabular-nums" }}><LeaseText t={t}/></div>
+            </div>
+          ))}
 
-          {/* Tablet & desktop: efficient table */}
+          {/* Tablet & desktop */}
           {!loading && !isMobile && sorted.length>0 && (
-            <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,overflow:"hidden",overflowX:"auto" }}>
-              <table style={{ width:"100%",borderCollapse:"collapse" }}>
-                <thead>
-                  <tr>
-                    {[
-                      { col:"name",     label:"Tenant" },
-                      { col:"property", label:isAll?"Property · Unit":"Unit" },
-                      { col:"lease",    label:"Lease" },
-                      { col:"balance",  label:"Balance", right:true },
-                      { col:null,       label:"" },
-                    ].map(h=>(
-                      <th key={h.label||"actions"} scope="col" aria-sort={h.col&&sortCol===h.col?(sortDir==="asc"?"ascending":"descending"):undefined}
-                        style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"12px 16px",textAlign:h.right?"right":"left",borderBottom:`1px solid ${C.border}`,background:C.raised,whiteSpace:"nowrap" }}>
-                        {h.col ? <button type="button" className="t-sort" onClick={()=>handleSort(h.col)}>{h.label}<SortIcon col={h.col}/></button> : h.label}
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
+            <div className="pg-card pg-stick"><div className="pg-tablewrap">
+              <table className="pg-table t-table">
+                <thead><tr>
+                  {[["name","Tenant"],["property","Unit"],["lease","Lease"],["balance","Balance"]].map(([col,label])=>(
+                    <th key={col} scope="col" className={col==="balance"?"r":""} aria-sort={sortCol===col?(sortDir==="asc"?"ascending":"descending"):undefined}>
+                      <button type="button" className="pg-sort" onClick={()=>handleSort(col)}>{label}{sortMark(col)}</button>
+                    </th>
+                  ))}
+                  <th aria-label="Open"/>
+                </tr></thead>
                 <tbody>
-                  {sorted.map(t=>{
-                    const b = balanceText(t);
-                    return (
-                      <tr key={t.id} className="m-row" onClick={()=>openTenant(t.id)}>
-                        <td style={{ padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}>
-                          <div style={{ display:"flex",alignItems:"center",gap:12 }}>
-                            <div aria-hidden="true" style={{ width:36,height:36,borderRadius:"50%",background:`${t.accentColor}22`,border:`1px solid ${t.accentColor}55`,color:t.accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:12,fontWeight:600,flexShrink:0 }}>{t.initials}</div>
-                            <div style={{ minWidth:0 }}>
-                              <span style={{ fontSize:14,fontWeight:600 }}>{t._members.length > 1 ? memberRows(t._members) : t.name}</span>
-                              <div style={{ display:"flex",gap:6,flexWrap:"wrap",marginTop:4 }}>
-                                {t._members.length === 1 && portalBadge(t)}
-                                {t.isLate&&<span className="t-badge" style={solid(C.red)}>Balance due</span>}
-                                {t.eviction_watch&&<span className="t-badge" style={solid(C.red)}>Eviction watch</span>}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td style={{ fontSize:13,padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}>
-                          {isAll&&<div style={{ fontWeight:500 }}>{t.property}</div>}
-                          <div style={{ fontSize:12,color:C.textSub,marginTop:isAll?2:0 }}>Unit {t.unit}{t.rent?` · $${Number(t.rent).toLocaleString("en-US")}/mo`:""}</div>
-                        </td>
-                        <td style={{ padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}><LeaseBadge daysLeft={t.daysLeft} leaseEnd={t.lease_end}/></td>
-                        <td style={{ padding:"12px 16px",borderBottom:`1px solid ${C.border}`,textAlign:"right" }}>
-                          <span title={b.v.note} style={{ fontSize:b.v.amountText?14:12,fontWeight:600,color:b.v.tone==="red"?C.red:b.v.tone==="green"?C.green:C.textSub }}>{b.text}</span>
-                        </td>
-                        <td style={{ padding:"12px 16px",borderBottom:`1px solid ${C.border}`,textAlign:"right" }}>
-                          <span aria-hidden="true" style={{ color:C.textMuted }}>›</span>
-                        </td>
-                      </tr>
-                    );
-                  })}
+                  {sorted.map(t=>(
+                    <tr key={t.id} onClick={()=>openTenant(t.id)}>
+                      <td><div style={{ display:"flex",alignItems:"center",gap:14 }}>
+                        <span className="t-initials" aria-hidden="true">{initialsOf(t.name)}</span>
+                        <div style={{ minWidth:0 }}>{people(t)}</div>
+                      </div></td>
+                      <td style={{ whiteSpace:"nowrap" }}>{isAll&&<span className="pg-sub" style={{ margin:0 }}>{t.property}</span>}<span style={{ color:C.text,fontWeight:500 }}>Unit {t.unit}</span>{t.rent?` · ${rentText(t)}`:""}</td>
+                      <td style={{ whiteSpace:"nowrap" }}><LeaseText t={t}/></td>
+                      <td className="r">{balanceCell(t, true)}</td>
+                      <td className="t-chev"><button type="button" className="pg-sort" aria-label={`Open ${displayName(t.name)}`} onClick={e=>{ e.stopPropagation(); openTenant(t.id); }}><ChevronRight size={16} aria-hidden="true" style={{ display:"block" }}/></button></td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            </div>
+            </div></div>
           )}
         </div>
-      </div>
+      </div></div>
 
       {openTenantRow && <TenantDrawer t={openTenantRow} balancesMode={balances.mode} onClose={closeTenant}/>}
       {showAdd&&(
