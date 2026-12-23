@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { ArrowRight, Check, ChevronDown, Download, MessageSquare, Phone, Search, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
@@ -10,7 +11,8 @@ import { missingPhotosNote } from "./lib/ticketPhotos";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
-import { ticketTimeline, nextAction, ageLabel, telHref } from "./lib/maintenanceView";
+import { ticketTimeline, nextAction, agoLabel, telHref, ticketGroup, resolvedOn, resolvedByMonth, categoryLabel, parseCost } from "./lib/maintenanceView";
+import { displayName } from "./lib/tenantDisplay";
 import { C } from "./lib/landlordTheme";
 
 // All tickets for one scope (ALL or a property id), newest first. The property id is passed explicitly; RLS decides
@@ -170,58 +172,220 @@ function StageTimeline({ ticket, compact }) {
   );
 }
 
-// One ticket in the list: collapsed = title, place, priority, status, age; expanded = progress, next action, call chips,
-// the stage's primary action and Open details. The same card serves phone, tablet and desktop.
-function TicketCard({ ticket, expanded, showProperty, vendorPhone, onToggle, onOpen, onAssign, onResolve, onApprove, onMoreWork }) {
-  const priority = field(ticket, "priority"), status = field(ticket, "status");
-  const next = nextAction(ticket);
-  const tenantTel = telHref(ticket.tenants?.phone);
-  const vendorTel = telHref(vendorPhone);
-  const panelId = `ticket-panel-${ticket.id}`;
-  const place = [showProperty ? field(ticket, "property") : null, `Unit ${field(ticket, "unit")}`, field(ticket, "tenant")].filter(Boolean).join(" · ");
+const money = (n) => `$${Number(n || 0).toLocaleString("en-US", { minimumFractionDigits: Number(n) % 1 ? 2 : 0, maximumFractionDigits: 2 })}`;
+const GROUP = {
+  you:        { dot: C.amberFill },
+  contractor: { dot: C.blue },
+  resolved:   { dot: C.greenFill },
+};
+const PILL = {
+  open: "amber", quote_submitted: "amber", pending_review: "amber", in_progress: "blue", resolved: "green",
+};
+
+// The cost kept on the ticket itself: the figure the Recorded cost card and the Cost Tracker add up.
+function CostForm({ ticket, onSave, onClose }) {
+  const [text, setText] = useState(() => String(ticket.cost ?? ticket.invoice_amount ?? ticket.quote_amount ?? ""));
+  const [saving, setSaving] = useState(false), [error, setError] = useState("");
+  async function submit(e) {
+    e.preventDefault();
+    const { ok, value } = parseCost(text);
+    if (!ok) { setError("Enter an amount like 185 or 185.50."); return; }
+    setSaving(true); setError("");
+    const failed = await onSave(value);
+    setSaving(false);
+    if (failed) setError("The cost wasn't saved. Please try again."); else onClose();
+  }
   return (
-    <div className="m-ticket">
-      <button type="button" className="m-ticket-head" aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
-        <span aria-hidden="true" style={{ alignSelf: "stretch", background: PRIORITY[priority]?.color || C.border, borderRadius: "0 3px 3px 0" }}/>
-        <span style={{ minWidth: 0 }}>
-          <span style={{ display: "block", fontSize: 15, fontWeight: 600, color: C.text, overflowWrap: "anywhere" }}>{field(ticket, "title")}</span>
-          <span style={{ display: "block", fontSize: 13, color: C.textSub, marginTop: 4, overflowWrap: "anywhere" }}>{place}</span>
-          <span style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", marginTop: 8 }}>
-            {(priority === "high" || priority === "urgent") && <Badge type="priority" value={priority} />}
-            <Badge type="status" value={status} />
-            {ticket.is_emergency && <span style={{ fontSize: 12, fontWeight: 600, color: C.red }}>Emergency</span>}
-            <span style={{ fontSize: 12, color: C.textMuted }}>· {ageLabel(ticket.created_at)} ago</span>
-          </span>
-        </span>
-        <span aria-hidden="true" style={{ width: 32, height: 32, display: "flex", alignItems: "center", justifyContent: "center", color: C.textSub, transform: expanded ? "rotate(180deg)" : "none", transition: "transform .15s" }}>⌄</span>
-      </button>
-      {expanded && (
-        <div id={panelId} style={{ padding: "4px 16px 16px", borderTop: `1px solid ${C.border}` }}>
-          <div style={{ padding: "14px 0 12px" }}><StageTimeline ticket={ticket} compact /></div>
-          {next && (
-            <div style={{ display: "flex", gap: 8, alignItems: "flex-start", padding: "10px 12px", borderRadius: 10, background: C.raised, border: `1px solid ${next.tone === "urgent" ? "rgba(240,112,112,0.45)" : C.border}`, marginBottom: 12 }}>
-              <span style={{ fontSize:12, fontWeight:600, color: next.owner === "you" ? C.gold : C.textSub, whiteSpace: "nowrap", paddingTop: 2 }}>{next.owner === "you" ? "Next · you" : `Waiting · ${next.owner}`}</span>
-              <span style={{ fontSize: 13, color: C.text, lineHeight: 1.45 }}>{next.label}</span>
-            </div>
-          )}
-          {(tenantTel || vendorTel) && (
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
-              {tenantTel && <a className="m-chip" href={tenantTel} aria-label={`Call tenant ${field(ticket, "tenant")}`}>📞 Tenant</a>}
-              {vendorTel && <a className="m-chip" href={vendorTel} aria-label={`Call contractor ${ticket.vendor_name}`}>📞 {ticket.vendor_name}</a>}
-            </div>
-          )}
-          <div className="m-ticket-actions" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {status === "open" && !ticket.vendor_name && <PrimaryBtn onClick={onAssign}>Assign contractor</PrimaryBtn>}
-            {status === "quote_submitted" && <PrimaryBtn onClick={onOpen}>Review quote</PrimaryBtn>}
-            {status === "in_progress" && <PrimaryBtn color={C.green} onClick={onResolve}>Mark resolved</PrimaryBtn>}
-            {status === "pending_review" && (<><PrimaryBtn color={C.green} onClick={onApprove}>Approve & close</PrimaryBtn><GhostBtn onClick={onMoreWork}>More work</GhostBtn></>)}
-            <GhostBtn onClick={onOpen}>Open details</GhostBtn>
-          </div>
-        </div>
-      )}
-    </div>
+    <form onSubmit={submit} className="mt-cost-form">
+      <label className="mt-money"><span aria-hidden="true">$</span>
+        <input autoFocus inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="0.00" aria-label="Cost of this ticket"/>
+      </label>
+      <button type="submit" className="mt-btn mt-primary" disabled={saving}>{saving ? "Saving…" : "Save cost"}</button>
+      <button type="button" className="mt-btn" onClick={onClose}>Cancel</button>
+      <span className="mt-hint" role={error ? "alert" : undefined} style={error ? { color: C.red } : undefined}>{error || "Shows in Cost Tracker. It doesn't add an expense to your books."}</span>
+    </form>
   );
 }
+
+// One ticket: a quiet row that opens in place. The same card serves phone, tablet and desktop.
+function TicketCard({ ticket, expanded, showProperty, vendorPhone, onToggle, onOpen, onAssign, onResolve, onApprove, onMoreWork, onMessage, onSaveCost, onPhoto }) {
+  const [opened, setOpened] = useState(expanded);   // the details (and their photos) load the first time the row is opened
+  if (expanded && !opened) setOpened(true);
+  const [costing, setCosting] = useState(false);
+  const priority = field(ticket, "priority"), status = field(ticket, "status"), group = ticketGroup(ticket);
+  const next = nextAction(ticket);
+  const tenantTel = telHref(ticket.tenants?.phone), vendorTel = telHref(vendorPhone);
+  const panelId = `ticket-panel-${ticket.id}`;
+  const place = [showProperty ? field(ticket, "property") : null, `Unit ${field(ticket, "unit")}`, displayName(field(ticket, "tenant"))].filter(Boolean).join(" · ");
+  const category = categoryLabel(ticket.category), closed = resolvedOn(ticket);
+  const photos = ticket.photos || [];
+  return (
+    <article className={`mt-ticket${expanded ? " open" : ""}`}>
+      <div className="mt-line">
+        <button type="button" className="mt-head" aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
+          <span className="mt-main">
+            <span aria-hidden="true" className="mt-dot" style={{ background: GROUP[group].dot }}/>
+            <span style={{ minWidth: 0 }}>
+              <span className="mt-title">{field(ticket, "title")}
+                {(priority === "high" || priority === "urgent" || ticket.is_emergency) && status !== "resolved" && <span className="mt-flag">{ticket.is_emergency ? "Emergency" : PRIORITY[priority].label}</span>}
+              </span>
+              <span className="mt-place">{place}</span>
+            </span>
+          </span>
+          <span className="mt-tags">
+            {category && <span className="mt-tag">{category}</span>}
+            {ticket.vendor_name && <span className="mt-tag mt-vendor" title={`Contractor: ${ticket.vendor_name}`}>{ticket.vendor_name}</span>}
+          </span>
+          <span className="mt-facts">
+            <span className={`mt-pill mt-${PILL[status] || "amber"}`}>{STATUS[status]?.label || status}</span>
+            <span className="mt-when" title={`Reported ${field(ticket, "submittedAt")}${closed ? `, resolved ${closed.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}` : ""}`}>{agoLabel(closed || ticket.created_at)}</span>
+            <span className="mt-cost" title={ticket.cost == null ? "No cost recorded" : "Recorded cost"} style={Number(ticket.cost) > 0 ? { color: C.text, fontWeight: 600 } : undefined}>{money(ticket.cost)}</span>
+          </span>
+        </button>
+        <button type="button" className="mt-quick" onClick={onOpen}>Open details</button>
+        <button type="button" className="mt-chev" tabIndex={-1} aria-hidden="true" onClick={onToggle}><ChevronDown size={17}/></button>
+      </div>
+      <div id={panelId} className="mt-panel" inert={!expanded}>
+        <div>
+          {opened && (
+            <div className="mt-body">
+              <div className="mt-col">
+                {next && (
+                  <p className="mt-next"><b style={{ color: next.tone === "urgent" ? C.red : next.owner === "you" ? C.amber : C.textSub }}>{next.owner === "you" ? "Next · you" : `Waiting · ${next.owner}`}</b>{next.label}</p>
+                )}
+                <div>
+                  <h3>Issue</h3>
+                  <p className="mt-text">{field(ticket, "description") || "No description was given."}</p>
+                </div>
+                {photos.length > 0 ? (
+                  <div>
+                    <h3>Photos</h3>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      {photos.map((p, i) => <SignedMaintenancePhoto key={i} urlOrPath={p} onClick={(src) => onPhoto({ paths: photos, src, index: i })} style={{ width: 72, height: 72, objectFit: "cover", borderRadius: 8, cursor: "pointer" }}/>)}
+                    </div>
+                  </div>
+                ) : status !== "resolved" && missingPhotosNote(ticket) && <p className="mt-hint">{missingPhotosNote(ticket)}</p>}
+              </div>
+              <div className="mt-col">
+                <div><h3>Progress</h3><StageTimeline ticket={ticket}/></div>
+                <div>
+                  <h3>Contractor</h3>
+                  <p className="mt-text">{ticket.vendor_name || "Not assigned"}{ticket.scheduled_date ? ` · scheduled ${ticket.scheduled_date}${ticket.scheduled_time ? `, ${ticket.scheduled_time}` : ""}` : ""}</p>
+                </div>
+              </div>
+              <div className="mt-actions">
+                {costing ? <CostForm ticket={ticket} onSave={onSaveCost} onClose={() => setCosting(false)}/> : (<>
+                  {status === "open" && !ticket.vendor_name && <button type="button" className="mt-btn mt-primary" onClick={onAssign}>Assign contractor</button>}
+                  {status === "quote_submitted" && <button type="button" className="mt-btn mt-primary" onClick={onOpen}>Review quote</button>}
+                  {status === "in_progress" && <button type="button" className="mt-btn mt-primary" onClick={onResolve}>Mark resolved</button>}
+                  {status === "pending_review" && (<><button type="button" className="mt-btn mt-primary" onClick={onApprove}>Approve & close</button><button type="button" className="mt-btn" onClick={onMoreWork}>More work</button></>)}
+                  <button type="button" className="mt-btn" onClick={() => setCosting(true)}>{ticket.cost == null ? "Log cost" : "Edit cost"}</button>
+                  {ticket.tenant_id && <button type="button" className="mt-btn" onClick={onMessage}><MessageSquare size={15} aria-hidden="true"/>Message tenant</button>}
+                  {tenantTel && <a className="mt-btn" href={tenantTel} aria-label={`Call tenant ${displayName(field(ticket, "tenant"))}`}><Phone size={15} aria-hidden="true"/>Tenant</a>}
+                  {vendorTel && <a className="mt-btn" href={vendorTel} aria-label={`Call contractor ${ticket.vendor_name}`}><Phone size={15} aria-hidden="true"/>{ticket.vendor_name}</a>}
+                  <button type="button" className="mt-btn mt-link" onClick={onOpen}>Open details</button>
+                </>)}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+// Resolved tickets per month: six small bars, the current month last.
+function MonthBars({ months }) {
+  const top = Math.max(1, ...months.map((m) => m.count));
+  return (
+    <span className="mt-bars" role="img" aria-label={`Resolved by month: ${months.map((m) => `${m.label} ${m.count}`).join(", ")}`}>
+      {months.map((m, i) => <span key={i} title={`${m.label}: ${m.count}`} style={{ height: m.count ? `${Math.max(25, (m.count / top) * 100)}%` : 2, background: m.count ? C.greenFill : C.borderStrong }}/>)}
+    </span>
+  );
+}
+
+const MT_CSS = `
+  .mt{color:${C.text};font-family:var(--m-font);}
+  @media (min-width:2000px){.mt{zoom:1.2;}} @media (min-width:2400px){.mt{zoom:1.4;}} @media (min-width:2800px){.mt{zoom:1.6;}}
+  .mt button,.mt a,.mt input,.mt select{font-family:inherit;}
+  .mt :is(button,a,select,input):focus-visible{outline:2px solid ${C.focus};outline-offset:2px;}
+  .mt-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0 22px;}
+  .mt-kpi{display:flex;flex-direction:column;background:${C.surface};border:none;border-radius:14px;box-shadow:${C.shadow};padding:16px 18px;text-align:left;color:inherit;cursor:pointer;transition:box-shadow .15s,transform .15s;}
+  .mt-kpi:hover{box-shadow:${C.shadowHover};}
+  .mt-kpi-top{display:flex;align-items:center;gap:8px;font-size:13px;color:${C.textSub};}
+  .mt-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;}
+  .mt-num{font-size:26px;font-weight:600;line-height:1.2;margin-top:8px;font-variant-numeric:tabular-nums;letter-spacing:-.01em;}
+  .mt-sub{font-size:12.5px;color:${C.textMuted};margin-top:2px;}
+  .mt-foot{display:flex;align-items:flex-end;gap:8px;height:22px;margin-top:12px;font-size:12px;color:${C.textMuted};white-space:nowrap;overflow:hidden;}
+  .mt-calm{display:inline-flex;align-items:center;gap:5px;color:${C.green};font-weight:500;}
+  .mt-track{flex:1;height:4px;border-radius:2px;background:${C.raised};overflow:hidden;margin-bottom:6px;}
+  .mt-track span{display:block;height:100%;border-radius:2px;background:${C.blue};transition:width .15s;}
+  .mt-bars{display:inline-flex;align-items:flex-end;gap:3px;height:20px;flex-shrink:0;} .mt-bars span{width:7px;border-radius:1.5px;}
+  .mt-more{display:inline-flex;align-items:center;gap:4px;font-weight:500;color:${C.text};opacity:0;transition:opacity .15s;}
+  .mt-kpi:hover .mt-more,.mt-kpi:focus-visible .mt-more{opacity:1;}
+  @media (hover:none){.mt-more{opacity:1;}}
+  .mt-tabs{display:flex;gap:22px;border-bottom:1px solid ${C.hairline};}
+  .mt-tab{min-height:42px;padding:0;background:none;border:none;border-bottom:2px solid transparent;margin-bottom:-1px;font-size:14px;font-weight:500;color:${C.textMuted};cursor:pointer;transition:color .15s;}
+  .mt-tab:hover{color:${C.text};} .mt-tab[aria-selected="true"]{color:${C.text};font-weight:600;border-bottom-color:${C.text};}
+  .mt-strip{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 12px;padding:6px;border-radius:12px;background:${C.raised};}
+  .mt-seg{display:flex;gap:2px;}
+  .mt-seg button{min-height:34px;padding:0 13px;border:none;border-radius:8px;background:transparent;font-size:13px;font-weight:500;color:${C.textSub};cursor:pointer;transition:background .15s,color .15s;white-space:nowrap;}
+  .mt-seg button:hover{color:${C.text};} .mt-seg button[aria-pressed="true"]{background:${C.surface};color:${C.text};box-shadow:${C.shadow};}
+  .mt-seg i{font-style:normal;margin-left:6px;color:${C.textMuted};font-variant-numeric:tabular-nums;}
+  .mt-select{position:relative;display:inline-flex;align-items:center;color:${C.textSub};}
+  .mt-select select{appearance:none;-webkit-appearance:none;field-sizing:content;min-height:34px;padding:0 32px 0 12px;border:none;border-radius:8px;background:transparent;color:inherit;font-size:13px;font-weight:500;cursor:pointer;}
+  .mt-select select:hover{background:rgba(${C.veil},0.05);} .mt-select select option{background:${C.surface};color:${C.text};}
+  .mt-select.on select{background:${C.surface};color:${C.text};box-shadow:${C.shadow};}
+  .mt-select svg{position:absolute;right:10px;pointer-events:none;}
+  .mt-search{display:flex;align-items:center;gap:8px;flex:0 1 340px;margin-left:auto;min-height:36px;padding:0 12px;border-radius:9px;background:${C.surface};color:${C.textMuted};}
+  .mt-search:focus-within{box-shadow:0 0 0 2px ${C.focus};}
+  .mt-search input{flex:1;min-width:0;border:none;outline:none!important;background:transparent;color:${C.text};font-size:13.5px;}
+  .mt-ticket{background:${C.surface};border-radius:12px;box-shadow:${C.shadow};margin-bottom:8px;overflow:hidden;transition:background .15s,box-shadow .15s;}
+  .mt-ticket:not(.open):hover{background:${C.scheme === "light" ? "#F9F8F4" : C.raised};box-shadow:${C.shadowHover};}
+  .mt-line{display:flex;align-items:center;}
+  .mt-head{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,6fr) minmax(0,3fr) auto;gap:20px;align-items:center;min-height:64px;padding:12px 8px 12px 18px;border:none;background:transparent;text-align:left;color:inherit;cursor:pointer;border-radius:12px;}
+  .mt .mt-head:focus-visible{outline-offset:-3px;}
+  .mt-main{display:flex;gap:12px;min-width:0;} .mt-main .mt-dot{margin-top:7px;}
+  .mt-title{display:block;font-size:14.5px;font-weight:600;overflow-wrap:anywhere;}
+  .mt-place{display:block;font-size:13px;color:${C.textMuted};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .mt-flag{margin-left:8px;font-size:12px;font-weight:600;color:${C.red};}
+  .mt-tags{display:flex;gap:6px;min-width:0;}
+  .mt-tag{font-size:12px;color:${C.textSub};background:${C.raised};border-radius:6px;padding:3px 8px;white-space:nowrap;} .mt-vendor{overflow:hidden;text-overflow:ellipsis;}
+  .mt-facts{display:grid;grid-template-columns:112px 68px 72px;gap:12px;align-items:center;font-size:13px;color:${C.textMuted};font-variant-numeric:tabular-nums;}
+  .mt-when,.mt-cost{text-align:right;white-space:nowrap;}
+  .mt-pill{justify-self:end;font-size:12px;font-weight:500;padding:3px 9px;border-radius:999px;white-space:nowrap;}
+  .mt-green{background:${C.greenSoft};color:${C.green};} .mt-amber{background:${C.amberSoft};color:${C.amber};} .mt-blue{background:${C.scheme === "light" ? "#E8EDFB" : "rgba(74,154,232,0.16)"};color:${C.blue};}
+  .mt-quick{flex-shrink:0;min-height:32px;padding:0 10px;border:none;border-radius:8px;background:transparent;font-size:12.5px;font-weight:500;color:${C.text};cursor:pointer;opacity:0;transition:opacity .15s,background .15s;}
+  .mt-ticket:hover .mt-quick,.mt-quick:focus-visible{opacity:1;} .mt-quick:hover{background:rgba(${C.veil},0.06);} .mt-ticket.open .mt-quick{visibility:hidden;}
+  .mt-chev{flex-shrink:0;display:flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0 12px 0 4px;border:none;border-radius:8px;background:transparent;color:${C.textMuted};cursor:pointer;transition:background .15s,color .15s;}
+  .mt-chev svg{transition:transform .15s;} .mt-ticket.open .mt-chev svg{transform:rotate(180deg);} .mt-ticket:hover .mt-chev{color:${C.text};} .mt-chev:hover{background:rgba(${C.veil},0.06);}
+  .mt-panel{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .15s ease-out,opacity .15s;} .mt-panel>div{overflow:hidden;min-height:0;}
+  .mt-ticket.open .mt-panel{grid-template-rows:1fr;opacity:1;animation:mt-open .15s ease-out;}
+  @keyframes mt-open{from{grid-template-rows:0fr;opacity:0;}}
+  .mt-body{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:20px 32px;margin:0 18px;padding:18px 0;border-top:1px solid ${C.hairline};}
+  .mt-col{display:flex;flex-direction:column;gap:16px;min-width:0;}
+  .mt-body h3{margin:0 0 6px;font-size:12px;font-weight:500;color:${C.textMuted};}
+  .mt-text{margin:0;font-size:13.5px;line-height:1.55;overflow-wrap:anywhere;white-space:pre-line;}
+  .mt-next{margin:0;font-size:13.5px;line-height:1.5;padding:10px 12px;border-radius:9px;background:${C.raised};} .mt-next b{font-weight:600;font-size:12.5px;margin-right:8px;}
+  .mt-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;align-items:center;padding-top:16px;border-top:1px solid ${C.hairline};}
+  .mt-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:36px;padding:0 13px;border:none;border-radius:9px;background:${C.raised};color:${C.text};font-size:13px;font-weight:500;text-decoration:none;cursor:pointer;transition:background .15s;}
+  .mt-btn:hover{background:${C.border};} .mt-btn:disabled{opacity:.6;cursor:default;} .mt-primary{background:${C.primary};color:${C.onPrimary};} .mt-primary:hover{background:${C.primary};opacity:.88;}
+  .mt-link{background:transparent;margin-left:auto;}
+  .mt-cost-form{display:flex;gap:8px;flex-wrap:wrap;align-items:center;}
+  .mt-money{display:flex;align-items:center;gap:4px;min-height:36px;width:130px;padding:0 12px;border-radius:9px;background:${C.raised};font-size:14px;} .mt-money input{width:100%;min-width:0;border:none;outline:none!important;background:transparent;color:${C.text};font-size:14px;font-variant-numeric:tabular-nums;} .mt-money:focus-within{box-shadow:0 0 0 2px ${C.focus};}
+  .mt-hint{margin:0;font-size:12.5px;color:${C.textMuted};}
+  .mt-empty{text-align:center;padding:36px 20px;border-radius:12px;background:${C.surface};box-shadow:${C.shadow};font-size:14px;color:${C.textSub};}
+  .m-chip{display:inline-flex;align-items:center;gap:7px;min-height:40px;padding:0 14px;border-radius:9px;background:${C.raised};color:${C.text};font-size:13px;font-weight:500;text-decoration:none;} .m-chip:hover{background:${C.border};}
+  .m-row:hover td{background:${C.raised}!important;}
+  @media (max-width:1100px){ .mt-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;} .mt-quick{display:none;} }
+  @media (max-width:1024px){ .mt-tab,.mt-seg button,.mt-select select,.mt-search,.mt-btn,.mt-money,.m-chip{min-height:44px;} .mt-chev{width:44px;height:44px;margin:0 4px 0 0;} }
+  @media (max-width:767px){
+    .mt-kpi{padding:14px;} .mt-num{font-size:22px;} .mt-strip{gap:6px;} .mt-seg{flex:1 1 100%;} .mt-seg button{flex:1;padding:0 6px;} .mt-select{flex:1 1 100%;} .mt-select select{width:100%;} .mt-search{flex:1 1 100%;margin-left:0;} .mt-search input{font-size:16px;}
+    .mt-head{grid-template-columns:minmax(0,1fr);gap:8px;padding:14px 4px 14px 16px;} .mt-tags{display:none;} .mt-facts{display:flex;gap:10px;padding-left:19px;} .mt-place{white-space:normal;}
+    .mt-body{grid-template-columns:minmax(0,1fr);margin:0 16px;} .mt-actions .mt-btn{flex:1 1 auto;} .mt-link{margin-left:0;} .mt-money input{font-size:16px;}
+  }
+  @media (prefers-reduced-motion:reduce){ .mt *{transition:none!important;animation:none!important;} }
+`;
 
 function field(ticket, key) {
   const map = {
@@ -248,7 +412,10 @@ export default function LandlordMaintenance() {
   const isMobile = width < 768;
   const navigate = useNavigate();
   const { id: routeTicketId } = useParams();
-  const { selectedPropertyId, selectedName, isAll } = usePropertyScope();
+  const { selectedPropertyId, selectedName: scopeName, isAll: scopeAll, options } = usePropertyScope();
+  // With one property there is nothing to choose: the top bar shows its name, so this page does too.
+  const only = scopeAll && options.length === 1 ? options[0] : null;
+  const isAll = scopeAll && !only, selectedName = only ? only.name : scopeName;
   const scopedLoad = useScopedLoad("maintenance", loadTickets);
 
   const [activeTab, setActiveTab]       = useState("Requests");
@@ -406,13 +573,24 @@ export default function LandlordMaintenance() {
   }
 
   async function updateStatus(id, newStatus) {
-    const { error } = await supabase.from("maintenance_requests").update({ status: newStatus, updated_at: new Date().toISOString() }).eq("id", id);
+    const now = new Date().toISOString();
+    // The resolved date is what "Resolved in <month>" and the average time to close are counted from.
+    const patch = { status: newStatus, updated_at: now, resolved_at: newStatus === "resolved" ? now : null };
+    const { error } = await supabase.from("maintenance_requests").update(patch).eq("id", id);
     if (!error) {
-      setTickets(prev => prev.map(t => t.id === id ? { ...t, status: newStatus } : t));
-      if (selected?.id === id) setSelected(prev => ({ ...prev, status: newStatus }));
+      setTickets(prev => prev.map(t => t.id === id ? { ...t, ...patch } : t));
+      if (selected?.id === id) setSelected(prev => ({ ...prev, ...patch }));
       const ticket = tickets.find(t => t.id === id);
       if (ticket?.tenant_id) notifyTicketStatusUpdate({ ticketId: id });
     }
+  }
+
+  // The ticket's own cost. updated_at is left alone: it stands in for the resolved date on older tickets.
+  async function saveCost(id, cost) {
+    const { data, error } = await supabase.from("maintenance_requests").update({ cost }).eq("id", id).select("id");
+    if (error || !data?.length) return true;
+    setTickets(prev => prev.map(t => t.id === id ? { ...t, cost } : t));
+    return false;
   }
 
   function handlePostComment() {
@@ -440,25 +618,39 @@ export default function LandlordMaintenance() {
   const pendingReviewCount = tickets.filter(t => t.status === "pending_review").length;
   const quoteCount      = tickets.filter(t => t.status === "quote_submitted").length;
   const inProgressCount = tickets.filter(t => t.status === "in_progress").length;
-  // Resolved this calendar month (by resolved_at; tickets without a resolved date are not counted).
-  const resolvedMonth   = tickets.filter(t => t.status === "resolved" && t.resolved_at && new Date(t.resolved_at).getMonth() === now.getMonth() && new Date(t.resolved_at).getFullYear() === now.getFullYear()).length;
+  const resolvedCount   = tickets.filter(t => t.status === "resolved").length;
+  const months          = resolvedByMonth(tickets, now);
+  const resolvedMonth   = months[months.length - 1].count;
+  const needsYou        = tickets.filter(t => ticketGroup(t) === "you").length;
+  const withContractor  = tickets.filter(t => ticketGroup(t) === "contractor").length;
   const costRows        = tickets.filter(t => Number(t.cost) > 0);
   const totalCost       = costRows.reduce((sum, t) => sum + Number(t.cost || 0), 0);
-  const yearCost        = costRows.filter(t => new Date(t.updated_at || t.created_at).getFullYear() === now.getFullYear()).reduce((sum, t) => sum + Number(t.cost || 0), 0);
-  const activeCount     = openCount + inProgressCount + quoteCount + pendingReviewCount;
+  const yearCost        = costRows.filter(t => (resolvedOn(t) || new Date(t.updated_at || t.created_at)).getFullYear() === now.getFullYear()).reduce((sum, t) => sum + Number(t.cost || 0), 0);
+  const activeCount     = tickets.length - resolvedCount;
 
   const q = search.trim().toLowerCase();
   const filtered = tickets.filter(t => {
-    const matchStatus = statusFilter === "all" || (statusFilter === "active" ? t.status !== "resolved" : t.status === statusFilter);
+    const matchStatus = statusFilter === "all" || (statusFilter === "active" ? t.status !== "resolved" : ["you", "contractor"].includes(statusFilter) ? ticketGroup(t) === statusFilter : t.status === statusFilter);
     const matchSearch = !q || [field(t, "title"), field(t, "tenant"), field(t, "unit"), field(t, "property"), t.vendor_name || ""].some(v => String(v).toLowerCase().includes(q));
     return matchStatus && matchSearch;
   });
 
+  // Under the status menu: only what is still active can be narrowed further.
+  const REFINE = [["you", "Needs you", needsYou], ["contractor", "With contractor", withContractor], ["open", "Open", openCount], ["quote_submitted", "Quote in", quoteCount], ["in_progress", "In progress", inProgressCount], ["pending_review", "Waiting for review", pendingReviewCount]];
+  const refined = REFINE.some(([k]) => k === statusFilter);
+  const segment = refined ? "active" : statusFilter;
+  const showFilter = (f) => { setActiveTab("Requests"); setStatusFilter(f); };
+  const mine = (st) => tickets.filter((t) => t.status === st && ticketGroup(t) === "you").length;
+  const yourTurn = [[mine("open"), "to assign"], [mine("quote_submitted"), "to approve"], [mine("pending_review"), "to review"]].filter(([n]) => n).map(([n, label]) => `${n} ${label}`).join(" · ");
   const stats = [
-    { label: "Needs you",       value: loading ? "—" : openCount + quoteCount + pendingReviewCount, sub: "to assign, approve or review", accent: C.amber, filter: "active" },
-    { label: "In progress",     value: loading ? "—" : inProgressCount, sub: "contractor working", accent: C.blue, filter: "in_progress" },
-    { label: "Resolved",        value: loading ? "—" : resolvedMonth,   sub: `in ${now.toLocaleDateString("en-US", { month: "long" })}`, accent: C.green, filter: "resolved" },
-    { label: "Recorded cost",   value: loading ? "—" : `$${yearCost.toLocaleString("en-US")}`, sub: `on tickets updated in ${now.getFullYear()}`, accent: C.gold, tab: "Cost Tracker" },
+    { label: "Needs you", value: needsYou, sub: "To assign, approve or review", dot: C.amberFill, go: () => showFilter("you"),
+      foot: needsYou === 0 ? <span className="mt-calm"><Check size={14} aria-hidden="true"/>All clear</span> : yourTurn },
+    { label: "In progress", value: withContractor, sub: "Contractor working", dot: C.blue, go: () => showFilter("contractor"),
+      foot: <span className="mt-track" aria-hidden="true"><span style={{ width: `${activeCount ? (withContractor / activeCount) * 100 : 0}%` }}/></span> },
+    { label: "Resolved", value: resolvedMonth, sub: `in ${now.toLocaleDateString("en-US", { month: "long" })}`, dot: C.greenFill, go: () => showFilter("resolved"),
+      foot: <><MonthBars months={months}/><span>{resolvedCount} all time</span></> },
+    { label: "Recorded cost", value: money(yearCost), sub: `YTD ${now.getFullYear()}`, dot: C.gold, go: () => setActiveTab("Cost Tracker"),
+      foot: <span className="mt-more">View Cost Tracker <ArrowRight size={13} aria-hidden="true"/></span> },
   ];
 
   function exportCostsCsv() {
@@ -476,24 +668,13 @@ export default function LandlordMaintenance() {
   return (
     <LandlordLayout openMaintenance={activeCount} unreadMessages={0}>
       <style>{`
-        .m-ticket{background:${C.surface};border:none;border-radius:14px;margin-bottom:12px;overflow:hidden;}
-        .m-ticket:hover{background:${C.raised};}
-        .m-ticket-head{display:grid;grid-template-columns:3px minmax(0,1fr) auto;gap:16px;align-items:center;width:100%;padding:16px 16px 16px 0;background:transparent;border:none;text-align:left;font:inherit;color:inherit;cursor:pointer;min-height:64px;}
-        .m-chip{display:inline-flex;align-items:center;gap:6px;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid ${C.border};background:${C.raised};color:${C.text};font-size:13px;font-weight:500;text-decoration:none;}
-        .m-chip:hover{border-color:${C.gold};}
-        .m-filters{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;}
-        .m-filters::-webkit-scrollbar{display:none;}
-        .m-filter{flex-shrink:0;min-height:36px;padding:0 14px;border-radius:999px;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;white-space:nowrap;border:none!important;}
-        .m-filter:hover{color:${C.text}!important;}
-        .m-row:hover td{background:${C.raised}!important;}
-        .m-stat{background:${C.surface};border:none;border-radius:12px;padding:14px 16px;text-align:left;font:inherit;color:inherit;cursor:pointer;width:100%;}
-        .m-stat:hover{background:${C.raised};}
-        @media (max-width:1024px){ .m-filter{min-height:44px;} .m-chip{min-height:44px;} } @media (max-width:720px){ .m-ticket-actions .m-btn{flex:1;} }
+        ${MT_CSS}
       `}</style>
 
-      <div className="m-page" style={{ color: C.text, fontFamily: "var(--m-font)" }}>
+      <div className="m-page">
+      <div className="mt">
 
-        <div style={{ marginBottom: 18 }}>
+        <div>
           <h1 style={{ fontFamily: "var(--m-font)", fontSize: "var(--m-fs-title)", fontWeight: 600, margin: 0 }}>Maintenance</h1>
           <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>
             {loading ? <span className="m-late">Loading…</span> : `${activeCount} active ticket${activeCount === 1 ? "" : "s"} · ${selectedName}`}
@@ -507,50 +688,44 @@ export default function LandlordMaintenance() {
           </div>
         )}
 
-        {/* Stats: each one filters the list */}
-        <div className="m-grid" style={{ marginBottom: 20, gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 148px), 1fr))" }}>
+        {/* Each card opens what it counts */}
+        <div className="mt-kpis">
           {stats.map((s) => (
-            <button key={s.label} type="button" className="m-stat" onClick={() => { if (s.tab) setActiveTab(s.tab); else { setActiveTab("Requests"); setStatusFilter(s.filter); } }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-                <span aria-hidden="true" style={{ width: 6, height: 6, borderRadius: "50%", background: s.accent }} />
-                <span style={{ fontSize: 13, color: C.textSub }}>{s.label}</span>
-              </div>
-              <div style={{ fontFamily: "var(--m-font)", fontSize: 20, fontWeight: 600, color: C.text, lineHeight: 1.2, fontVariantNumeric: "tabular-nums" }}>{s.value}</div>
-              <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{s.sub}</div>
+            <button key={s.label} type="button" className="mt-kpi" onClick={s.go}>
+              <span className="mt-kpi-top"><span aria-hidden="true" className="mt-dot" style={{ background: s.dot }}/>{s.label}</span>
+              <span className="mt-num">{loading ? "—" : s.value}</span>
+              <span className="mt-sub">{s.sub}</span>
+              <span className="mt-foot">{!loading && s.foot}</span>
             </button>
           ))}
         </div>
 
-        {/* Tabs */}
-        <div role="tablist" aria-label="Maintenance views" style={{ display: "flex", borderBottom: `1px solid ${C.border}`, marginBottom: 16 }}>
+        <div role="tablist" aria-label="Maintenance views" className="mt-tabs">
           {["Requests", "Cost Tracker"].map(tab => (
-            <button key={tab} role="tab" aria-selected={activeTab === tab} type="button" onClick={() => setActiveTab(tab)} style={{
-              minHeight: 44, padding: "0 18px", fontSize: 14, fontWeight: activeTab === tab ? 600 : 500,
-              color: activeTab === tab ? C.gold : C.textSub, background: "none", border: "none",
-              borderBottom: activeTab === tab ? `2px solid ${C.gold}` : "2px solid transparent",
-              marginBottom: -1, cursor: "pointer", fontFamily: "var(--m-font)",
-            }}>{tab}</button>
+            <button key={tab} role="tab" aria-selected={activeTab === tab} type="button" className="mt-tab" onClick={() => setActiveTab(tab)}>{tab}</button>
           ))}
         </div>
 
         {/* ── Requests tab ── */}
         {activeTab === "Requests" && (
           <>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10, marginBottom: 14 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "0 12px", minHeight: 44, maxWidth: 420 }}>
-                <span aria-hidden="true" style={{ color: C.textMuted, fontSize: 15 }}>⌕</span>
-                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search issue, tenant, unit or contractor" aria-label="Search tickets"
-                  style={{ flex: 1, minWidth: 0, border: "none", outline: "none", fontSize: 14, fontFamily: "var(--m-font)", background: "transparent", color: C.text }} />
-              </label>
-              <div className="m-filters" role="group" aria-label="Filter by status">
-                {[["all", `All (${tickets.length})`], ["active", `Active (${activeCount})`], ["open", `Open (${openCount})`], ["quote_submitted", `Quote in (${quoteCount})`], ["in_progress", `In progress (${inProgressCount})`], ["pending_review", `Review (${pendingReviewCount})`], ["resolved", `Resolved (${tickets.length - activeCount})`]].map(([f, label]) => (
-                  <button key={f} type="button" className="m-filter" aria-pressed={statusFilter === f} onClick={() => setStatusFilter(f)} style={{
-                    background: statusFilter === f ? "rgba(201,169,104,0.14)" : "transparent",
-                    color: statusFilter === f ? C.text : C.textSub,
-                    border: "none",
-                  }}>{label}</button>
+            <div className="mt-strip">
+              <div className="mt-seg" role="group" aria-label="Show tickets">
+                {[["all", "All", tickets.length], ["active", "Active", activeCount], ["resolved", "Resolved", resolvedCount]].map(([f, label, n]) => (
+                  <button key={f} type="button" aria-pressed={segment === f} onClick={() => setStatusFilter(f)}>{label}{!loading && <i>{n}</i>}</button>
                 ))}
               </div>
+              <span className={`mt-select${refined ? " on" : ""}`}>
+                <select aria-label="Filter by status" value={refined ? statusFilter : ""} onChange={(e) => setStatusFilter(e.target.value || "active")}>
+                  <option value="">{refined ? "Any status" : "Status"}</option>
+                  {REFINE.map(([k, label, n]) => <option key={k} value={k}>{label} ({n})</option>)}
+                </select>
+                <ChevronDown size={14} aria-hidden="true"/>
+              </span>
+              <label className="mt-search">
+                <Search size={15} aria-hidden="true"/>
+                <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search issue, tenant, unit…" aria-label="Search tickets by issue, tenant, unit or contractor"/>
+              </label>
             </div>
 
             {loading && (
@@ -569,8 +744,8 @@ export default function LandlordMaintenance() {
               </>
             )}
             {!loading && filtered.length === 0 && (
-              <div style={{ textAlign: "center", padding: 32, color: C.textSub, fontSize: 14, border: `1px dashed ${C.border}`, borderRadius: 12 }}>
-                {tickets.length === 0 ? `No maintenance requests${isAll ? "" : " for this property"} yet.` : "No tickets match these filters."}
+              <div className="mt-empty">
+                {tickets.length === 0 ? `No maintenance requests${isAll ? "" : " for this property"} yet.` : q ? "No tickets match your search." : segment === "active" ? "Nothing here. No tickets are waiting." : "No tickets match these filters."}
               </div>
             )}
 
@@ -582,20 +757,22 @@ export default function LandlordMaintenance() {
                 onAssign={() => setVendorTicket(ticket)}
                 onResolve={() => updateStatus(ticket.id, "resolved")}
                 onApprove={() => approveTicket(ticket)}
-                onMoreWork={() => { setRejectTicket(ticket); setRejectNotes(""); }} />
+                onMoreWork={() => { setRejectTicket(ticket); setRejectNotes(""); }}
+                onMessage={() => navigate("/landlord/messages", { state: { tenantId: ticket.tenant_id } })}
+                onSaveCost={(cost) => saveCost(ticket.id, cost)} onPhoto={setLightbox} />
             ))}
           </>
         )}
 
         {/* ── Cost Tracker tab ── */}
         {activeTab === "Cost Tracker" && (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
+          <div style={{ background: C.surface, boxShadow: C.shadow, borderRadius: 14, overflow: "hidden", marginTop: 14 }}>
             <div style={{ padding: "12px 16px", borderBottom: `1px solid ${C.border}`, display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Recorded cost by ticket</div>
                 <div style={{ fontSize: 12, color: C.textSub, marginTop: 2 }}>{selectedName} · costs entered on tickets, not a ledger</div>
               </div>
-              <GhostBtn small onClick={exportCostsCsv}>⬇ Export CSV</GhostBtn>
+              <button type="button" className="mt-btn" onClick={exportCostsCsv}><Download size={15} aria-hidden="true"/>Export CSV</button>
             </div>
             {costRows.length === 0 && <div style={{ padding: 24, fontSize: 13, color: C.textSub, textAlign: "center" }}>No costs recorded{isAll ? "" : " for this property"} yet.</div>}
             {costRows.length > 0 && (isMobile ? (
@@ -606,11 +783,11 @@ export default function LandlordMaintenance() {
                       <div style={{ fontSize: 14, fontWeight: 600, color: C.text, overflowWrap: "anywhere" }}>{field(t, "title")}</div>
                       <div style={{ fontSize: 12, color: C.textSub, marginTop: 2 }}>{[isAll ? field(t, "property") : null, `Unit ${field(t, "unit")}`, t.vendor_name, field(t, "updatedAt")].filter(Boolean).join(" · ")}</div>
                     </div>
-                    <div style={{ fontSize: 14, fontWeight:600, color: C.text, whiteSpace: "nowrap" }}>${Number(t.cost).toLocaleString("en-US")}</div>
+                    <div style={{ fontSize: 14, fontWeight:600, color: C.text, whiteSpace: "nowrap" }}>{money(t.cost)}</div>
                   </div>
                 ))}
                 <div style={{ padding: "12px 16px", display: "flex", justifyContent: "space-between", background: C.raised, fontWeight:600 }}>
-                  <span>Total</span><span style={{ color: C.gold }}>${totalCost.toLocaleString("en-US")}</span>
+                  <span>Total</span><span style={{ color: C.gold }}>{money(totalCost)}</span>
                 </div>
               </div>
             ) : (
@@ -630,13 +807,13 @@ export default function LandlordMaintenance() {
                         <td style={{ padding: "11px 16px", fontSize: 13, color: C.textSub, borderBottom: `1px solid ${C.border}` }}>Unit {field(t, "unit")}</td>
                         <td style={{ padding: "11px 16px", fontSize: 13, color: C.text, borderBottom: `1px solid ${C.border}` }}>{field(t, "title")}</td>
                         <td style={{ padding: "11px 16px", fontSize: 13, color: C.textSub, borderBottom: `1px solid ${C.border}` }}>{field(t, "vendor") || "—"}</td>
-                        <td style={{ padding: "11px 16px", fontSize: 13, color: C.text, fontWeight: 600, borderBottom: `1px solid ${C.border}`, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>${Number(t.cost).toLocaleString("en-US")}</td>
+                        <td style={{ padding: "11px 16px", fontSize: 13, color: C.text, fontWeight: 600, borderBottom: `1px solid ${C.border}`, textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{money(t.cost)}</td>
                         <td style={{ padding: "11px 16px", fontSize: 13, color: C.textSub, borderBottom: `1px solid ${C.border}` }}>{field(t, "updatedAt")}</td>
                       </tr>
                     ))}
                     <tr>
                       <td colSpan={4} style={{ padding: "11px 16px", fontSize: 13, fontWeight:600, color: C.text, background: C.raised }}>Total</td>
-                      <td style={{ padding: "11px 16px", fontSize: 14, fontWeight:600, color: C.gold, background: C.raised, textAlign: "right" }}>${totalCost.toLocaleString("en-US")}</td>
+                      <td style={{ padding: "11px 16px", fontSize: 14, fontWeight:600, color: C.gold, background: C.raised, textAlign: "right" }}>{money(totalCost)}</td>
                       <td style={{ background: C.raised }} />
                     </tr>
                   </tbody>
@@ -645,6 +822,7 @@ export default function LandlordMaintenance() {
             ))}
           </div>
         )}
+      </div>
       </div>
 
       {/* ── Detail drawer: slide-over on desktop, full-height sheet on phones ── */}
@@ -661,12 +839,12 @@ export default function LandlordMaintenance() {
                   <h2 id="ticket-drawer-title" style={{ fontSize: 17, fontWeight: 600, color: C.text, margin: "0 0 4px", overflowWrap: "anywhere" }}>{field(selected, "title")}</h2>
                   <div style={{ fontSize: 12, color: C.textSub }}>{field(selected, "property")} · Unit {field(selected, "unit")} · {field(selected, "tenant")}</div>
                 </div>
-                <button type="button" onClick={closeDetail} aria-label="Close ticket details" style={{ flexShrink: 0, width: 44, height: 44, background: C.surface, border: `1px solid ${C.border}`, color: C.textSub, borderRadius: 10, cursor: "pointer", fontSize: 15 }}>✕</button>
+                <button type="button" onClick={closeDetail} aria-label="Close ticket details" style={{ flexShrink: 0, width: 44, height: 44, background: C.surface, border: `1px solid ${C.border}`, color: C.textSub, borderRadius: 10, cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}><X size={18} aria-hidden="true"/></button>
               </div>
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <Badge type="priority" value={field(selected, "priority")} />
                 <Badge type="status" value={field(selected, "status")} />
-                {field(selected, "vendor") && <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.blue}18`, color: C.blue }}>🔧 {field(selected, "vendor")}</span>}
+                {field(selected, "vendor") && <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.blue}18`, color: C.blue }}>{field(selected, "vendor")}</span>}
               </div>
               {vendorAccess?.ticketId === selected.id && vendorAccess.vendor_token && (
                 <div style={{ marginTop: 12, padding: "10px 14px", background: C.raised, border: `1px solid ${C.border}`, borderRadius: 8, display: "flex", alignItems: "center", gap: 10 }}>
@@ -688,8 +866,8 @@ export default function LandlordMaintenance() {
               )}
               {(telHref(selected.tenants?.phone) || telHref(vendorsByName.get(String(selected.vendor_name || "").trim().toLowerCase())?.phone)) && (
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 18 }}>
-                  {telHref(selected.tenants?.phone) && <a className="m-chip" href={telHref(selected.tenants?.phone)} aria-label={`Call tenant ${field(selected, "tenant")}`}>📞 Call tenant</a>}
-                  {telHref(vendorsByName.get(String(selected.vendor_name || "").trim().toLowerCase())?.phone) && <a className="m-chip" href={telHref(vendorsByName.get(String(selected.vendor_name || "").trim().toLowerCase())?.phone)} aria-label={`Call contractor ${selected.vendor_name}`}>📞 Call {selected.vendor_name}</a>}
+                  {telHref(selected.tenants?.phone) && <a className="m-chip" href={telHref(selected.tenants?.phone)} aria-label={`Call tenant ${field(selected, "tenant")}`}><Phone size={15} aria-hidden="true"/>Call tenant</a>}
+                  {telHref(vendorsByName.get(String(selected.vendor_name || "").trim().toLowerCase())?.phone) && <a className="m-chip" href={telHref(vendorsByName.get(String(selected.vendor_name || "").trim().toLowerCase())?.phone)} aria-label={`Call contractor ${selected.vendor_name}`}><Phone size={15} aria-hidden="true"/>Call {selected.vendor_name}</a>}
                 </div>
               )}
 
@@ -775,7 +953,7 @@ export default function LandlordMaintenance() {
                   ["Category",     field(selected, "category")],
                   ["Vendor",       field(selected, "vendor") || "—"],
                   ["Scheduled",    field(selected, "scheduled") || "—"],
-                  ["Cost",         field(selected, "cost") ? `$${field(selected, "cost")}` : "—"],
+                  ["Cost",         field(selected, "cost") ? money(field(selected, "cost")) : "—"],
                 ].map(([k, v]) => (
                   <div key={k} style={{ display: "flex", justifyContent: "space-between", padding: "7px 0", borderBottom: `1px solid ${C.border}` }}>
                     <span style={{ fontSize: 13, color: C.textSub }}>{k}</span>
@@ -876,7 +1054,7 @@ export default function LandlordMaintenance() {
                   { color: C.amber, text: `Submitted by ${field(selected, "tenant")}`, time: field(selected, "submittedAt") },
                   field(selected, "vendor")    && { color: C.blue,  text: `Assigned to ${field(selected, "vendor")}`, time: field(selected, "updatedAt") },
                   field(selected, "scheduled") && { color: C.blue,  text: `Scheduled for ${field(selected, "scheduled")}`, time: field(selected, "updatedAt") },
-                  field(selected, "status") === "resolved" && { color: C.green, text: "Ticket resolved", time: field(selected, "updatedAt") },
+                  field(selected, "status") === "resolved" && { color: C.green, text: "Ticket resolved", time: resolvedOn(selected)?.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) || "—" },
                 ].filter(Boolean).map((item, i) => (
                   <div key={i} style={{ display: "flex", gap: 10, marginBottom: 12 }}>
                     <div style={{ width: 8, height: 8, borderRadius: "50%", background: item.color, flexShrink: 0, marginTop: 5 }} />
