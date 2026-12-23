@@ -11,6 +11,8 @@
 //   POST /api/conversation-hold         → ?_route=conversation-hold
 //   POST /api/message-hold              → ?_route=message-hold
 //
+//   POST /api/reconcile-payment         → ?_route=reconcile-payment
+//
 // All routes require a valid landlord session.
 
 /* global process */
@@ -21,6 +23,7 @@ import { dispatchVendor } from "./_lib/dispatchVendor.js";
 import { twilioConfigured } from "./_lib/sms.js";
 import { sendEmail, normalizeRecipients } from "./_lib/email.js";
 import { parseEmailList } from "../src/lib/emailSafety.js";
+import { reviewOpenPayment } from "./_lib/paymentReconcile.js";
 
 const MAX_RECIPIENTS = 10;
 const MAX_HTML = 200_000;
@@ -92,6 +95,19 @@ async function handleSendEmail(req, res) {
   }
 
   return res.status(200).json({ success: true, id: data?.id ?? null });
+}
+
+// ── reconcile-payment ─────────────────────────────────────────────────────
+// An unconfirmed rent payment on one of the caller's own properties: check it with Stripe, or release it by hand.
+
+async function handleReconcilePayment(req, res) {
+  if (req.method !== "POST") return res.status(405).end();
+  const caller = await requireCaller(req, res);
+  if (!caller) return;
+  if (!isLandlord(caller)) return res.status(403).json({ error: "Landlord access required" });
+  const { token, action, note } = req.body || {};
+  const r = await reviewOpenPayment({ db: supabase, ownerId: caller.user.id, token, action, note, secretKey: process.env.STRIPE_SECRET_KEY });
+  return res.status(r.status).json(r.body);
 }
 
 // ── conversation-export ───────────────────────────────────────────────────
@@ -346,6 +362,7 @@ export default async function handler(req, res) {
   if (route === "dispatch-vendor")     return handleDispatchVendor(req, res);
   if (route === "integrations-status") return handleIntegrationsStatus(req, res);
   if (route === "send-email")          return handleSendEmail(req, res);
+  if (route === "reconcile-payment")   return handleReconcilePayment(req, res);
 
   // Routes that share a single auth check here
   if (route === "conversation-export" || route === "conversation-hold" || route === "message-hold") {

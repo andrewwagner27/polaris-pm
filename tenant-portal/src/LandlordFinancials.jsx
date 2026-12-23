@@ -10,6 +10,7 @@ import Collections from "./Collections";
 import OwnerCash from "./OwnerCash";
 import { A3_ENABLED } from "./lib/release";
 import PaymentRouteWarning from "./PaymentRouteWarning";
+import UnconfirmedPayments from "./UnconfirmedPayments";
 import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
@@ -1071,6 +1072,7 @@ export default function LandlordFinancials() {
         )}
 
         <PaymentRouteWarning/>
+        <UnconfirmedPayments/>
 
         {/* Exceptions first, only when there are any */}
         {!loading && exceptions.length > 0 && (

@@ -1,10 +1,18 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, corsHeaders, getCaller, json } from "../_shared/security.ts";
+import { settleSubmission, slotAmount, unconfirmedNotice } from "../_shared/payment-reconcile.js";
+import { stripeGetter } from "../_shared/stripe-events.js";
 
 const MAX_AMOUNT_CENTS = 10_000_000; // $100,000 sanity cap
 // Stripe remembers an Idempotency-Key for at least 24 hours. Past that, resending it could create a second charge.
 const REPLAY_WINDOW_MS = 23 * 60 * 60 * 1000;
 const UNCONFIRMED = "We couldn't confirm your payment with Stripe. Wait a minute, then submit the same amount from the same account again. You won't be charged twice.";
+// The same moment for a page that sends a payment reference: it must not be told to submit again.
+const STILL_CHECKING = "We couldn't confirm your payment yet, so it may have gone through. Please don't pay again. We've told your property manager and will keep checking.";
+const NOT_SUBMITTED = "That payment didn't go through and nothing was charged. Please confirm it again.";
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+// The same person sending the same amount again within a day is asked first whether they mean a second payment.
+const REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const totalPayable = (due: Record<string, unknown>) => Number(due.total_payable_cents ?? due.payable_cents);
 
@@ -16,6 +24,8 @@ serve(async (req) => {
   // True once Stripe may have received the charge. From then on only a definite refusal releases the payment slot.
   let sentToStripe = false;
   const supabase = adminClient();
+  // Who hears about a payment that can't be confirmed. Known once the property has been read.
+  let managementEmail: string | null = null;
 
   try {
     const body = await req.json();
@@ -25,8 +35,13 @@ serve(async (req) => {
     // amount_cents must already be a whole integer — the client rounds before sending.
     // Reject fractional cents (e.g. 1234.5) so malformed or crafted requests are
     // refused rather than silently rounded to a different amount.
+    // One reference per confirmation window. The same reference can never make a second debit (F-01).
+    const submission_id: string | null = typeof body.submission_id === "string" && UUID.test(body.submission_id) ? body.submission_id.toLowerCase() : null;
+    if (body.submission_id && !submission_id) return json(req, { error: "Invalid payment reference" }, 400);
+    // The page lost the answer and only asks what happened. Never makes a debit.
+    const checkOnly = body.check_only === true && !!submission_id;
     const rawAmountCents = Number(body.amount_cents);
-    if (!Number.isInteger(rawAmountCents)) {
+    if (!checkOnly && !Number.isInteger(rawAmountCents)) {
       return json(req, { error: "Invalid amount" }, 400);
     }
     const amount_cents = rawAmountCents;
@@ -38,10 +53,10 @@ serve(async (req) => {
     const caller = await getCaller(req, supabase);
     if (!caller?.user) return json(req, { error: "Authentication required" }, 401);
 
-    if (!tenant_id || !customer_id || !payment_method_id) {
+    if (!tenant_id || (!checkOnly && (!customer_id || !payment_method_id))) {
       return json(req, { error: "tenant_id, customer_id and payment_method_id are required" }, 400);
     }
-    if (!Number.isFinite(amount_cents) || amount_cents <= 0 || amount_cents > MAX_AMOUNT_CENTS) {
+    if (!checkOnly && (!Number.isFinite(amount_cents) || amount_cents <= 0 || amount_cents > MAX_AMOUNT_CENTS)) {
       return json(req, { error: "Invalid amount" }, 400);
     }
 
@@ -56,6 +71,57 @@ serve(async (req) => {
       return json(req, { error: "Not authorized for this tenant" }, 403);
     }
 
+    // ── What Stripe and Modus know about a payment whose answer was lost ──
+    const stripeGet = stripeGetter(stripeSecretKey);
+    const stripeCancel = async (id: string) => {
+      const res = await fetch(`https://api.stripe.com/v1/payment_intents/${encodeURIComponent(id)}/cancel`, {
+        method: "POST", headers: { Authorization: `Bearer ${stripeSecretKey}` },
+      });
+      const canceled = await res.json();
+      if (!res.ok || canceled?.error) throw new Error(canceled?.error?.message || `Stripe ${res.status}`);
+      return canceled;
+    };
+    const settle = (slot: Record<string, any>) => settleSubmission(slot, { db: supabase, stripeGet, stripeCancel });
+    const readSlot = async (id: string) => (await supabase.from("payment_idempotency_tokens").select("*").eq("id", id).maybeSingle()).data;
+    const submitted = (slot: Record<string, any>) => json(req, {
+      payment_intent_id: slot.stripe_payment_intent_id, status: "processing", amount_cents: slotAmount(slot), already_submitted: true,
+    });
+    const notSubmitted = () => json(req, { error: NOT_SUBMITTED, code: "not_submitted" }, 409);
+    const tellManagement = async (slot: Record<string, any> | null, reason: string) => {
+      try {
+        const resendKey = Deno.env.get("RESEND_API_KEY");
+        if (!resendKey || !managementEmail || !slot?.id) return;
+        await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${resendKey}`, "Idempotency-Key": `payment-unconfirmed/${slot.id}` },
+          body: JSON.stringify({ from: "Modus Property Management <notifications@getmodusam.com>", to: managementEmail, ...unconfirmedNotice(slot, reason) }),
+        });
+      } catch (err) {
+        console.error("[create-payment-intent] management notice failed:", (err as Error).message);
+      }
+    };
+    const seenBefore = async (close: boolean) => supabase.rpc("payment_submission_state", { p_tenant: tenant_id, p_submission: submission_id, p_close: close });
+
+    // True when this exact submission already went to Stripe: its amount was checked then, and Stripe returns the same payment.
+    let replaying = false;
+    if (submission_id) {
+      const { data: seen, error: seenError } = await seenBefore(checkOnly);
+      if (seenError) return json(req, { error: "We couldn't check this payment. Please try again in a moment.", code: "check_failed" }, 503);
+      if (checkOnly) {
+        if (seen.status === "committed") return json(req, { state: "submitted", payment_intent_id: seen.stripe_payment_intent_id, amount_cents: slotAmount(seen) });
+        if (seen.status === "failed") return json(req, { state: "not_submitted" });
+        const outcome = await settle(seen);
+        if (outcome.state === "recorded") return json(req, { state: "submitted", payment_intent_id: outcome.payment_intent_id, amount_cents: outcome.amount_cents });
+        return json(req, { state: outcome.state === "no_debit" ? "not_submitted" : "unconfirmed", amount_cents: slotAmount(seen) });
+      }
+      if (seen?.status === "committed") return submitted(seen);
+      if (seen?.status === "failed") return notSubmitted();
+      if (seen && (slotAmount(seen) !== amount_cents || seen.payment_method_id !== payment_method_id)) {
+        return json(req, { error: "This payment was confirmed with a different amount or bank account. Refresh the page and check your payment history.", code: "changed" }, 409);
+      }
+      replaying = !!seen?.sent_at;
+    }
+
     // The ledger sets the amount. The client's figure must match it, so a stale screen or an edited request can't overcharge.
     if (!isPayRent) return json(req, { error: "Only rent can be paid here" }, 400);
     const { data: due, error: dueError } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant_id });
@@ -65,9 +131,20 @@ serve(async (req) => {
     // Everything due: rent plus late fees and other charges. payable_cents is rent alone (the database splits the
     // payment across the charges when it is recorded: a2_pin_pay_rent).
     const payableCents = totalPayable(due);
-    if (!(payableCents > 0)) return json(req, { error: "There's nothing to pay right now." }, 409);
-    if (amount_cents > payableCents) {
-      return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
+    if (!replaying && !(payableCents > 0)) return json(req, { error: "There's nothing to pay right now." }, 409);
+    if (!replaying && amount_cents > payableCents) {
+      return json(req, { error: "The amount due has changed. Please review it and try again.", code: "balance_changed" }, 409);
+    }
+    // The tenant approved this amount while looking at a balance. If that balance moved, they confirm again (F-04).
+    if (!replaying && Number.isInteger(body.expected_payable_cents) && body.expected_payable_cents !== payableCents) {
+      return json(req, { error: "The amount due has changed. Please review it and try again.", code: "balance_changed" }, 409);
+    }
+    if (submission_id && !replaying && body.confirm_repeat !== true) {
+      const { data: same, error: sameError } = await supabase.from("payments").select("created_at")
+        .eq("tenant_id", tenant_id).eq("amount_cents", amount_cents).in("status", ["pending", "paid"]).eq("source", "ach")
+        .gte("created_at", new Date(Date.now() - REPEAT_WINDOW_MS).toISOString()).order("created_at", { ascending: false }).limit(1);
+      if (sameError) return json(req, { error: "We couldn't check your recent payments. Nothing was charged. Please try again.", code: "not_submitted" }, 503);
+      if (same?.length) return json(req, { error: "You already sent a payment of this amount.", code: "repeat_amount", earlier_at: same[0].created_at }, 409);
     }
 
     // Always require an exact active payment-method record regardless of Stripe
@@ -133,6 +210,7 @@ serve(async (req) => {
     const { data: property } = unit?.property_id
       ? await supabase.from("properties").select("owner_email").eq("id", unit.property_id).maybeSingle()
       : { data: null };
+    managementEmail = property?.owner_email || null;
     const { data: landlord } = property?.owner_email
       ? await supabase.from("landlords").select("stripe_account_id, stripe_onboarded").eq("email", property.owner_email).eq("stripe_onboarded", true).maybeSingle()
       : { data: null };
@@ -164,11 +242,50 @@ serve(async (req) => {
     // tenant is still pending with a DIFFERENT context (another payment method or ledger
     // state), we reject before calling Stripe.
     const tokenContext = [tenant_id, payment_method_id, amount_cents, due.open_rent_cents, due.pending_cents, due.other_payable_cents ?? 0].join(":");
-    const { data: tokenRows, error: tokenErr } = await supabase.rpc("acquire_payment_token", {
-      p_tenant: tenant_id,
-      p_context: tokenContext,
-      ...(lease_id ? { p_lease_id: lease_id } : {}),
-    });
+    let tokenRows: Record<string, any>[] | null = null, tokenErr: unknown = null;
+    if (submission_id) {
+      const { data: begun, error: beginError } = await supabase.rpc("begin_payment_submission", {
+        p_tenant: tenant_id, p_lease: lease_id, p_submission: submission_id, p_amount: amount_cents,
+        p_method: payment_method_id, p_customer: customer_id, p_context: tokenContext,
+      });
+      tokenErr = beginError;
+      const slot = begun?.slot;
+      if (slot && begun.outcome === "repeat") {
+        // A copy of this request got here first, or the page already asked and was told nothing was charged.
+        if (slot.status === "committed") return submitted(slot);
+        if (slot.status === "failed") return notSubmitted();
+        if (slotAmount(slot) !== amount_cents || slot.payment_method_id !== payment_method_id) return notSubmitted();
+      }
+      if (slot && begun.outcome === "held") {
+        // Someone's earlier payment for this home has no known outcome. Ask Stripe before anything else (F-02).
+        const outcome = await settle(slot);
+        if (outcome.state === "recorded") {
+          return json(req, {
+            error: slot.tenant_id === tenant_id
+              ? "Your earlier payment did go through and is processing, so nothing more was charged. Check the amount due before paying again."
+              : "The amount due has changed. Please review it and try again.", code: "balance_changed" }, 409);
+        }
+        if (outcome.state === "no_debit") return json(req, { error: "An earlier attempt has just been cleared and nothing was charged. Please confirm your payment again.", code: "not_submitted" }, 409);
+        const sameAgain = slot.tenant_id === tenant_id && slotAmount(slot) === amount_cents
+          && (slot.payment_method_id || String(slot.context).split(":")[1]) === payment_method_id;
+        if (!sameAgain) {
+          if (Date.now() - new Date(slot.created_at).getTime() > 5 * 60 * 1000) await tellManagement(slot, "a new payment was tried");
+          return json(req, { error: "An earlier payment for your home is still being confirmed. Please don't pay again yet. Nothing was charged just now.", code: "unconfirmed" }, 409);
+        }
+        // The same person confirming the same payment again: join the first one, so Stripe returns that one debit.
+        const { error: joinError } = await supabase.from("payment_idempotency_tokens")
+          .update({ prior_submissions: [...(slot.prior_submissions || []), submission_id] }).eq("id", slot.id).eq("status", "pending");
+        if (joinError) return json(req, { error: STILL_CHECKING, code: "unconfirmed" }, 409);
+      }
+      if (slot) tokenRows = [{ token: slot.id, context: tokenContext, is_new: begun.outcome === "new" }];
+    } else {
+      // A page opened before payment references existed.
+      ({ data: tokenRows, error: tokenErr } = await supabase.rpc("acquire_payment_token", {
+        p_tenant: tenant_id,
+        p_context: tokenContext,
+        ...(lease_id ? { p_lease_id: lease_id } : {}),
+      }));
+    }
     if (tokenErr || !tokenRows?.length) {
       return json(req, { error: "Could not secure a payment slot. Please try again." }, 409);
     }
@@ -179,8 +296,9 @@ serve(async (req) => {
     if (!tokenRows[0].is_new) {
       const { data: slot } = await supabase.from("payment_idempotency_tokens").select("created_at").eq("id", idempotencyKey).maybeSingle();
       if (!slot?.created_at || Date.now() - new Date(slot.created_at).getTime() > REPLAY_WINDOW_MS) {
+        await tellManagement(await readSlot(idempotencyKey as string), "Stripe's retry window has passed");
         idempotencyKey = null;
-        return json(req, { error: "An earlier payment is still unconfirmed. Do not pay again. Contact your property manager." }, 409);
+        return json(req, { error: "An earlier payment is still unconfirmed. Do not pay again. Contact your property manager.", code: "unconfirmed" }, 409);
       }
     }
     // The balance above was read before this request held the payment slot. A co-tenant's payment can complete in
@@ -191,7 +309,7 @@ serve(async (req) => {
       if (dueNowError || !dueNow?.ledger_active || amount_cents > totalPayable(dueNow)) {
         await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
         idempotencyKey = null;
-        return json(req, { error: "The amount due has changed. Please review it and try again." }, 409);
+        return json(req, { error: "The amount due has changed. Please review it and try again.", code: "balance_changed" }, 409);
       }
     }
 
@@ -208,6 +326,8 @@ serve(async (req) => {
       "metadata[tenant_id]": tenant_id,
       "metadata[unit_id]": unit_id || "",
       ...(isPayRent ? { "metadata[purpose]": "rent" } : {}),
+      // Lets Stripe's own record be matched to this exact submission if the answer or the save is lost.
+      "metadata[payment_token]": idempotencyKey as string,
     };
 
     // If owner has a connected Stripe account, route funds there minus 5%
@@ -231,6 +351,12 @@ serve(async (req) => {
     });
     let paymentIntent: Record<string, any> | null = null;
     let paymentStatus = 0;
+    if (submission_id) {
+      // From here on the slot is only freed by evidence from Stripe. If it was closed meanwhile, stop: nothing was sent.
+      const { data: marked, error: markError } = await supabase.from("payment_idempotency_tokens")
+        .update({ sent_at: new Date().toISOString() }).eq("id", idempotencyKey).eq("status", "pending").select("id");
+      if (markError || !marked?.length) return notSubmitted();
+    }
     sentToStripe = true;
     for (let attempt = 0; attempt < 3 && !paymentIntent; attempt++) {
       if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt * 500));
@@ -243,18 +369,35 @@ serve(async (req) => {
         console.error("[create-payment-intent] no usable Stripe answer", paymentStatus, (err as Error).message);
       }
     }
-    if (!paymentIntent) return json(req, { error: UNCONFIRMED }, 503);
+    if (!paymentIntent) {
+      const slot = await readSlot(idempotencyKey as string);
+      const outcome = slot?.id ? await settle(slot) : { state: "unresolved", reason: "slot unreadable" };
+      if (outcome.state === "recorded") return json(req, { payment_intent_id: outcome.payment_intent_id, status: "processing", amount_cents });
+      await tellManagement(slot, outcome.reason || "no answer from Stripe");
+      return submission_id ? json(req, { error: STILL_CHECKING, code: "unconfirmed" }, 503) : json(req, { error: UNCONFIRMED }, 503);
+    }
     if (paymentStatus >= 400 || paymentIntent.error) {
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
       return json(req, { error: paymentIntent.error?.message || "Payment could not be submitted" }, 400);
     }
     if (!paymentIntent.id || !["processing", "succeeded"].includes(paymentIntent.status)) {
+      // Waiting for the bank to be verified. Left open it could still be completed later, on top of the next attempt (F-16).
+      if (paymentIntent.id && !["canceled", "requires_payment_method"].includes(paymentIntent.status)) {
+        try {
+          await stripeCancel(paymentIntent.id);
+        } catch (err) {
+          console.error("[create-payment-intent] could not cancel", paymentIntent.id, (err as Error).message);
+          await supabase.from("payment_idempotency_tokens").update({ stripe_payment_intent_id: paymentIntent.id }).eq("id", idempotencyKey);
+          await tellManagement(await readSlot(idempotencyKey as string), `Stripe says ${paymentIntent.status}`);
+          return json(req, { error: STILL_CHECKING, code: "unconfirmed" }, 503);
+        }
+      }
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
       return json(req, { error: "Payment wasn't submitted. Your bank may need verification. Please check your saved bank account." }, 409);
     }
 
     // Record pending payment, once: Stripe replays the same payment intent for a repeated request, and the index enforces one row.
-    const { error: recordError } = await supabase.from("payments").upsert([{
+    const saveRow = () => supabase.from("payments").upsert([{
       tenant_id,
       unit_id,
       lease_id: lease_id || null,
@@ -266,15 +409,20 @@ serve(async (req) => {
       source: "ach",
       ...(isPayRent ? { category: "Rent", origin: "tenant_pay_rent" } : {}),
     }], { onConflict: "stripe_payment_intent_id", ignoreDuplicates: true });
+    let { error: recordError } = await saveRow();
+    if (recordError) ({ error: recordError } = await saveRow());
 
     if (recordError) {
       // Token stays 'pending' — do NOT release it. The charge was submitted; retrying
       // risks a second charge. The user is told not to pay again.
+      // Stripe's success message, the morning check and the owner's "Check with Stripe" button each record it from Stripe's copy.
       console.error("[create-payment-intent] payment recording failed", paymentIntent.id);
-      return json(req, { error: "Your payment was submitted, but its record could not be saved. Do not pay again. Contact your property manager.", payment_intent_id: paymentIntent.id }, 503);
+      await supabase.from("payment_idempotency_tokens").update({ stripe_payment_intent_id: paymentIntent.id }).eq("id", idempotencyKey);
+      await tellManagement({ ...(await readSlot(idempotencyKey as string)), id: idempotencyKey, amount_cents }, "Stripe has the payment, but Modus could not save it");
+      return json(req, { error: "Your payment was submitted, but its record could not be saved. Do not pay again. Contact your property manager.", code: "unconfirmed", payment_intent_id: paymentIntent.id }, 503);
     }
 
-    await supabase.from("payment_idempotency_tokens").update({ status: "committed" }).eq("id", idempotencyKey);
+    await supabase.from("payment_idempotency_tokens").update({ status: "committed", stripe_payment_intent_id: paymentIntent.id }).eq("id", idempotencyKey);
 
     // Fire-and-forget: payment submitted confirmation email to tenant.
     // Failure is logged but never fails the payment response.
@@ -335,6 +483,7 @@ serve(async (req) => {
     return json(req, {
       payment_intent_id: paymentIntent.id,
       status: paymentIntent.status,
+      amount_cents,
     });
 
   } catch (err) {

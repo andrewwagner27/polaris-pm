@@ -23,6 +23,7 @@ import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { assessLateFees } from "./_lib/lateFees.js";
+import { reconcileOpenPayments } from "./_lib/paymentReconcile.js";
 import { sendPropertyBillReminders } from "./_lib/propertyBillReminders.js";
 import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
@@ -42,6 +43,8 @@ async function handleDailyRecap(req, res) {
 
   // Rent charges exist before tenants can pay early, and a missed run is caught up the next morning.
   if (hasCronSecret(req)) {
+    // First, so a payment that did go through counts before late fees are worked out.
+    await reconcileOpenPayments({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients, secretKey: process.env.STRIPE_SECRET_KEY });
     await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
     await assessLateFees({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
     await sendPropertyBillReminders({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
@@ -313,7 +316,20 @@ async function handleAutopayCollect(req, res) {
       const platformFee = Math.round(payableCents * 0.05);
       const idempotencyKey = `autopay-${month}-${tenant.id}`;
 
-      const paymentIntent = await stripe.paymentIntents.create({
+      // The same slot Pay Rent uses, so autopay never debits a home whose earlier payment has no known outcome (F-02).
+      const context = [tenant.id, pm.stripe_payment_method_id, payableCents, "autopay", month].join(":");
+      const { data: slots, error: slotErr } = await supabase.rpc("acquire_payment_token", { p_tenant: tenant.id, p_context: context, ...(leaseId ? { p_lease_id: leaseId } : {}) });
+      const slot = slots?.[0];
+      if (slotErr || !slot || (!slot.is_new && slot.context !== context)) {
+        results.skipped++;
+        results.details.push({ tenant: tenant.name, result: "skipped", reason: slotErr || !slot ? "payment slot unavailable" : "an earlier payment is still being confirmed" });
+        continue;
+      }
+      const closeSlot = (fields) => supabase.from("payment_idempotency_tokens").update(fields).eq("id", slot.token).eq("status", "pending");
+
+      let paymentIntent;
+      try {
+        paymentIntent = await stripe.paymentIntents.create({
         amount: payableCents,
         currency: "usd",
         customer: pm.stripe_customer_id,
@@ -331,12 +347,17 @@ async function handleAutopayCollect(req, res) {
           platform_fee_cents: String(platformFee),
         },
       }, { idempotencyKey });
+      } catch (err) {
+        // Only a definite refusal frees the slot. Anything else is settled by the morning check.
+        if (err?.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 409) await closeSlot({ status: "failed" });
+        throw err;
+      }
 
       if (!["processing", "succeeded"].includes(paymentIntent.status)) {
         throw new Error(`Unexpected status: ${paymentIntent.status}`);
       }
 
-      await supabase.from("payments").upsert([{
+      const { error: saveErr } = await supabase.from("payments").upsert([{
         tenant_id: tenant.id,
         lease_id: leaseId,
         unit_id: tenantRow?.unit_id || null,
@@ -349,6 +370,8 @@ async function handleAutopayCollect(req, res) {
         category: "Rent",
         origin: "autopay",
       }], { onConflict: "stripe_payment_intent_id", ignoreDuplicates: true });
+      if (saveErr) throw new Error(`debited but not recorded (${paymentIntent.id}): ${saveErr.message}`);   // slot stays closed
+      await closeSlot({ status: "committed", stripe_payment_intent_id: paymentIntent.id });
 
       results.charged++;
       results.details.push({ tenant: tenant.name, result: "charged", amount_cents: payableCents, pi: paymentIntent.id });
