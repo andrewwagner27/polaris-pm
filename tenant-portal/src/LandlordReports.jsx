@@ -1,444 +1,234 @@
-import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { AlarmClock, BookUser, CalendarClock, ChartNoAxesCombined, DoorOpen, FileSpreadsheet, Landmark, Scale, ShieldCheck, TableProperties, Wrench } from "lucide-react";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading, preloadPage } from "./lib/pageState";
 import { registerPreload } from "./lib/preload";
 import LandlordLayout from "./LandlordLayout";
 import IncomeStatement from "./IncomeStatement";
 import DelinquencyReport from "./DelinquencyReport";
+import { CashFlowReport, DepositReport, ScheduleEReport } from "./BooksReports";
+import { Dot, PageSelect, ReportTable, ReportView } from "./ReportTable";
 import { A3_ENABLED } from "./lib/release";
 import { BalanceSheet, TrialBalance } from "./FinancialPosition";
-import { fetchLandlordBalances, rentStanding } from "./lib/tenantFinancials";
-import { PrimaryBtn } from "./ui/Button";
+import { fetchLandlordBalances, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
+import { fetchUnfinished, lastUnfinished } from "./lib/portalStatus";
+import { fmtCents, todayNY } from "./lib/accounting";
+import { usePropertyScope, ALL } from "./lib/propertyScope";
+import { byUnit, directoryRows, expiryRows, fmtDay, households, maintenanceReport, plural, vacancyReport } from "./lib/reports";
 import { C } from "./lib/landlordTheme";
+import { PAGE_CSS } from "./lib/landlordPage";
 
-// ─── Modus tokens ──────────────────────────────────────────────────────────
+const REPORTS = [
+  { id: "rentroll",    group: "Operations",  title: "Rent Roll",           sub: "Every unit, its tenant, rent and balance", icon: TableProperties },
+  { id: "vacancy",     group: "Operations",  title: "Vacancy & Loss to Lease", sub: "Empty units and rent below the listed rate", icon: DoorOpen },
+  { id: "expiry",      group: "Operations",  title: "Lease Expiration",    sub: "Leases ending in the next 180 days", icon: CalendarClock },
+  { id: "maintenance", group: "Operations",  title: "Maintenance & CapEx Spend", sub: "Completed work by unit and trade", icon: Wrench },
+  { id: "delinquency", group: "Financials",  title: "Delinquency & Aging", sub: "Who owes, and for how long", icon: AlarmClock },
+  { id: "income",      group: "Financials",  title: "Income Statement",    sub: "Income and expenses, with comparison", icon: FileSpreadsheet },
+  { id: "cashflow",    group: "Financials",  title: "Cash Flow & NOI",     sub: "Month by month, after operating costs", icon: ChartNoAxesCombined },
+  { id: "balance",     group: "Financials",  title: "Balance Sheet",       sub: "Cash, deposits, amounts owed and equity", icon: Scale },
+  { id: "trial",       group: "Financials",  title: "Trial Balance",       sub: "Every account’s debit and credit", icon: Scale },
+  { id: "schedulee",   group: "Tax & owner", title: "Schedule E Tax Summary", sub: "Year totals by IRS line, for your CPA", icon: Landmark },
+  { id: "deposits",    group: "Tax & owner", title: "Security Deposit Ledger", sub: "What you hold for each unit", icon: ShieldCheck },
+  { id: "directory",   group: "Tax & owner", title: "Contact & Compliance Directory", sub: "Contacts, bank link and insurance", icon: BookUser },
+].filter(r => A3_ENABLED || !["balance", "trial"].includes(r.id));
+const GROUPS = ["Operations", "Financials", "Tax & owner"];
 
+// The ledger's word on a unit's balance; never worked out from rent on file.
 const STATUS = {
-  paid:    { label: "Paid",    color: C.green, bg: "rgba(114,176,42,0.13)" },
-  pending: { label: "Pending", color: C.amber, bg: "rgba(240,164,48,0.13)" },
-  late:    { label: "Late",    color: C.red, bg: "rgba(224,85,85,0.13)" },
-  vacant:  { label: "Vacant",  color: C.textMuted, bg: "rgba(92,98,112,0.15)" },
-  // Tenant standing from the receivables ledger (lib/tenantFinancials rentStanding); never inferred from rent.
-  owes:      { label: "Balance due", color: C.red, bg: "rgba(224,85,85,0.13)" },
-  current:   { label: "Paid up",     color: C.green, bg: "rgba(114,176,42,0.13)" },
-  credit:    { label: "Credit",      color: C.green, bg: "rgba(114,176,42,0.13)" },
-  untracked: { label: "Not tracked", color: C.textSub, bg: "rgba(144,149,160,0.13)" },
-  upcoming:  { label: "Upcoming",    color: C.blue, bg: "rgba(74,154,232,0.13)" },
+  owes: ["Balance due", "red"], processing: ["Processing", "blue"], current: ["Paid up", "green"], credit: ["Credit", "green"],
+  untracked: ["Not tracked", "muted"], upcoming: ["Upcoming", "blue"], vacant: ["Vacant", "muted"],
 };
 
-// Balance text for exports and cells: a ledger balance in dollars, or "Not tracked" (never a fabricated $0 or debt).
-const balanceText = (r) => r.balance == null ? "Not tracked" : r.balance > 0 ? `${r.balance.toLocaleString("en-US", { minimumFractionDigits: 2 })} due` : r.balance < 0 ? `${Math.abs(r.balance).toLocaleString("en-US", { minimumFractionDigits: 2 })} credit` : "$0.00";
-
-const REPORT_CARDS = [
-  { id: "rentroll",    title: "Rent Roll",          sub: "Current payment status for all units",      status: "live",   accent: C.blue },
-  { id: "delinquency", title: "Delinquency Report", sub: "Tenants with an open balance, with CSV",    status: "live",   accent: C.red },
-  { id: "vacancy",     title: "Vacancy Report",     sub: "Vacant units and lost revenue",             status: "live",   accent: C.amber },
-  { id: "expiry",      title: "Lease Expiration",   sub: "Leases expiring in the next 180 days",      status: "live",   accent: C.green },
-  { id: "income",      title: "Income Statement",   sub: "Cash-basis income & expenses by property, owner or books, with period comparison", status: "live", accent: C.gold },
-  { id: "balance",     title: "Balance Sheet",      sub: "Cash, deposits held, amounts owed and equity, as of any date", status: "live", accent: C.gold },
-  { id: "trial",       title: "Trial Balance",      sub: "Every account's debit and credit, checked against the Income Statement", status: "live", accent: C.gold },
-].filter(c => A3_ENABLED || !["balance", "trial"].includes(c.id));
-
-function useWindowWidth() {
-  const [w, setW] = useState(window.innerWidth);
-  useEffect(() => {
-    const h = () => setW(window.innerWidth);
-    window.addEventListener("resize", h);
-    return () => window.removeEventListener("resize", h);
-  }, []);
-  return w;
-}
-
-function Badge({ status }) {
-  const cfg = STATUS[status];
-  if (!cfg) return null;
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: cfg.bg, color: cfg.color, whiteSpace: "nowrap" }}>{cfg.label}</span>;
-}
-
-function PropBadge({ name }) {
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 5, background: "rgba(74,154,232,0.13)", color: C.blue }}>{name}</span>;
-}
-
-
-function GhostBtn({ children, onClick, small }) {
-  return (
-    <button className="m-touch-min" onClick={onClick} style={{
-      background: "transparent", border: `1px solid ${C.border}`, color: C.textSub,
-      fontSize: small ? 11 : 12, fontWeight: 500, padding: small ? "5px 10px" : "7px 14px",
-      borderRadius: 7, cursor: "pointer", fontFamily: "var(--m-font)", transition: "all 0.15s",
-    }}
-      onMouseOver={e => { e.currentTarget.style.color = C.text; e.currentTarget.style.borderColor = C.borderStrong; }}
-      onMouseOut={e => { e.currentTarget.style.color = C.textSub; e.currentTarget.style.borderColor = C.border; }}
-    >{children}</button>
-  );
-}
-
-function SectionLabel({ children }) {
-  return <div style={{ fontSize:12, fontWeight: 600, color: C.textSub, marginBottom: 8 }}>{children}</div>;
-}
-
-function StatBox({ label, value, accent }) {
-  return (
-    <div style={{ background: C.raised, borderRadius: 8, padding: "12px 14px", textAlign: "center" }}>
-      <div style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-stat)", fontWeight: 600, color: accent, lineHeight: 1, marginBottom: 4 }}>{value}</div>
-      <div style={{ fontSize:12, color: C.textSub, }}>{label}</div>
-    </div>
-  );
-}
-
-function AlertBanner({ color, children }) {
-  return (
-    <div style={{ background: `${color}11`, border: `1px solid ${color}33`, borderRadius: 8, padding: "10px 14px", margin: "0 0 12px", display: "flex", alignItems: "center", gap: 8, fontSize: 12, color }}>
-      {children}
-    </div>
-  );
-}
-
-async function generateRentRollPDF(data, month) {
-  // The PDF tools are large, so they download only when someone makes a PDF.
-  const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
-  const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "letter" });
-  const navy = [12, 68, 124];
-  const pageW = doc.internal.pageSize.getWidth();
-  doc.setFillColor(...navy);
-  doc.rect(0, 0, pageW, 28, "F");
-  doc.setFont("helvetica", "bold"); doc.setFontSize(16); doc.setTextColor(255,255,255);
-  doc.text("MODUS PROPERTY MANAGEMENT", 14, 12);
-  doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.setTextColor(133,183,235);
-  doc.text(`RENT ROLL REPORT — ${month.toUpperCase()}`, 14, 19);
-  doc.text(`Generated: ${new Date().toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" })}`, 14, 24);
-  const tracked     = data.filter(r => r.balance != null);
-  const outstanding = tracked.filter(r => r.balance > 0).reduce((s,r) => s+r.balance, 0);
-  const stats = [[`${data.filter(r => r.status !== "vacant").length}`, "OCCUPIED"], [tracked.length ? `${outstanding.toLocaleString()}` : "NOT TRACKED", "BALANCE DUE (LEDGER)"], [`${data.filter(r => r.status === "owes").length}`, "WITH BALANCE DUE"], [`${data.filter(r => r.status === "vacant").length}`, "VACANT"]];
-  const bw = 45;
-  stats.forEach((st, i) => {
-    const x = 14 + i * (bw + 4);
-    doc.setFillColor(245,246,247); doc.roundedRect(x, 32, bw, 18, 2, 2, "F");
-    doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(12,68,124);
-    doc.text(st[0], x + bw/2, 42, { align: "center" });
-    doc.setFont("helvetica", "normal"); doc.setFontSize(7); doc.setTextColor(100,100,100);
-    doc.text(st[1], x + bw/2, 47, { align: "center" });
-  });
-  autoTable(doc, {
-    startY: 55, margin: { left: 14, right: 14 },
-    head: [["PROPERTY","UNIT","TENANT","RENT","STATUS","PAID DATE","BALANCE","LEASE END"]],
-    body: data.map(r => [r.property, r.unit, r.tenant, `$${r.rent.toLocaleString()}`, (STATUS[r.status]?.label || r.status).toUpperCase(), r.paidDate||"—", balanceText(r), r.leaseEnd||"—"]),
-    headStyles: { fillColor: navy, textColor: [255,255,255], fontSize: 8, fontStyle: "bold", cellPadding: 4 },
-    bodyStyles: { fontSize: 8, cellPadding: 3 },
-    alternateRowStyles: { fillColor: [249,250,251] },
-    didParseCell: (data) => {
-      if (data.column.index === 4 && data.section === "body") {
-        const s = data.cell.raw.toLowerCase();
-        if (s === "paid up" || s === "credit") data.cell.styles.textColor = [59,109,17];
-        if (s === "balance due")               data.cell.styles.textColor = [163,45,45];
-      }
-    },
-  });
-  const finalY = doc.lastAutoTable.finalY + 8;
-  doc.setFillColor(245,246,247); doc.rect(0, finalY, pageW, 16, "F");
-  doc.setFont("helvetica","normal"); doc.setFontSize(7); doc.setTextColor(100,100,100);
-  doc.text("Modus Property Management · Columbus, OH", pageW/2, finalY+8, { align: "center" });
-  doc.save(`Modus_Rent_Roll_${month.replace(" ","_")}.pdf`);
-}
-
 async function loadReports() {
-  const [{ data: propsData }, { data: unitsData }, { data: tenantsData }, { data: paymentsData }, { data: a2 }, balances] = await Promise.all([
+  const [props, units, tenants, payments, tickets, schedules, { data: a2 }, balances] = await Promise.all([
     supabase.from("properties").select("*"),
     supabase.from("units").select("*"),
     supabase.from("tenants").select("*"),
     supabase.from("payments").select("*").order("created_at", { ascending: false }),
+    supabase.from("maintenance_requests").select("id, unit_id, category, title, status, resolved_at, updated_at, cost"),
+    supabase.from("recurring_charges").select("*"),
     supabase.rpc("a2_status"),
     fetchLandlordBalances(supabase),
   ]);
+  // A failed read must not look like an empty building or a unit with no history.
+  const failed = [props, units, tenants, payments, tickets, schedules].find(r => r.error);
+  if (failed) throw new Error(failed.error.message);
+  const tenantsData = tenants.data;
   return {
-    properties: propsData || [],
-    units: unitsData || [],
+    properties: props.data || [],
+    units: units.data || [],
     tenants: (tenantsData || []).filter(t => !t.archived), // archived (past) tenants no longer occupy a unit
-    payments: (paymentsData || []).filter(p => !p.voided_at),
+    pastTenants: (tenantsData || []).filter(t => t.archived),
+    payments: payments.data || [],
+    tickets: tickets.data || [],
+    schedules: schedules.data || [],
     receivablesActive: !!a2?.active,
     balances,
   };
 }
-registerPreload("landlord", () => preloadPage("l.reports", loadReports));
+registerPreload("landlord", () => preloadPage("l.reports", async () => ({ data: await loadReports() })));
 
 export default function LandlordReports() {
   const navigate = useNavigate();
-  const width    = useWindowWidth();
-  const isMobile = width < 768;
+  const [search, setSearch] = useSearchParams();
+  const { selectedPropertyId, setSelectedPropertyId, selectedName, isAll, options } = usePropertyScope();
+  const active = REPORTS.find(r => r.id === search.get("report")) || REPORTS[0];
+  const open = (id) => setSearch({ report: id }, { replace: true });
 
-  const [activeReport, setActiveReport] = useState("rentroll");
-  const [propFilter, setPropFilter]     = useState("all");
-  const [generating, setGenerating]     = useState(false);
-  const [loading, setLoading]           = usePageLoading("l.reports");
-  const [properties, setProperties]     = usePageState("l.reports.properties", []);
-  const [units, setUnits]               = usePageState("l.reports.units", []);
-  const [tenants, setTenants]           = usePageState("l.reports.tenants", []);
-  const [payments, setPayments]         = usePageState("l.reports.payments", []);
-  const [receivablesActive, setReceivablesActive] = usePageState("l.reports.receivablesActive", false);
-  const [balances, setBalances] = usePageState("l.reports.balances", { mode: "loading", byTenant: new Map() });
+  const [loading, setLoading] = usePageLoading("l.reports");
+  const [data, setData]       = usePageState("l.reports.data", null);
+  const [error, setError]     = useState("");
+  const [attempt, setAttempt] = useState(0);
+  const [progress, setProgress] = useState(lastUnfinished);
+  const [horizon, setHorizon] = useState(180);
+  const [period, setPeriod]   = useState("ytd");
 
-  const month = new Date().toLocaleDateString("en-US", { month: "long", year: "numeric" });
+  useEffect(() => {
+    let live = true;
+    loadReports().then(d => { if (live) { setData(d); setError(""); setLoading(false); } }, e => { if (live) setError(e.message); });
+    return () => { live = false; };
+  }, [attempt, setData, setLoading]);
+  useEffect(() => { let live = true; fetchUnfinished(supabase).then(p => { if (live) setProgress(p); }); return () => { live = false; }; }, []);
 
-  useEffect(() => { fetchAll(); }, []);
+  const today = todayNY(), year = Number(today.slice(0, 4));
+  const only = isAll && options.length === 1 ? options[0].name : null;
+  const multi = isAll && options.length > 1, scopeName = only || selectedName;
+  const report = data && buildReport();
 
-  async function fetchAll() {
-    setLoading(true);
-    const d = await loadReports();
-    setProperties(d.properties);
-    setUnits(d.units);
-    setTenants(d.tenants);
-    setPayments(d.payments);
-    setReceivablesActive(d.receivablesActive);
-    setBalances(d.balances);
-    setLoading(false);
-  }
-
-  const rentRoll = units.map(unit => {
-    const tenant    = tenants.find(t => t.unit_id === unit.id);
-    const property  = properties.find(p => p.id === unit.property_id);
-    const latestPay = payments.find(p => p.unit_id === unit.id);
-    let status = "vacant", balance = 0, paidDate = "—";
-    if (tenant) {
-      if (latestPay?.status === "paid") { paidDate = new Date(latestPay.paid_at || latestPay.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }); }
-      // Standing and balance come from the receivables ledger only (never rent minus payment records).
-      const standing = rentStanding(tenant, balances);
-      status  = standing.status;
-      balance = Number.isFinite(standing.cents) ? standing.cents / 100 : null;
+  function buildReport() {
+    const units = data.units.filter(u => isAll || u.property_id === selectedPropertyId), ids = new Set(units.map(u => u.id));
+    const here = (t) => ids.has(t.unit_id);
+    const names = new Map(data.properties.map(p => [p.id, p.name]));
+    const base = { units, tenants: data.tenants.filter(here), pastTenants: data.pastTenants.filter(here), schedules: data.schedules, propertyName: (id) => names.get(id) || "—", today, multi };
+    const head = (title, meta = []) => ({ title, scope: scopeName, stamp: today, meta: [["Property", scopeName], ["As of", fmtDay(today)], ...meta] });
+    const property = multi ? [{ key: "property", label: "Property" }] : [];
+    switch (active.id) {
+      case "rentroll": {
+        const payments = data.payments.filter(p => !p.voided_at), pendingByLease = pendingByObligation(payments);
+        const rows = units.map(u => {
+          const members = base.tenants.filter(t => t.unit_id === u.id), row = { id: u.id, property: base.propertyName(u.property_id), unit: u.unit_number || "—", rent: Math.round(Number(u.rent_amount || 0) * 100) };
+          if (!members.length) return { ...row, tenant: "Vacant", state: "vacant", status: "Vacant", statusTone: "muted", paid: null, balance: null, end: null };
+          const standing = effectiveStanding(members[0], data.balances, { pendingByLease, leaseByTenant: data.balances.leaseByTenant });
+          const lastPaid = payments.filter(p => p.status === "paid" && members.some(t => t.id === p.tenant_id)).map(p => String(p.paid_at || p.created_at)).sort().at(-1);
+          const [status, statusTone] = STATUS[standing.status] || STATUS.untracked;
+          return { ...row, tenant: households(members), state: standing.status, status, statusTone, paid: lastPaid || null, balance: Number.isFinite(standing.cents) ? standing.cents : null, end: members.map(t => t.lease_end).filter(Boolean).sort()[0] || null };
+        }).sort(byUnit);
+        const taken = rows.filter(r => r.state !== "vacant"), owing = rows.filter(r => r.state === "owes"), ledger = data.balances.mode === "ledger";
+        const due = owing.reduce((s, r) => s + r.balance, 0), roll = rows.reduce((s, r) => s + r.rent, 0), rented = taken.reduce((s, r) => s + r.rent, 0);
+        return { ...head("Rent Roll"), sub: `${plural(rows.length, "unit")} · ${taken.length} occupied · ${rows.length - taken.length} vacant`,
+          kpis: [{ label: "Rent if full", value: fmtCents(roll), note: "Per month, every unit" }, { label: "Occupied rent", value: fmtCents(rented), note: `${taken.length} of ${rows.length} units` },
+            { label: "Balance due", value: ledger ? fmtCents(due) : "Not tracked", note: !ledger ? "Receivables aren’t active" : owing.length ? plural(owing.length, "household") : "Nobody owes", tone: due ? "red" : undefined },
+            { label: "Paid up", value: ledger ? String(rows.filter(r => ["current", "credit"].includes(r.state)).length) : "—", note: `of ${plural(taken.length, "household")}` }],
+          tables: [{ rows, empty: "No units yet.", total: rows.length ? { property: "Total", unit: multi ? "" : "Total", rent: roll, balance: ledger ? rows.reduce((s, r) => s + (r.balance || 0), 0) : null } : null,
+            columns: [...property, { key: "unit", label: "Unit", type: "unit" }, { key: "tenant", label: "Tenant" }, { key: "rent", label: "Rent", type: "money" }, { key: "status", label: "Status", type: "status" }, { key: "paid", label: "Last payment", type: "date" }, { key: "balance", label: "Balance", type: "money" }, { key: "end", label: "Lease ends", type: "date" }] }] };
+      }
+      case "vacancy": {
+        const v = vacancyReport(base), sum = (k, list) => list.reduce((s, r) => s + (r[k] || 0), 0), gap = sum("gap", v.occupied);
+        return { ...head("Vacancy and Loss to Lease"), sub: `${plural(v.vacant.length, "vacant unit")} of ${units.length}`, tables: v.tables,
+          kpis: [{ label: "Vacant units", value: String(v.vacant.length), note: units.length ? `${((v.vacant.length / units.length) * 100).toFixed(0)}% of ${plural(units.length, "unit")}` : "" }, { label: "Rent missed per month", value: fmtCents(sum("rent", v.vacant)), note: "At listed rent" },
+            { label: "Estimated lost so far", value: fmtCents(sum("lost", v.vacant)), note: "Since each last lease ended" }, { label: "Loss to lease", value: fmtCents(gap), note: gap ? "Per month, below listed rent" : "Everyone pays the listed rent" }],
+          notes: ["Listed rent is the rent saved on each unit. Modus doesn’t know market rents, so if yours are out of date, update the unit’s rent first.", "Days vacant are counted from the last lease’s end date."] };
+      }
+      case "expiry": {
+        const all = expiryRows(base), rows = all.filter(r => r.days <= horizon), within = (n) => all.filter(r => r.days <= n);
+        return { ...head("Lease Expiration Schedule", [["Window", `Next ${horizon} days`]]), sub: `${plural(rows.length, "lease")} in the next ${horizon} days`,
+          kpis: [30, 60, 90, 180].map(n => ({ label: `Within ${n} days`, value: String(within(n).length), note: `${fmtCents(within(n).reduce((s, r) => s + r.rent, 0))}/mo` })),
+          tables: [{ rows, empty: `No leases end in the next ${horizon} days.`, columns: [...property, { key: "unit", label: "Unit", type: "unit" }, { key: "tenant", label: "Tenant" }, { key: "rent", label: "Rent", type: "money" }, { key: "end", label: "Lease ends", type: "date" }, { key: "left", label: "Time left", type: "status" }, { key: "after", label: "Then", type: "status" }] }] };
+      }
+      case "maintenance": {
+        const [from, to, label] = period === "ytd" ? [`${year}-01-01`, today, `${year} so far`] : period === "last" ? [`${year - 1}-01-01`, `${year - 1}-12-31`, String(year - 1)] : ["2000-01-01", today, "All time"];
+        const m = maintenanceReport({ ...base, tickets: data.tickets, from, to }), t = m.total, top = m.rows[0];
+        return { ...head("Maintenance and CapEx Spend", [["Period", label]]), sub: label, rows: m.rows,
+          kpis: [{ label: "Recorded cost", value: fmtCents(t.cost), note: "Logged on completed tickets" }, { label: "Completed tickets", value: String(t.tickets), note: plural(m.rows.length, "unit") },
+            { label: "Highest-cost unit", value: top?.cost ? `Unit ${top.unit}` : "—", note: top?.cost ? fmtCents(top.cost) : "No costs logged yet" }, { label: "No cost logged", value: String(t.uncosted), note: t.uncosted ? "Add it on the ticket" : "Every ticket has a cost", tone: t.uncosted ? "amber" : undefined }],
+          tables: [m.table], notes: ["Costs come from Log cost on each ticket. Work paid without a ticket is only in Money → Expenses.", "Modus doesn’t separate capital improvements from repairs. Ask your CPA which items to depreciate."] };
+      }
+      case "directory": {
+        const rows = directoryRows({ ...base, progress }), linked = rows.filter(r => r.bankTone === "green").length, insured = rows.filter(r => ["green", "amber"].includes(r.insuranceTone)).length;
+        return { ...head("Contact and Compliance Directory"), sub: plural(rows.length, "tenant"),
+          kpis: [{ label: "Tenants", value: String(rows.length), note: plural(new Set(rows.map(r => `${r.property}${r.unit}`)).size, "unit") }, { label: "Bank linked", value: String(linked), note: `of ${rows.length}` }, { label: "Insurance on file", value: String(insured), note: `of ${rows.length}` }],
+          tables: [{ rows, empty: "No tenants yet.", columns: [...property, { key: "unit", label: "Unit", type: "unit" }, { key: "tenant", label: "Tenant" }, { key: "email", label: "Email" }, { key: "phone", label: "Phone" }, { key: "bank", label: "Bank", type: "status" }, { key: "insurance", label: "Renters insurance", type: "status" }] }] };
+      }
+      default: return { base: { ...base, allPayments: data.payments } };
     }
-    return { id: unit.id, property: property?.name || "—", unit: unit.unit_number || "—", tenant: tenant?.name || "Vacant", rent: unit.rent_amount || 0, status, paidDate, balance, leaseEnd: tenant?.lease_end ? new Date(tenant.lease_end).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "—", leaseEndRaw: tenant?.lease_end || null };
-  });
-
-  const filtered = propFilter === "all" ? rentRoll : rentRoll.filter(r => { const prop = properties.find(p => p.id === propFilter); return r.property === prop?.name; });
-  const paidUp    = filtered.filter(r => r.status === "current" || r.status === "credit");
-  const owing     = filtered.filter(r => r.status === "owes");
-  const untracked = filtered.filter(r => r.status === "untracked" || r.status === "upcoming");
-  const vacant = filtered.filter(r => r.status === "vacant");
-  const vacancies  = filtered.filter(r => r.status === "vacant");
-  const totalRoll        = filtered.reduce((s,r) => s+r.rent, 0);
-  const totalOutstanding = owing.reduce((s,r) => s+(r.balance||0), 0);
-  const leaseExpiry = filtered.filter(r => r.leaseEndRaw).map(r => ({ ...r, daysLeft: Math.ceil((new Date(r.leaseEndRaw) - new Date()) / (1000*60*60*24)) })).filter(r => r.daysLeft < 180).sort((a,b) => a.daysLeft - b.daysLeft);
-
-  async function handlePDFExport() {
-    setGenerating(true);
-    await new Promise(r => setTimeout(r, 300));
-    try { await generateRentRollPDF(filtered, month); }
-    catch { alert("The PDF couldn’t be made. Check your connection and try again."); }
-    finally { setGenerating(false); }
   }
 
-  function exportCSV() {
-    const headers = ["Property","Unit","Tenant","Rent","Status","Paid Date","Balance","Lease End"];
-    const rows = filtered.map(r => [r.property, r.unit, r.tenant, r.rent, STATUS[r.status]?.label || r.status, r.paidDate, r.balance == null ? "Not tracked" : r.balance, r.leaseEnd]);
-    const csv = [headers, ...rows].map(r => r.join(",")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a"); a.href = url; a.download = `Modus_Rent_Roll_${month.replace(" ","_")}.csv`; a.click();
-  }
+  const propertyPicker = options.length > 1 && (
+    <PageSelect aria-label="Property" value={selectedPropertyId} onChange={e => setSelectedPropertyId(e.target.value)}>
+      <option value={ALL}>All properties</option>
+      {options.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+    </PageSelect>
+  );
+  const scope = { key: selectedPropertyId, propertyId: selectedPropertyId, scopeName };
+  const extra = active.id === "expiry" ? (
+    <span className="pg-seg" role="group" aria-label="Window">{[30, 60, 90, 180].map(n => <button key={n} type="button" aria-pressed={horizon === n} onClick={() => setHorizon(n)}>{n} days</button>)}</span>
+  ) : active.id === "maintenance" ? (
+    <PageSelect aria-label="Period" value={period} onChange={e => setPeriod(e.target.value)}><option value="ytd">{year} so far</option><option value="last">{year - 1}</option><option value="all">All time</option></PageSelect>
+  ) : null;
 
-  const TH = ({ children, right }) => (
-    <th style={{ fontSize:12, fontWeight: 600, color: C.textSub, padding: "10px 16px", textAlign: right ? "right" : "left", borderBottom: `1px solid ${C.border}`, background: C.raised, whiteSpace: "nowrap" }}>{children}</th>
-  );
-  const TD = ({ children, right, bold, color }) => (
-    <td style={{ fontSize: 13, color: color || (bold ? C.text : C.textSub), fontWeight: bold ? 600 : 400, padding: "11px 16px", borderBottom: `1px solid ${C.border}`, textAlign: right ? "right" : "left", verticalAlign: "middle" }}>{children}</td>
-  );
+  function body() {
+    if (error && !data) return <div role="alert" className="pg-card pg-empty">Reports couldn’t load: {error} <button type="button" className="pg-btn" onClick={() => setAttempt(n => n + 1)}>Try again</button></div>;
+    if (loading || !data) return <div className="pg-card pg-empty m-late">Loading…</div>;
+    switch (active.id) {
+      case "delinquency": return data.receivablesActive ? <DelinquencyReport {...scope} tenants={data.tenants} units={data.units} multi={multi}/> : (
+        <div className="pg-card" style={{ padding: "24px 20px", fontSize: 13.5, lineHeight: 1.6, color: C.textSub }}>
+          Delinquency isn't tracked yet: receivables aren't active, so Modus has no posted charges to compare payments against.
+          Rent on file is not treated as an amount owed. Confirm balances outside Modus until receivables are activated.
+        </div>
+      );
+      case "income":    return <IncomeStatement {...scope} properties={data.properties}/>;
+      case "cashflow":  return <CashFlowReport {...scope}/>;
+      case "schedulee": return <ScheduleEReport {...scope}/>;
+      case "deposits":  return <DepositReport {...scope} base={report.base}/>;
+      case "balance":   return <BalanceSheet />;
+      case "trial":     return <TrialBalance />;
+      default: return (
+        <ReportView key={active.id} title={active.title} sub={`${scopeName} · ${report.sub}`} report={report} controls={<>{propertyPicker}{extra}</>}
+          action={active.id === "expiry" ? (r) => <button type="button" className="pg-btn lift" onClick={() => navigate("/landlord/messages", { state: { tenantId: r.tenantId } })}>Message</button> : undefined}
+          detail={active.id === "maintenance" ? (r) => <ReportTable table={{ rows: r.list, columns: [{ key: "title", label: "Ticket", lead: true }, { key: "trade", label: "Type" }, { key: "cost", label: "Cost", type: "money" }] }}/> : undefined}/>
+      );
+    }
+  }
 
   return (
     <LandlordLayout openMaintenance={0} unreadMessages={0}>
-      <style>{`
-        
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        body { background: ${C.bg}; }
-        .m-report-card:hover { border-color: ${C.borderStrong} !important; }
-        .m-row:hover td { background: ${C.raised} !important; }
-        ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
+      <style>{`${PAGE_CSS}
+        .rp-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:26px;}
+        .rp-group{padding:14px 10px 10px;} .rp-group h2{margin:0 8px 8px;font-size:12.5px;font-weight:600;color:${C.textMuted};}
+        .rp-item{display:flex;align-items:center;gap:12px;width:100%;min-height:50px;padding:7px 10px;border:none;border-radius:10px;background:transparent;color:${C.text};font:inherit;text-align:left;cursor:pointer;transition:background .15s;}
+        .rp-item:hover{background:${C.scheme === "light" ? "#F9F8F4" : C.raised};} .rp-item[aria-pressed="true"]{background:${C.raised};box-shadow:inset 0 0 0 1px ${C.border};}
+        .rp-item svg{flex-shrink:0;color:${C.textMuted};} .rp-item[aria-pressed="true"] svg{color:${C.text};}
+        .rp-item b{display:block;font-size:13.5px;font-weight:600;} .rp-item small{display:block;font-size:12.5px;color:${C.textMuted};} .rp-item span{min-width:0;} .rp-item :is(b,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+        .rp-phone{display:none;margin-bottom:20px;}
+        @media (max-width:767px){.rp-picker{display:none;} .rp-phone{display:block;} .rp-phone :is(.pg-select,select){width:100%;}}
       `}</style>
+      <div className="l-page">
+        <div className="pg">
+          <div className="pg-head"><div><h1>Reports</h1><p>{scopeName}</p></div></div>
 
-      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
-
-        {/* Top bar */}
-        <div style={{ marginBottom: 24 }}>
-          <div style={{ fontFamily: "var(--m-font)", fontSize: isMobile ? 20 : 24, fontWeight: 600, color: C.text }}>Reports</div>
-          <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>Portfolio reporting · {month}</div>
-        </div>
-
-        {/* Report selector grid */}
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "repeat(2,1fr)" : "repeat(4,1fr)", gap: 10, marginBottom: 28 }}>
-          {REPORT_CARDS.map(card => {
-            const active  = activeReport === card.id;
-            const coming  = card.status === "coming";
-            return (
-              <div key={card.id} className={coming ? "" : "m-report-card"}
-                style={{
-                  background: active ? `${card.accent}0F` : C.surface,
-                  border: `1px solid ${active ? card.accent + "44" : C.border}`,
-                  borderTop: `2px solid ${coming ? C.border : card.accent}`,
-                  borderRadius: 10, padding: "14px 16px",
-                  cursor: coming ? "not-allowed" : "pointer",
-                  opacity: coming ? 0.5 : 1, transition: "border-color 0.15s",
-                }}
-                onClick={() => !coming && setActiveReport(card.id)}
-              >
-                <div style={{ fontSize: 13, fontWeight: 600, color: active ? card.accent : C.text, marginBottom: 4 }}>{card.title}</div>
-                <div style={{ fontSize: 11, color: C.textSub, lineHeight: 1.5 }}>{card.sub}</div>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 600, marginTop: 8, padding: "2px 8px", borderRadius: 5, background: coming ? C.raised : `${card.accent}15`, color: coming ? C.textMuted : card.accent }}>
-                  {coming ? "Coming soon" : "● Live"}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {loading && (
-          <>
-            <style>{`@keyframes m-shimmer{0%{opacity:.25}50%{opacity:.5}100%{opacity:.25}}`}</style>
-            {[1,2,3].map(i=>(
-              <div key={i} style={{ height:48,borderRadius:8,background:C.surface,border:`1px solid ${C.border}`,animation:`m-shimmer 1.5s ease-in-out infinite`,marginBottom:10,animationDelay:`${i*.08}s` }}/>
-            ))}
-          </>
-        )}
-
-        {!loading && (
-          <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, overflow: "hidden" }}>
-
-            {/* ── Rent Roll ── */}
-            {activeReport === "rentroll" && (
-              <>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <div>
-                    <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Rent Roll — {month}</div>
-                    <div style={{ fontSize: 12, color: C.textSub, marginTop: 3 }}>{filtered.length} units · {paidUp.length} paid up · {owing.length} balance due · {untracked.length} not tracked · {vacant.length} vacant</div>
-                  </div>
-                  <div style={{ display: "flex", gap: 8 }}>
-                    <GhostBtn onClick={exportCSV}>⬇ CSV</GhostBtn>
-                    <PrimaryBtn onClick={handlePDFExport} disabled={generating}>{generating ? "Generating…" : "⬇ PDF"}</PrimaryBtn>
-                  </div>
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", gap: 10, padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <StatBox label="Gross Roll"   value={`$${totalRoll.toLocaleString()}`}       accent={C.blue} />
-                  <StatBox label="Balance due (ledger)" value={balances.mode === "ledger" ? `${totalOutstanding.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "Not tracked"} accent={C.red} />
-                  <StatBox label="With balance due" value={balances.mode === "ledger" ? String(owing.length) : "—"} accent={C.red} />
-                  <StatBox label="Paid up (ledger)" value={balances.mode === "ledger" ? String(paidUp.length) : "—"} accent={C.green} />
-                </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <select value={propFilter} onChange={e => setPropFilter(e.target.value)} style={{ padding: "7px 12px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" }}>
-                    <option value="all">All properties</option>
-                    {properties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-                  </select>
-                  <span style={{ fontSize: 12, color: C.textMuted, marginLeft: "auto" }}>{filtered.length} units</span>
-                </div>
-                <div style={{ overflowX: "auto" }}>
-                  <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                    <thead><tr><TH>Property</TH><TH>Unit</TH><TH>Tenant</TH><TH right>Rent</TH><TH>Status</TH><TH>Last paid record</TH><TH right>Balance (ledger)</TH><TH>Lease End</TH></tr></thead>
-                    <tbody>
-                      {filtered.length === 0 && <tr><td colSpan={8} style={{ padding: 24, textAlign: "center", color: C.textSub, fontSize: 13 }}>No units found.</td></tr>}
-                      {filtered.map((r, i) => (
-                        <tr key={i} className="m-row">
-                          <TD><PropBadge name={r.property} /></TD>
-                          <TD bold>{r.unit}</TD>
-                          <TD>{r.tenant}</TD>
-                          <TD right bold>${r.rent.toLocaleString()}</TD>
-                          <TD><Badge status={r.status} /></TD>
-                          <TD>{r.paidDate}</TD>
-                          <TD right bold color={r.balance == null ? C.textSub : r.balance > 0 ? C.red : C.green}>{r.status === "vacant" ? "—" : balanceText(r)}</TD>
-                          <TD>{r.leaseEnd}</TD>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "12px 20px", background: C.raised, borderTop: `1px solid ${C.border}`, flexWrap: "wrap", gap: 8 }}>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Totals</span>
-                  <span style={{ fontSize: 13, color: C.textSub }}>{paidUp.length} paid up · {owing.length} balance due · {untracked.length} not tracked · {vacant.length} vacant</span>
-                  <span style={{ fontSize: 13, fontWeight: 600, color: balances.mode === "ledger" ? C.red : C.textSub }}>{balances.mode === "ledger" ? `Balance due (ledger): ${totalOutstanding.toLocaleString("en-US", { minimumFractionDigits: 2 })}` : "Balances not tracked: receivables aren't active"}</span>
-                </div>
-              </>
-            )}
-
-            {/* ── Delinquency ── */}
-            {activeReport === "delinquency" && receivablesActive && <DelinquencyReport properties={properties}/>}
-            {activeReport === "delinquency" && !receivablesActive && (
-              <div style={{ padding: "24px 20px" }}>
-                <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Delinquency Report — {month}</div>
-                <div style={{ fontSize: 13, color: C.textSub, marginTop: 8, lineHeight: 1.6, maxWidth: 560 }}>
-                  Delinquency isn't tracked yet: receivables aren't active, so Modus has no posted charges to compare payments against.
-                  Rent on file is not treated as an amount owed. Confirm balances outside Modus until receivables are activated.
-                </div>
-              </div>
-            )}
-
-            {/* ── Vacancy ── */}
-            {activeReport === "vacancy" && (
-              <>
-                <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Vacancy Report — {month}</div>
-                  <div style={{ fontSize: 12, color: C.textSub, marginTop: 3 }}>{vacancies.length} vacant units · ${vacancies.reduce((s,r) => s+r.rent, 0).toLocaleString()} lost monthly revenue</div>
-                </div>
-                <div style={{ padding: "16px 20px" }}>
-                  {vacancies.length > 0 && <AlertBanner color={C.amber}>💸 <strong>${(vacancies.reduce((s,r) => s+r.rent,0)*12).toLocaleString()}/year</strong> in lost revenue from {vacancies.length} vacant units.</AlertBanner>}
-                  {vacancies.length === 0 && <div style={{ padding: "24px 0", textAlign: "center", color: C.green, fontSize: 14, fontWeight: 600 }}>🎉 All units are occupied!</div>}
-                </div>
-                {vacancies.length > 0 && (
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                      <thead><tr><TH>Property</TH><TH>Unit</TH><TH right>Monthly Rent</TH><TH right>Annual Lost Revenue</TH><TH>Status</TH></tr></thead>
-                      <tbody>
-                        {vacancies.map((r, i) => (
-                          <tr key={i} className="m-row">
-                            <TD><PropBadge name={r.property} /></TD>
-                            <TD bold>{r.unit}</TD>
-                            <TD right bold>${r.rent.toLocaleString()}</TD>
-                            <TD right bold color={C.amber}>${(r.rent*12).toLocaleString()}</TD>
-                            <TD><Badge status="vacant" /></TD>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
-
-            {/* ── Income Statement ── */}
-            {activeReport === "income" && <IncomeStatement properties={properties} />}
-            {activeReport === "balance" && <BalanceSheet />}
-            {activeReport === "trial" && <TrialBalance />}
-
-            {/* ── Lease Expiry ── */}
-            {activeReport === "expiry" && (
-              <>
-                <div style={{ padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>Lease Expiration — Next 180 Days</div>
-                  <div style={{ fontSize: 12, color: C.textSub, marginTop: 3 }}>{leaseExpiry.length} leases expiring · action required</div>
-                </div>
-                <div style={{ padding: "16px 20px" }}>
-                  {leaseExpiry.some(r => r.daysLeft < 60) && <AlertBanner color={C.red}>⚠️ <strong>{leaseExpiry.filter(r => r.daysLeft < 60).length} lease(s)</strong> expiring within 60 days. Send renewal offers immediately.</AlertBanner>}
-                  {leaseExpiry.length === 0 && <div style={{ padding: "24px 0", textAlign: "center", color: C.textSub, fontSize: 13 }}>No leases expiring in the next 180 days.</div>}
-                </div>
-                {leaseExpiry.length > 0 && (
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse" }}>
-                      <thead><tr><TH>Property</TH><TH>Unit</TH><TH>Tenant</TH><TH right>Rent</TH><TH>Expiry Date</TH><TH>Days Left</TH><TH>Action</TH></tr></thead>
-                      <tbody>
-                        {leaseExpiry.map((r, i) => (
-                          <tr key={i} className="m-row">
-                            <TD><PropBadge name={r.property} /></TD>
-                            <TD bold>{r.unit}</TD>
-                            <TD>{r.tenant}</TD>
-                            <TD right bold>${r.rent.toLocaleString()}</TD>
-                            <TD>{r.leaseEnd}</TD>
-                            <TD><span style={{ fontSize: 13, fontWeight:600, color: r.daysLeft < 60 ? C.red : r.daysLeft < 90 ? C.amber : C.green }}>{r.daysLeft}d</span></TD>
-                            <TD><GhostBtn small onClick={() => navigate("/landlord/messages")}>Send renewal</GhostBtn></TD>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-              </>
-            )}
+          <div className="rp-phone">
+            <PageSelect aria-label="Report" value={active.id} onChange={e => open(e.target.value)}>
+              {GROUPS.map(g => <optgroup key={g} label={g}>{REPORTS.filter(r => r.group === g).map(r => <option key={r.id} value={r.id}>{r.title}</option>)}</optgroup>)}
+            </PageSelect>
           </div>
-        )}
+          <div className="rp-picker">
+            {GROUPS.map(g => (
+              <div key={g} className="pg-card rp-group" role="group" aria-label={g}>
+                <h2>{g}</h2>
+                {REPORTS.filter(r => r.group === g).map(r => (
+                  <button key={r.id} type="button" className="rp-item" aria-pressed={r.id === active.id} onClick={() => open(r.id)}>
+                    <r.icon size={18} aria-hidden="true"/><span><b>{r.title}</b><small>{r.sub}</small></span>
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+
+          {error && data && <div role="alert" className="pg-alerts"><span className="pg-alert"><Dot tone="red">These figures may be out of date: {error}</Dot><button type="button" className="pg-link" onClick={() => setAttempt(n => n + 1)}>Try again</button></span></div>}
+          {body()}
+        </div>
       </div>
     </LandlordLayout>
   );
