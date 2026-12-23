@@ -113,6 +113,9 @@ export default function MaintenanceRequestForm() {
   const [photoFailures, setPhotoFailures] = useState(0); // photos that didn't upload (ticket was still saved)
   const [dragging, setDragging]   = useState(false);
   const fileRef = useRef();
+  // One id per request, made here. If the answer to a send is lost, sending the same request again finds the first
+  // copy instead of creating a second ticket (F-43).
+  const requestRef = useRef({ id: null, content: "" });
 
   function toggleDay(day) {
     update("availDays", d => d.includes(day) ? d.filter(x => x !== day) : [...d, day]);
@@ -169,15 +172,20 @@ export default function MaintenanceRequestForm() {
     const { data: tenantRecord } = await supabase.from("tenants").select("unit_id").eq("id", tenantId).single();
     const unitId = tenantRecord?.unit_id || null;
 
-    const { data, error } = await supabase.from("maintenance_requests").insert({
+    const content = JSON.stringify([category, title, description, priority, availability]);
+    if (requestRef.current.content !== content) requestRef.current = { id: crypto.randomUUID(), content };
+    const requestId = requestRef.current.id;
+    let { data, error } = await supabase.from("maintenance_requests").insert({
+      id: requestId,
       tenant_id: tenantId,
       unit_id:   unitId,
       category, title, description, priority, status: "open",
       availability,
     }).select("id").single();
 
+    if (error?.code === "23505") { data = { id: requestId }; error = null; }   // the first try did arrive
     if (error || !data) {
-      setSubmitError("We couldn't save your request. Check your connection and try again — nothing was sent yet. If anyone is in danger, call 911.");
+      setSubmitError("We couldn't save your request. Check your connection and send it again; it won't create a duplicate. If anyone is in danger, call 911.");
       return;
     }
 

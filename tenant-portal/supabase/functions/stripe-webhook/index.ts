@@ -2,13 +2,14 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { verifyStripeSignature } from "../_shared/security.ts";
 import { paymentNotice, sendPaymentNotice } from "../_shared/payment-emails.js";
+import { applySetupEvent } from "../_shared/bank-setup.js";
 import { applyStripePaymentEvent, stripeGetter, STRIPE_PAYMENT_EVENTS } from "../_shared/stripe-events.js";
 
 // Destination-charge webhook architecture (two registered Stripe endpoints):
 //
 //   Platform endpoint  (scope: "Your account")
 //     Secret:  STRIPE_WEBHOOK_SECRET
-//     Events:  payment_intent.*, charge.*, refund.*, application_fee.*, transfer.reversed
+//     Events:  payment_intent.*, charge.*, refund.*, application_fee.*, transfer.reversed, setup_intent.succeeded
 //     Identifies as: event.account is undefined/null
 //
 //   Connect endpoint   (scope: "Connected accounts")
@@ -120,6 +121,16 @@ serve(async (req) => {
       if (notice) await sendPaymentNotice(notice, { apiKey: Deno.env.get("RESEND_API_KEY") });
     } catch (err) {
       console.error("[stripe-webhook] tenant e-mail failed:", (err as Error).message);
+    }
+  }
+
+  // ── Platform event: a tenant's bank account was verified (F-32) ─────────────
+  if (!isConnectEvent && event.type === "setup_intent.succeeded") {
+    try {
+      await applySetupEvent(event, { db: supabase, stripeGet: stripeGetter(Deno.env.get("STRIPE_SECRET_KEY")!) });
+    } catch (err) {
+      console.error("[stripe-webhook]", event.type, (err as Error).message);
+      return new Response("Processing failed", { status: 500 });   // Stripe retries; saving twice makes one entry
     }
   }
 

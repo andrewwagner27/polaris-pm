@@ -23,6 +23,7 @@ import { getLedgerVersion, getRentDueVersion } from "./tenantFinancialCache.js";
 // Legacy payments rows are shown only as records with their own status; they never produce a balance.
 
 import { paymentCents } from "./accounting.js";
+import { GRACE_DAY } from "./paymentTiming.js";
 
 // ── Recurring charges ──────────────────────────────────────────────────────
 
@@ -186,6 +187,20 @@ export function rentCardState(balance, due) {
   if (balance.state !== "available" || !Number.isFinite(balance.cents)) return "unavailable";
   if (balance.cents > 0) return "verified_due";
   return due?.ledger_active && Number(due.payable_cents) > 0 ? "open_early" : "paid_up";
+}
+
+// The due date under an unpaid balance on Home: the oldest unpaid rent, not the next month's (F-10).
+// today: "YYYY-MM-DD" in New York. → null when no rent is open.
+export function dueDateNote(due, today) {
+  const line = [...(due?.rent_lines || [])].filter((l) => l?.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+  if (!due?.ledger_active || !line) return null;
+  const on = (d) => new Date(`${d}T12:00:00Z`), long = (d) => on(d).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  const month = on(line.due_date).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const last = new Date(on(line.due_date).getTime() + (GRACE_DAY - 1) * 864e5).toISOString().slice(0, 10);
+  if (today < line.due_date) return { text: `${month} rent is due ${long(line.due_date)}.`, state: "upcoming" };
+  if (today > last || line.past_due) return { text: `${month} rent is past due. It was due ${long(line.due_date)}.`, state: "past_due" };
+  const fee = line.due_date.endsWith("-01") ? ` Pay by ${long(last)} to avoid a $50 late fee.` : "";
+  return { text: `${month} rent ${today === line.due_date ? "is due today" : `was due ${long(line.due_date)}`}.${fee}`, state: "due" };
 }
 
 // What the Activity balance card adds while a payment is in flight. `due` is the a2_pay_rent_due result

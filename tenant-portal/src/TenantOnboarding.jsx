@@ -1,7 +1,7 @@
 import { normalizeTenantPhone, passwordIssue, savedSetupStep } from "./lib/tenantSetup";
 import { saveTenantDetails } from "./lib/onboardingSave";
 import { useState, useEffect, useId, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { inviteLinkState, LINK_MESSAGES } from "./lib/onboardingLink";
 import { claimTenantRecord, CLAIM_MESSAGES } from "./lib/tenantClaim";
@@ -460,6 +460,15 @@ export default function TenantOnboarding() {
       <div style={{ flex:1,padding:"28px 24px 48px",width:"100%",maxWidth:520,margin:"0 auto",boxSizing:"border-box" }}>
 
         {error&&<div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:20,fontSize:13,color:C.red }}>{error}</div>}
+
+        {/* Setup, and its bank step, never stands between a tenant and a repair or a message (F-13). */}
+        {linkedTenantId && !["Your info", "Set password", "All set"].includes(stepName) && (
+          <div style={{ display:"flex",flexWrap:"wrap",alignItems:"center",gap:"4px 16px",marginBottom:20,fontSize:13,color:C.textSub }}>
+            <span>Need something now?</span>
+            <Link to="/maintenance" style={{ display:"inline-flex",alignItems:"center",minHeight:44,color:C.gold,fontWeight:600 }}>Report a repair</Link>
+            <Link to="/messages" style={{ display:"inline-flex",alignItems:"center",minHeight:44,color:C.gold,fontWeight:600 }}>Message management</Link>
+          </div>
+        )}
 
         {/* ── Your info ── */}
         {stepName==="Your info"&&(

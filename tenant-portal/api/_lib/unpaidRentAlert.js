@@ -19,7 +19,7 @@ export async function unpaidRent(db) {
     if (!t.unit_id) continue;
     const { data: due, error: dueErr } = await db.rpc("a2_pay_rent_internal", { p_tenant: t.id });
     if (dueErr || !due) { unchecked++; continue; }
-    const cents = Number(due.payable_cents) || 0;
+    const cents = (Number(due.payable_cents) || 0) - (Number(due.unconfirmed_cents) || 0);   // a payment being confirmed isn't unpaid
     if (!due.ledger_active || cents <= 0) continue;
     const u = units.get(t.unit_id) || { unit: t.units?.unit_number || "?", propertyId: t.units?.property_id || null, property: t.units?.properties?.name || "", names: [], cents: 0, tenantId: t.id };
     u.names.push(t.name || "Tenant");

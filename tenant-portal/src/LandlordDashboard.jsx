@@ -4,6 +4,7 @@ import { Wrench, Check, ArrowRight, TrendingUp, TrendingDown } from "lucide-reac
 import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
+import JobHealth from "./JobHealth";
 import { paymentCents, isCollected, todayNY } from "./lib/accounting";
 import { fetchLandlordBalances, pendingByObligation } from "./lib/tenantFinancials";
 import { useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
@@ -27,7 +28,6 @@ async function loadDashboard(propertyId) {
     incidents:  supabase.from("incident_logs").select("id, category, status, created_at, property_id, details_json, properties(name), tenants(name)").neq("status", "resolved").order("created_at", { ascending: false }).limit(50),
     // Requests of the last 90 days, closed ones included: the weekly line and the average time to close.
     recentTickets: supabase.from("maintenance_requests").select(`id, title, category, status, created_at, resolved_at, units${scoped ? "!inner" : ""}(unit_number, property_id)`).gte("created_at", new Date(Date.now() - 90 * 864e5).toISOString()),
-    messages:   supabase.from("conversations").select("id, unread_landlord, updated_at").eq("unread_landlord", true).limit(99),
   };
   if (scoped) {
     q.properties = q.properties.eq("id", propertyId);
@@ -457,7 +457,7 @@ function RecentActivity({ events, loading, navigate }) {
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-const EMPTY = { properties: [], units: [], tenants: [], payments: [], tickets: [], recentTickets: [], incidents: [], messages: [], requests: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
+const EMPTY = { properties: [], units: [], tenants: [], payments: [], tickets: [], recentTickets: [], incidents: [], requests: [], balances: { mode: "loading", byTenant: new Map(), coTenantIds: new Set(), leaseByTenant: new Map() } };
 
 export default function LandlordDashboard() {
   const navigate = useNavigate();
@@ -505,10 +505,11 @@ export default function LandlordDashboard() {
   }
 
   return (
-    <LandlordLayout openMaintenance={activeMaint} unreadMessages={d.messages?.length || 0}>
+    <LandlordLayout openMaintenance={activeMaint}>
       <style>{CSS}</style>
       <div className="ov" aria-busy={loading}>
         <h1 className="ov-hide">Portfolio overview</h1>
+        <JobHealth className="ov-12"/>
         {error && (
           <div role="alert" className="ov-12" style={{ background: C.redSoft, color: C.red, borderRadius: 12, padding: "12px 16px", fontSize: 13.5, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             The overview couldn't load: {error}

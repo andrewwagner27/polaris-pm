@@ -1,5 +1,6 @@
 import { useNavigate } from "react-router-dom";
-import { fetchTenantBalance, fetchRentDue, balancePresentation, monthlyChargesSummary, formatCents, rentCardState, totalPayableCents } from "./lib/tenantFinancials";
+import { todayNY } from "./lib/accounting";
+import { fetchTenantBalance, fetchRentDue, balancePresentation, monthlyChargesSummary, formatCents, rentCardState, totalPayableCents, dueDateNote } from "./lib/tenantFinancials";
 import { getCachedBalance, setCachedBalance, getBalanceVersion, getCachedRentDue, setCachedRentDue, getRentDueVersion } from "./lib/tenantFinancialCache";
 import { registerPreload } from "./lib/preload";
 import { useTenant } from "./useTenant";
@@ -124,9 +125,15 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
     );
   }
 
+  const confirming = Number(due?.unconfirmed_cents) || 0;   // sent, outcome not known yet: never invite a second payment
+  const confirmingNote = confirming > 0 && (
+    <div role="status" style={{ fontSize:14,color:C.amber,lineHeight:1.5,marginBottom:20 }}>A {formatCents(confirming)} payment for your home is still being confirmed. Please don't pay again.</div>
+  );
+
   // ── Verified amount due ──
   if (rentState === "verified_due") {
-    const canPay = onlinePay && payableCents > 0;
+    const canPay = onlinePay && payableCents > 0 && !confirming;
+    const note = dueDateNote(due, todayNY());
     return (
       <Card style={{ padding:"24px 22px", border:`1px solid ${C.red}44` }}>
         <div style={{ fontSize:13,fontWeight:500,color:C.textMuted,marginBottom:8 }}>Rent</div>
@@ -134,12 +141,14 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
           {bal.amountText}
         </div>
         {/* Due date + Pay CTA */}
-        {hasRentSchedule && (
+        {confirmingNote ? confirmingNote : note ? (
+          <div style={{ fontSize:14,color: note.state === "past_due" ? C.red : note.state === "due" ? C.amber : C.textSub,lineHeight:1.5,marginBottom:20 }}>{note.text}</div>
+        ) : hasRentSchedule && (
           <div style={{ fontSize:14,color: daysUntilDue <= 3 ? C.amber : C.textSub,marginBottom:20 }}>
             Next Due Date: {nextDueStr}{daysUntilDue <= 0 ? " · Today" : daysUntilDue === 1 ? " · Tomorrow" : ` · In ${daysUntilDue} days`}
           </div>
         )}
-        <div style={{ display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop: hasRentSchedule ? 0 : 20 }}>
+        <div style={{ display:"flex",gap:10,alignItems:"center",flexWrap:"wrap",marginTop: hasRentSchedule || note || confirming ? 0 : 20 }}>
           {canPay ? (
             <button type="button" className="t-btn" onClick={() => navigate("/pay")}>Pay rent</button>
           ) : (
@@ -159,9 +168,10 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
         <div data-balance-state={rentState} style={{ fontSize:30,fontWeight:600,color:C.text,fontVariantNumeric:"tabular-nums",lineHeight:1.15,marginBottom:4 }}>
           {formatCents(payableCents)}
         </div>
-        <div style={{ fontSize:14,color:C.textSub,marginBottom:20 }}>Due {nextDueStr}.{onlinePay ? " You can pay now." : ""}</div>
+        {confirmingNote || <div style={{ fontSize:14,color:C.textSub,marginBottom:20 }}>{dueDateNote(due, todayNY())?.text || `Due ${nextDueStr}.`}{onlinePay ? " You can pay now." : ""}</div>}
         <div style={{ display:"flex",gap:10,alignItems:"center",flexWrap:"wrap" }}>
-          {onlinePay && <button type="button" className="t-btn" onClick={() => navigate("/pay")}>Pay rent</button>}
+          {onlinePay && !confirming && <button type="button" className="t-btn" onClick={() => navigate("/pay")}>Pay rent</button>}
+          {confirming > 0 && <button type="button" className="t-link" onClick={() => navigate("/pay")}>Payment details</button>}
           <button type="button" className="t-link" style={{ color:C.textMuted }} onClick={() => navigate("/activity")}>History</button>
         </div>
       </Card>

@@ -8,6 +8,7 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
 import { PrimaryBtn } from "./ui/Button";
+import { BANK_PAYMENT_TIME } from "./lib/paymentTiming";
 import { C, themeMode, setLandlordTheme } from "./lib/landlordTheme";
 
 
@@ -980,7 +981,7 @@ export default function LandlordSettings() {
 
                     <div style={{ marginTop: 16, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
                       <div style={{ fontSize: 11, color: C.textMuted, lineHeight: 1.6 }}>
-                        <strong style={{ color: C.textSub }}>How it works:</strong> Tenants pay rent through Modus → Stripe collects the funds → 95% deposits to your bank account within 3–5 business days → Modus retains the 5% platform fee automatically. No manual transfers needed.
+                        <strong style={{ color: C.textSub }}>How it works:</strong> Tenants pay rent through Modus → Stripe collects the funds (usually {BANK_PAYMENT_TIME}) → 95% goes to your Stripe balance and then to your bank account → Modus retains the 5% platform fee automatically. No manual transfers needed.
                       </div>
                     </div>
                   </div>

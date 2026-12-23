@@ -1,4 +1,4 @@
-import { BrowserRouter as Router, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter as Router, Routes, Route, Navigate, Link, useLocation } from "react-router-dom";
 import { PropertyScopeProvider, usePropertyScope } from "./lib/propertyScope";
 import { useEffect, useState } from "react";
 import { supabase } from "./supabase";
@@ -109,10 +109,23 @@ function LandlordPreload() {
   return null;
 }
 
+// Open before setup is finished: a tenant can always report a repair or reach management (F-13). Paying, and everything
+// else, still needs the finished setup with its linked bank.
+const DURING_SETUP = /^\/(maintenance|messages)(\/|$)/;
+function SetupNotice({ to }) {
+  return (
+    <div role="status" style={{ display:"flex", flexWrap:"wrap", alignItems:"center", justifyContent:"space-between", gap:10, padding:"10px 16px", background:"#FBF6EC", borderBottom:"1px solid #C9A96E", color:"#18181B", fontSize:14, fontFamily:"var(--m-font)" }}>
+      <span>Your account setup isn't finished. You can pay rent online once it is.</span>
+      <Link to={to} style={{ display:"inline-flex", alignItems:"center", minHeight:44, padding:"0 16px", borderRadius:8, border:"1px solid #7A5C12", color:"#62480E", background:"#fff", fontWeight:600, textDecoration:"none" }}>Finish setup</Link>
+    </div>
+  );
+}
+
 // One guard around every tenant screen (a layout route), so moving between screens never re-checks and blanks the page.
 function ProtectedTenantRoute() {
   const [status, setStatus] = useState("loading");
   const [setupUrl, setSetupUrl] = useState("");
+  const { pathname } = useLocation();
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
@@ -133,6 +146,7 @@ function ProtectedTenantRoute() {
   if (status === "loading") return <div style={{ minHeight:"100vh", background:"#F5F3EE" }}/>;
   if (status === "unauth")  return <Navigate to="/login" replace/>;
   if (status === "landlord") return <Navigate to="/landlord" replace/>;
+  if (status === "setup" && DURING_SETUP.test(pathname)) return <TenantShell notice={<SetupNotice to={setupUrl}/>}/>;
   if (status === "setup")   return <Navigate to={setupUrl} replace/>;
   return <><TenantPreload/><TenantShell/></>;
 }

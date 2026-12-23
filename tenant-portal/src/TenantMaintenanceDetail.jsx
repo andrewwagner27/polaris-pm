@@ -81,6 +81,7 @@ export default function TenantMaintenanceDetail() {
   const [comments, setComments]     = usePageState(`t.ticket.${id}.comments`, []);
   const [newComment, setNewComment] = useState("");
   const [posting, setPosting]       = useState(false);
+  const [commentError, setCommentError] = useState("");
   const [lightbox, setLightbox]     = useState(null);
   const [signedPhotos, setSignedPhotos] = useState({ ticket: null, urls: [] });
   const [adding, setAdding]         = useState("");   // "" | "busy" | a message
@@ -132,14 +133,19 @@ export default function TenantMaintenanceDetail() {
 
   async function postComment() {
     if (!newComment.trim() || !user) return;
-    setPosting(true);
-    const { data: saved } = await supabase.from("maintenance_comments").insert({
+    setPosting(true); setCommentError("");
+    const { data: saved, error } = await supabase.from("maintenance_comments").insert({
       request_id: id, author_id: user.id,
       author_name: tenant?.name || user.email,
       body: newComment.trim(), visible_to_tenant: true,
     }).select("id").single();
+    if (error || !saved?.id) {   // keep what they wrote (F-28)
+      setCommentError("Your comment wasn't sent. Check your connection and try again.");
+      setPosting(false);
+      return;
+    }
     // The server reads the saved comment and emails management; nothing is sent if it didn't save.
-    if (saved?.id) notifyLandlordTenantComment({ ticketId: id, commentId: saved.id });
+    notifyLandlordTenantComment({ ticketId: id, commentId: saved.id });
     setNewComment("");
     await fetchComments();
     setPosting(false);
@@ -317,6 +323,7 @@ export default function TenantMaintenanceDetail() {
               </div>
 
               <div style={{ padding: "12px 16px", borderTop: `1px solid ${C.border}` }}>
+                {commentError && <div role="alert" style={{ fontSize:13,color:C.red,marginBottom:8 }}>{commentError}</div>}
                 <textarea value={newComment} onChange={e => setNewComment(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); postComment(); } }}
                   placeholder="Add a comment or question…" rows={3}

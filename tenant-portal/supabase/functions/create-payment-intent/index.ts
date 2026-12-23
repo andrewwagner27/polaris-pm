@@ -14,6 +14,7 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 // The same person sending the same amount again within a day is asked first whether they mean a second payment.
 const REPEAT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+const STRIPE_MINIMUM_CENTS = 50;
 const totalPayable = (due: Record<string, unknown>) => Number(due.total_payable_cents ?? due.payable_cents);
 
 serve(async (req) => {
@@ -134,6 +135,11 @@ serve(async (req) => {
     if (!replaying && !(payableCents > 0)) return json(req, { error: "There's nothing to pay right now." }, 409);
     if (!replaying && amount_cents > payableCents) {
       return json(req, { error: "The amount due has changed. Please review it and try again.", code: "balance_changed" }, 409);
+    }
+    // Stripe refuses a bank payment under 50 cents, so none is started and no such remainder is left behind (F-46).
+    const left = payableCents - amount_cents;
+    if (!replaying && (amount_cents < STRIPE_MINIMUM_CENTS || (left > 0 && left < STRIPE_MINIMUM_CENTS))) {
+      return json(req, { error: amount_cents < STRIPE_MINIMUM_CENTS ? "Bank payments must be at least $0.50." : "Please pay the full amount, or leave at least $0.50 to pay later. Smaller amounts can't be paid online." }, 400);
     }
     // The tenant approved this amount while looking at a balance. If that balance moved, they confirm again (F-04).
     if (!replaying && Number.isInteger(body.expected_payable_cents) && body.expected_payable_cents !== payableCents) {
@@ -461,10 +467,10 @@ serve(async (req) => {
                       </div>
                       <div style="display:flex;justify-content:space-between;padding:8px 0;">
                         <span style="font-size:13px;color:#9095A0;">Status</span>
-                        <span style="font-size:13px;color:#C9A96E;">Processing (3–5 business days)</span>
+                        <span style="font-size:13px;color:#C9A96E;">Processing (usually 4–6 business days)</span>
                       </div>
                     </div>
-                    <p style="color:#5C6270;font-size:13px;margin:0 0 24px;">ACH bank transfers typically settle within 3–5 business days. You'll receive another email once your payment is confirmed.</p>
+                    <p style="color:#5C6270;font-size:13px;margin:0 0 24px;">Bank payments usually take 4–6 business days. You'll receive another email once your payment is confirmed.</p>
                     <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">View payment history →</a>
                   </div>
                   <div style="padding:16px 32px;border-top:1px solid #252930;">

@@ -8,6 +8,8 @@
 // - Complaints: the AI never issues lease-violation notices. Any incident goes to a human.
 // - Human requests: a tenant asking for a person is always escalated, whatever the model says.
 
+import { BANK_PAYMENT_TIME } from "../../src/lib/paymentTiming.js";
+
 export const AI_ASSISTANT_NAME = "Modus AI Assistant";
 
 // due: the jsonb returned by a2_pay_rent_internal(p_tenant), or null/undefined on error.
@@ -20,9 +22,12 @@ export function buildRentContext(due) {
   const pendingCents = Math.max(0, Number(due.pending_cents) || 0);
   const lines = [];
   if (pendingCents > 0) {
-    lines.push(`A payment of ${usd(pendingCents)} on this lease is processing (ACH, usually 3–5 business days). It may have been made by a co-tenant. Do not tell the tenant to pay that amount again.`);
+    lines.push(`A payment of ${usd(pendingCents)} on this lease is processing (ACH, usually ${BANK_PAYMENT_TIME}). It may have been made by a co-tenant. Do not tell the tenant to pay that amount again.`);
   }
-  const uncovered = Number.isFinite(pastDueCents) ? pastDueCents - pendingCents : 0;
+  // Sent, but Modus doesn't know the outcome yet (F-02).
+  const confirming = Math.max(0, Number(due.unconfirmed_cents) || 0);
+  if (confirming > 0) lines.push(`A payment of ${usd(confirming)} for this home is still being confirmed. Tell the tenant not to pay again until it is settled.`);
+  const uncovered = Number.isFinite(pastDueCents) ? pastDueCents - pendingCents - confirming : 0;
   if (uncovered > 0) lines.push(`The tenant's account shows ${usd(uncovered)} past due beyond any processing payment.`);
   if (!lines.length) return "";
   return `[CONFIRMED LEDGER — only use if the tenant asks about rent or payments]: ${lines.join(" ")} Do not state any other amount, date, or fee.`;

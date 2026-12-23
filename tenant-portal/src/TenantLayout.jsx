@@ -1,5 +1,5 @@
 import { useLocation } from "react-router-dom";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { PortalShell, usePortalPage, useMenuNavigation } from "./ui/PortalShell";
 import { clearTenantCache } from "./useTenant";
 import { runSafetySweep } from "./notifications";
@@ -79,10 +79,13 @@ export default function TenantLayout({ children, tenantName, unreadMessages }) {
   return inShell ? children : <Shell tenantName={tenantName} unreadMessages={unreadMessages}>{children}</Shell>;
 }
 
-export function TenantShell() { return <PortalShell Shell={Shell}/>; }
+// notice: a line shown above every page, inside the shell (used while a tenant's setup is unfinished).
+const Notice = createContext(null);
+export function TenantShell({ notice = null }) { return <Notice.Provider value={notice}><PortalShell Shell={Shell}/></Notice.Provider>; }
 
 function Shell({ children, tenantName = "Tenant", unreadMessages }) {
   const { shownPath, navigate } = useMenuNavigation();
+  const notice = useContext(Notice);
   const location  = useLocation();
   const width     = useWindowWidth();
   const isMobile  = width < 768;
@@ -165,6 +168,8 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
             </button>
           </div>
         </div>
+
+        {notice && <div style={{ flexShrink:0 }}>{notice}</div>}
 
         {/* Content */}
         <div data-page-scroll className="m-app-scroll m-fit-col" style={{ minWidth:0, paddingBottom: fit ? 0 : 16 }}>{children}</div>
@@ -267,7 +272,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
       </div>
 
       {/* Content */}
-      <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip" }}>{children}</div>
+      <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip" }}>{notice && <div style={{ flexShrink:0 }}>{notice}</div>}{children}</div>
     </div>
   );
 }

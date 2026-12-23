@@ -11,6 +11,8 @@ import { registerPreload } from "./lib/preload";
 import { peekPageState, writePageState, pageEpoch } from "./lib/pageState";
 import { A3_ENABLED } from "./lib/release";
 import { totalPayableCents } from "./lib/tenantFinancials";
+import { BANK_PAYMENT_TIME } from "./lib/paymentTiming";
+import { startingMethodId, addedLabel } from "./lib/savedBanks";
 import { openConfirmation, rememberSubmission, forgetSubmission, openSubmission, ask, readAnswer, findOutcome } from "./lib/paymentSubmission";
 import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
@@ -110,7 +112,7 @@ function ConfirmModal({ confirmation, onConfirm, onCancel }) {
           </div>
         </div>
         <div style={{ fontSize:12,color:C.textMuted,marginBottom:16,lineHeight:1.5 }}>
-          ACH payments take 2–3 business days to settle and cannot be cancelled after submission.
+          Bank payments usually take {BANK_PAYMENT_TIME}. This one can't be cancelled after you confirm.
         </div>
         <div style={{ display:"flex",gap:10 }}>
           <button onClick={onCancel} style={{ flex:1,padding:"11px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
@@ -169,7 +171,7 @@ async function loadMethods(tenantId) {
   return data || [];
 }
 registerPreload("tenant", ({ tenantId }) => loadMethods(tenantId));
-const onlyMethodId = (methods) => (methods.length === 1 ? methods[0].stripe_payment_method_id : null);
+const onlyMethodId = startingMethodId;   // one account, or the newest of identical entries
 
 // Shown while nobody can say yet whether a debit was made. Paying again is not offered here on purpose.
 function StillConfirming({ amountCents, mine, checking, unreachable, onCheck }) {
@@ -204,6 +206,8 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
   const [savedMethods,     setSavedMethods]     = useState(() => peekPageState(METHODS) || []);
   const [selectedMethodId, setSelectedMethodId] = useState(() => onlyMethodId(savedMethods));
   const [loadingMethod,    setLoadingMethod]    = useState(() => !peekPageState(METHODS));
+  const [methodsFailed,    setMethodsFailed]    = useState(false);   // the lookup failed: not the same as having no bank
+  const [lookup,           setLookup]           = useState(0);       // raised by "Try again"
   // Set once the tenant starts choosing another bank, so a late answer doesn't undo what they are doing.
   const choosingRef = useRef(false);
   const [confirmation,     setConfirmation]     = useState(null);   // openConfirmation(): what the tenant is approving
@@ -239,6 +243,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
       if (!tenant?.id) { setLoadingMethod(false); return; }
       const methods = await loadMethods(tenant.id);
       setLoadingMethod(false);
+      setMethodsFailed(!methods);
       if (!methods || choosingRef.current) return;
       setSavedMethods(methods);
       // Auto-select only when there is exactly one method so the user never has to pick.
@@ -246,7 +251,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
       setSelectedMethodId(prev => (methods.some(m => m.stripe_payment_method_id === prev) ? prev : onlyMethodId(methods)));
     }
     checkSaved();
-  }, [tenant?.id]);
+  }, [tenant?.id, lookup]);
 
   // Works out what happened to a payment whose answer was lost. Only reads; never sends the payment again.
   async function settleOpen() {
@@ -373,6 +378,15 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
     </div>
   );
 
+  // Connecting a bank is not offered here: the tenant may already have one, and would link it twice (F-08).
+  if (methodsFailed && !savedMethods.length && step === "idle") return (
+    <div role="alert" style={{ textAlign:"center",padding:"20px 8px" }}>
+      <div style={{ fontSize:15,fontWeight:600,color:C.text,marginBottom:6 }}>We couldn't load your bank account</div>
+      <div style={{ fontSize:14,color:C.textSub,lineHeight:1.6,marginBottom:16 }}>If you linked one, it is still saved. Nothing was charged.</div>
+      <button onClick={() => { setLoadingMethod(true); setLookup(n => n + 1); }} style={{ minHeight:44,padding:"0 24px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)" }}>Try again</button>
+    </div>
+  );
+
   // Determine which PM to use in the confirmation modal.
   const confirmPm = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId)
     || (step === "linked" ? { bank_name: newBankName, last4: newLast4 } : null);
@@ -383,7 +397,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
       <div style={{ background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"14px 16px",marginBottom:12,fontSize:13,color:C.amber,lineHeight:1.6 }}>
         <div style={{ fontWeight:600,marginBottom:4 }}>ACH payment in progress</div>
         <div style={{ color:C.textSub }}>
-          Your {money(pendingCents)} payment is being processed by your bank. ACH transfers take 2–3 business days to settle.
+          Your {money(pendingCents)} payment is being processed by your bank. That usually takes {BANK_PAYMENT_TIME}.
           If this was sent to the wrong bank account, contact your property manager — ACH payments cannot be recalled after submission.
         </div>
       </div>
@@ -432,7 +446,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
                 <div style={{ width:36,height:36,borderRadius:8,background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0 }}>🏦</div>
                 <div style={{ flex:1,minWidth:0 }}>
                   <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
-                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}{addedLabel(pm, savedMethods) && ` · ${addedLabel(pm, savedMethods)}`}</div>
                 </div>
                 {isSelected && (
                   <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Selected</span>
@@ -453,6 +467,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
           >
             Pay {money(amountCents || payableCents)} →
           </button>
+          {!selectedMethodId && <div role="status" style={{ fontSize:13,color:C.textSub,textAlign:"center" }}>Choose a bank account above to continue.</div>}
         </>
         );
       })()}
@@ -578,7 +593,7 @@ export default function RentPaymentScreen() {
   const pendingCents = Number(due?.pending_cents) || 0;
   const creditApplied = Number(due?.credit_applied_cents) || 0;
   const creditWaiting = Number(due?.credit_waiting_cents) || 0;
-  const pastDueCents = Number(due?.past_due_cents) || 0;
+  const pastDueCents = Math.max(0, (Number(due?.past_due_cents) || 0) - pendingCents);   // a payment on its way covers the oldest rent first
   const rentLines = due?.rent_lines || [];
   // Late fees and other charges this payment covers. Until the database reports them, they are listed as not included.
   const otherCharges = due?.other_charges || [];

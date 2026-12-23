@@ -114,7 +114,8 @@ test("payment e-mails: receipt and failure, escaped, and only for a changed paym
 });
 
 test("rent reminders: nothing before rent is due; e-mail and the owner's alert on the 5th, before the late fee", () => {
-  const cron = readFileSync(new URL("../api/cron.js", import.meta.url), "utf8"), jobs = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
+  // The job and the wording it sends (moved out of cron.js, same checks).
+  const cron = ["../api/cron.js", "../api/_lib/rentReminder.js"].map((f) => readFileSync(new URL(f, import.meta.url), "utf8")).join("\n"), jobs = JSON.parse(readFileSync(new URL("../vercel.json", import.meta.url), "utf8")).crons;
   assert.equal(jobs.find((c) => c.path.includes("late-rent-reminder")).schedule, "0 14 5 * *");
   assert.match(cron, /nyDate !== "5"/); assert.doesNotMatch(cron, /rentDueSoon/i); assert.match(cron, /by the end of today, the 5th, a \$50 late fee is added on the 6th/);
 });
