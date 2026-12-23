@@ -2,7 +2,9 @@ import { useState, useEffect, useCallback } from "react";
 import { useNavigate, useParams, useSearchParams, useLocation } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, usePageLoading } from "./lib/pageState";
-import { portalStatus, lastUnfinished, fetchUnfinished, unfinishedSetupLabel, bankSetupLabel, linkedBank } from "./lib/portalStatus";
+import { lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
+import { dateOnly, displayName } from "./lib/tenantDisplay";
+import { DOT, TENANT_CSS, TenantHeader, TenantOverview, TenantTabs } from "./TenantProfileCards";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
@@ -14,7 +16,7 @@ import TenantLedger from "./TenantLedger";
 import { fetchLandlordBalances, effectiveStanding, pendingByObligation, standingDisplay } from "./lib/tenantFinancials";
 import { PrimaryBtn } from "./ui/Button";
 import LeaseHousehold from "./LeaseHousehold";
-import { C, solid } from "./lib/landlordTheme";
+import { C } from "./lib/landlordTheme";
 
 
 const STATUS = {
@@ -40,7 +42,6 @@ const STATUS = {
 };
 
 const TABS = ["Overview","Ledger","Payments","Recurring","Maintenance","Lease","Notes"];
-const AVATAR_COLORS = [C.gold, C.blue, C.green, C.amber, C.red];
 
 const ROOM_LABELS = {
   living_room: "Living Room",
@@ -49,16 +50,6 @@ const ROOM_LABELS = {
   bathroom:    "Bathroom",
   exterior:    "Exterior / Entry",
 };
-
-function useWindowWidth() {
-  const [w, setW] = useState(window.innerWidth);
-  useEffect(() => {
-    const h = () => setW(window.innerWidth);
-    window.addEventListener("resize", h);
-    return () => window.removeEventListener("resize", h);
-  }, []);
-  return w;
-}
 
 function Badge({ status }) {
   const cfg = STATUS[status];
@@ -111,7 +102,7 @@ function SelectField({ value, onChange, children }) {
 
 function InfoCard({ title, children, borderColor }) {
   return (
-    <div style={{ background:C.surface,border:`1px solid ${borderColor||C.border}`,borderRadius:10,overflow:"hidden" }}>
+    <div style={{ background:C.surface,border:borderColor?`1px solid ${borderColor}`:"none",boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
       <div style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}>{title}</div>
       <div style={{ padding:"14px 16px" }}>{children}</div>
     </div>
@@ -237,7 +228,7 @@ function InsuranceCard({ tenant }) {
   };
   const cfg = CFG[status];
   return (
-    <div style={{ background:C.surface,border:`1px solid ${status==="verified"?C.green:status==="missing"||status==="expired"?C.red:C.border}`,borderRadius:10,overflow:"hidden" }}>
+    <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
       <div style={{ fontSize:12,fontWeight:600,color:C.textSub,padding:"12px 16px",borderBottom:`1px solid ${C.border}` }}>Renters Insurance</div>
       <div style={{ padding:"14px 16px" }}>
         <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",gap:12 }}>
@@ -247,9 +238,9 @@ function InsuranceCard({ tenant }) {
               <div style={{ fontSize:13,fontWeight:500,color:C.text,marginBottom:2 }}>{status==="missing"?"No policy on file":"Policy on file"}</div>
               <div style={{ fontSize:11,color:C.textSub }}>
                 {status==="missing"  ?"Tenant has not uploaded insurance":
-                 status==="expired"  ?`Expired ${expires?new Date(expires).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):""}`:
+                 status==="expired"  ?`Expired ${expires?dateOnly(expires).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):""}`:
                  status==="expiring" ?`Expires in ${days} days — remind tenant`:
-                 expires             ?`Expires ${new Date(expires).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}`:"Expiry date not set"}
+                 expires             ?`Expires ${dateOnly(expires).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}`:"Expiry date not set"}
               </div>
             </div>
           </div>
@@ -383,7 +374,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
         </div>
       )}
 
-      <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,overflow:"hidden" }}>
+      <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
         {loading?(
           <div style={{ padding:24,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading charges…</div>
         ):charges.length===0?(
@@ -415,9 +406,9 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
                   <TD bold>${parseFloat(c.amount||0).toLocaleString("en-US",{minimumFractionDigits:2})}/mo</TD>
                   <TD>
                     <span style={{ fontSize:11 }}>
-                      {c.start_date?new Date(c.start_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"—"}
+                      {c.start_date?dateOnly(c.start_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"—"}
                       {" → "}
-                      {c.end_date?new Date(c.end_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"Ongoing"}
+                      {c.end_date?dateOnly(c.end_date).toLocaleDateString("en-US",{month:"short",year:"numeric"}):"Ongoing"}
                     </span>
                   </TD>
 
@@ -532,7 +523,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
         <div style={{ background:"rgba(240,164,48,0.08)",border:`1px solid rgba(240,164,48,0.25)`,borderRadius:10,padding:"14px 18px",display:"flex",alignItems:"center",justifyContent:"space-between",gap:12 }}>
           <div>
             <div style={{ fontSize:13,fontWeight:600,color:C.amber,marginBottom:2 }}>⚠ Lease Ending Soon</div>
-            <div style={{ fontSize:12,color:C.textSub }}>{daysLeft} days remaining · expires {new Date(form.lease_end).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}</div>
+            <div style={{ fontSize:12,color:C.textSub }}>{daysLeft} days remaining · expires {dateOnly(form.lease_end).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}</div>
           </div>
           <span style={{ fontSize:11,fontWeight:600,padding:"4px 12px",borderRadius:6,background:"rgba(240,164,48,0.15)",color:C.amber,border:"1px solid rgba(240,164,48,0.3)",whiteSpace:"nowrap" }}>
             Renewal Needed
@@ -546,7 +537,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
         </div>
       )}
 
-      <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"18px 20px" }}>
+      <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:"18px 20px" }}>
         <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>{householdMode ? "Tenant terms" : "Lease Dates"}</div>
         {householdMode && <div style={{ fontSize:11,color:C.textMuted,marginBottom:12 }}>Lease dates are managed in Household lease above (shared by everyone on the lease).</div>}
         <div style={{ display:householdMode?"none":"grid",gridTemplateColumns:"1fr 1fr",gap:12,marginBottom:14 }}>
@@ -607,7 +598,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
       </InfoCard>
 
       {/* ── Lease Document Upload ─────────────────────────────── */}
-      <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"18px 20px" }}>
+      <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:"18px 20px" }}>
         <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:14 }}>{householdMode ? "Personal document (this tenant only)" : "Lease Document"}</div>
 
         {uploadMsg && (
@@ -680,8 +671,6 @@ export default function LandlordTenantDetail() {
 function TenantDetail({ id }) {
   const navigate = useNavigate();
   const location = useLocation();
-  const width    = useWindowWidth();
-  const isMobile = width < 768;
 
   // Seed from list-row data passed via navigate state so the page renders instantly
   const prefetch = location.state?.prefetch ?? null;
@@ -797,8 +786,6 @@ function TenantDetail({ id }) {
   );
   if (!tenant) return <LandlordLayout><div style={{ display:"flex",alignItems:"center",justifyContent:"center",height:"100vh",background:C.bg,color:C.textSub,fontSize:14 }}>Tenant not found.</div></LandlordLayout>;
 
-  const initials      = (tenant.name||"?").split(" ").map(w=>w[0]).join("").slice(0,2).toUpperCase();
-  const accentColor   = AVATAR_COLORS[0];
   // Declare dates first to avoid temporal dead zone
   // Parse date strings as LOCAL dates (not UTC) to avoid off-by-one-day in ET
   const parseDateLocal = (s) => { if (!s) return null; const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
@@ -812,14 +799,22 @@ function TenantDetail({ id }) {
   const standing    = effectiveStanding(tenant, balances, { pendingByLease: pendingByObligation(payments), leaseByTenant: balances?.leaseByTenant });
   const balanceView = standingDisplay(standing);
   const status      = balances.mode==="loading" ? "balance_loading" : standing.reason==="error" ? "balance_unavailable" : standing.status;
-  const toneColor   = balanceView.tone==="red" ? C.red : balanceView.tone==="green" ? C.green : C.textSub;
   const daysLeft   = leaseEnd ? Math.ceil((leaseEnd.getTime()-Date.now())/86400000) : null;
   const progress   = leaseStart&&leaseEnd ? Math.min(100,Math.max(0,Math.round(((Date.now()-leaseStart.getTime())/(leaseEnd.getTime()-leaseStart.getTime()))*100))) : 0;
   const completedChecklist = checklist.filter(r=>r.completed).length;
-  const insDays    = insuranceDaysLeft(tenant.insurance_expires);
 
-  const portal = portalStatus(tenant, unfinished);
-  const bank = linkedBank(unfinished, tenant);
+  const loadingBalance = balances.mode==="loading";
+  const toneDot = { [C.red]:DOT.bad, [C.green]:DOT.good, [C.amber]:DOT.warn };
+  const balance = {
+    text: loadingBalance ? "—" : (balanceView.amountText ?? balanceView.label),
+    color: balanceView.tone==="red" ? C.red : C.text,
+    dot: !loadingBalance && balanceView.tone==="green" ? DOT.good : null,
+    note: (loadingBalance ? "Loading balance…" : (balanceView.amountText && balanceView.amountText!==balanceView.label ? `${balanceView.label} · ${balanceView.note}` : balanceView.note))
+      + (!leaseStarted&&leaseStart ? ` Lease starts ${leaseStart.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}.` : ""),
+  };
+  // Opens the tenant's conversation. A draft is only filled in: the landlord reads it and presses Send.
+  const openMessages = (draft) => navigate("/landlord/messages", { state:{ tenantId:id, draft } });
+  const bankReminder = `Hi ${displayName(tenant.name).split(" ")[0]}, your bank account isn't linked in Modus yet. When you have a minute, please log in and link it so you can pay rent online. Thanks!`;
 
   return (
     <LandlordLayout openMaintenance={0} unreadMessages={0}>
@@ -829,14 +824,12 @@ function TenantDetail({ id }) {
         body{background:${C.bg};}
         .m-row:hover td{background:${C.raised}!important;}
         ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}
+        ${TENANT_CSS}
       `}</style>
 
-      <div style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)",padding:isMobile?"20px 16px":"28px 32px 48px" }}>
+      <div className="td">
 
-        <button onClick={()=>navigate("/landlord/tenants")} style={{ display:"flex",alignItems:"center",gap:6,fontSize:12,color:C.gold,background:"none",border:"none",cursor:"pointer",fontFamily:"var(--m-font)",marginBottom:20,padding:0 }}
-          onMouseOver={e=>e.currentTarget.style.color=C.gold}
-          onMouseOut={e=>e.currentTarget.style.color=C.goldDim}
-        >← Back to Tenants</button>
+        <button type="button" className="td-back" onClick={()=>navigate("/landlord/tenants")}>← Back to Tenants</button>
 
         {tenant.archived&&(
           <div style={{ background:"rgba(240,164,48,0.1)",border:`1px solid rgba(240,164,48,0.25)`,borderRadius:8,padding:"10px 16px",marginBottom:16,fontSize:13,color:C.amber,display:"flex",alignItems:"center",justifyContent:"space-between" }}>
@@ -845,199 +838,20 @@ function TenantDetail({ id }) {
           </div>
         )}
 
-        {/* ─── Compact Executive Header ─────────────────────────── */}
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:12,padding:"18px 22px",marginBottom:20 }}>
-          {/* Top row: avatar + name + actions */}
-          <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",gap:16,flexWrap:"wrap",marginBottom:12 }}>
-            <div style={{ display:"flex",alignItems:"center",gap:14 }}>
-              <div style={{ width:46,height:46,borderRadius:"50%",background:`${accentColor}22`,border:`1px solid ${accentColor}44`,color:accentColor,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,fontWeight:600,flexShrink:0 }}>{initials}</div>
-              <div>
-                <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-section)",fontWeight:600,color:C.text,lineHeight:1.2 }}>{tenant.name}</div>
-                <div style={{ fontSize:12,color:C.textSub,marginTop:3 }}>
-                  {property?.name||"—"} · Unit {unit?.unit_number||"—"}
-                  {property?.address&&` · ${property.address}`}
-                </div>
-              </div>
-            </div>
-            {/* Action buttons */}
-            <div style={{ display:"flex",gap:7,flexWrap:"wrap",alignItems:"center" }}>
-              <PrimaryBtn onClick={()=>navigate("/landlord/messages")}>Message</PrimaryBtn>
-              <PrimaryBtn onClick={()=>setShowRecordPmt(true)}>Record Payment</PrimaryBtn>
-              {portal!=="registered"&&!tenant.archived&&(
-                inviteSent
-                  ? <span style={{ fontSize:12,color:C.green,fontWeight:500 }}>✓ Invite sent</span>
-                  : <GhostBtn onClick={sendInvite} disabled={inviting}>{inviting?"Sending…":portal==="none"?"Send Invite":"Resend Invite"}</GhostBtn>
-              )}
-              {tenant.eviction_watch&&<DangerBtn>Send Notice</DangerBtn>}
-              {!tenant.archived&&<DangerBtn onClick={()=>setShowArchive(true)}>Archive</DangerBtn>}
-            </div>
-          </div>
-          {inviteError&&<div style={{ fontSize:11,color:C.red,marginBottom:8 }}>{inviteError}</div>}
+        <TenantHeader tenant={tenant} unit={unit} property={property} unfinished={unfinished} daysLeft={daysLeft}
+          standing={{ label:STATUS[status]?.label||balanceView.label, dot:toneDot[STATUS[status]?.color]||DOT.quiet }}
+          inviting={inviting} inviteSent={inviteSent} inviteError={inviteError} onInvite={sendInvite}
+          onArchive={()=>setShowArchive(true)} onRecordPayment={()=>setShowRecordPmt(true)}
+          onMessage={()=>openMessages()} onBankReminder={()=>openMessages(bankReminder)} onInsurance={()=>setActiveTab("Lease")}/>
 
-          {/* Bottom row: contact info + status badges */}
-          <div style={{ display:"flex",alignItems:"center",gap:16,flexWrap:"wrap",borderTop:`1px solid ${C.border}`,paddingTop:12 }}>
-            {/* Contact */}
-            <div style={{ display:"flex",gap:14,flexWrap:"wrap" }}>
-              {tenant.email&&<span style={{ fontSize:12,color:C.textSub }}>✉ {tenant.email}</span>}
-              {tenant.phone&&<span style={{ fontSize:12,color:C.textSub }}>☎ {tenant.phone}</span>}
-            </div>
-            {/* Divider */}
-            <div style={{ width:1,height:16,background:C.border,flexShrink:0 }}/>
-            {/* Status badges */}
-            <div style={{ display:"flex",gap:6,flexWrap:"wrap" }}>
-              {/* Payment */}
-              <Badge status={status}/>
-              {/* Registration */}
-              {portal==="registered"
-                ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.green) }}>✓ Registered</span>
-                : portal==="unfinished"
-                  ? <span title="They opened the invitation but haven't finished setting up. You can resend it." style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.amber) }}>{unfinishedSetupLabel(unfinished, tenant.id)}</span>
-                : portal==="invited"
-                  ? <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.blue) }}>✉ Invite Sent</span>
-                  : <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>✕ Not Invited</span>
-              }
-              {bankSetupLabel(unfinished, tenant.id) && <span style={{ fontSize: 10, color: C.amber }}>{bankSetupLabel(unfinished, tenant.id)}</span>}
-              {bank
-                ? <span title={[bank.name, bank.last4 && `ending ${bank.last4}`].filter(Boolean).join(" ")} style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.blue) }}>Bank linked{bank.last4 ? ` ····${bank.last4}` : ""}</span>
-                : bank === null && <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>No bank linked</span>
-              }
-              <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.textMuted) }}>Autopay not available yet</span>
-              {/* Lease countdown */}
-              {daysLeft!==null&&daysLeft>0&&daysLeft<=90&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.amber) }}>⚠ Lease: {daysLeft}d</span>
-              )}
-              {daysLeft!==null&&daysLeft<=0&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.red) }}>Lease Expired</span>
-              )}
-              {!tenant.insurance_url&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:`${C.red}15`,color:C.red }}>No Insurance</span>
-              )}
-              {tenant.eviction_watch&&(
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,border:"1px solid",...solid(C.red) }}>⚠ Eviction Watch</span>
-              )}
-            </div>
-          </div>
-        </div>
+        <TenantTabs tabs={TABS} active={activeTab} onChange={setActiveTab}/>
 
-        {/* Tab bar */}
-        <div style={{ display:"flex",borderBottom:`1px solid ${C.border}`,marginBottom:20,overflowX:"auto" }}>
-          {TABS.map(tab=>(
-            <button key={tab} onClick={()=>setActiveTab(tab)}
-              style={{ padding:"10px 16px",fontSize:13,fontWeight:activeTab===tab?600:400,color:activeTab===tab?C.gold:C.textSub,background:"none",border:"none",borderBottom:activeTab===tab?`2px solid ${C.gold}`:"2px solid transparent",marginBottom:-1,cursor:"pointer",fontFamily:"var(--m-font)",transition:"color 0.15s",whiteSpace:"nowrap" }}>
-              {tab}
-            </button>
-          ))}
-        </div>
-
+        <div key={activeTab} role="tabpanel" aria-label={activeTab} className="td-panel">
         {/* ── Overview ── */}
         {activeTab==="Overview"&&(
-          <>
-          {/* Co-tenant sidebar — shown when multiple tenants share this unit */}
-          {coTenants.length > 1 && (
-            <div style={{ marginBottom:16 }}>
-              <div style={{ fontSize:12,fontWeight:600,color:C.textSub,marginBottom:8,textTransform:"uppercase",letterSpacing:"0.06em" }}>
-                Tenants on this unit ({coTenants.length})
-              </div>
-              <div style={{ display:"flex",gap:10,flexWrap:"wrap" }}>
-                {coTenants.map(ct => {
-                  const isCurrent = ct.id === id;
-                  const ctPortal = portalStatus(ct, unfinished);
-                  const ctBank = linkedBank(unfinished, ct);
-                  return (
-                    <button
-                      key={ct.id}
-                      type="button"
-                      onClick={()=>!isCurrent && navigate(`/landlord/tenants/${ct.id}`)}
-                      style={{
-                        background: isCurrent ? C.raised : C.surface,
-                        border: `1px solid ${isCurrent ? C.gold : C.border}`,
-                        borderRadius: 10,
-                        padding: "10px 14px",
-                        textAlign: "left",
-                        cursor: isCurrent ? "default" : "pointer",
-                        minWidth: 180,
-                        flex: "1 1 180px",
-                        maxWidth: 280,
-                      }}
-                    >
-                      <div style={{ fontSize:13,fontWeight:600,color:isCurrent?C.gold:C.text,marginBottom:4 }}>
-                        {ct.name}{isCurrent && <span style={{ fontSize:10,color:C.textSub,fontWeight:400,marginLeft:6 }}>(you're here)</span>}
-                      </div>
-                      {ct.email && <div style={{ fontSize:11,color:C.textSub,marginBottom:2 }}>✉ {ct.email}</div>}
-                      {ct.phone && <div style={{ fontSize:11,color:C.textSub,marginBottom:6 }}>☎ {ct.phone}</div>}
-                      <div style={{ display:"flex",gap:5,flexWrap:"wrap" }}>
-                        {ctPortal==="registered"
-                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.green) }}>✓ Registered</span>
-                          : ctPortal==="unfinished"
-                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.amber) }}>{unfinishedSetupLabel(unfinished, ct.id)}</span>
-                          : ctPortal==="invited"
-                            ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.blue) }}>✉ Invite sent</span>
-                            : <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>Not invited</span>
-                        }
-                        {ctBank
-                          ? <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.blue) }}>✓ Bank added</span>
-                          : ctBank === null && <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>✕ No bank</span>
-                        }
-                        <span style={{ fontSize:10,fontWeight:600,padding:"2px 7px",borderRadius:4,border:"1px solid",...solid(C.textMuted) }}>Autopay not available yet</span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-          <div style={{ display:"grid",gridTemplateColumns:isMobile?"1fr":"1fr 1fr",gap:12 }}>
-            <InfoCard title="Balance">
-              <div data-testid="tenant-balance" style={{ fontFamily:"var(--m-font)",fontSize:balanceView.amountText?28:20,fontWeight:600,color:toneColor,marginBottom:4 }}>
-                {balances.mode==="loading" ? "—" : (balanceView.amountText ?? balanceView.label)}
-              </div>
-              <div style={{ fontSize:12,color:C.textSub,lineHeight:1.5 }}>
-                {balances.mode==="loading" ? "Loading balance…" : (balanceView.amountText ? `${balanceView.label} · ${balanceView.note}` : balanceView.note)}
-                {!leaseStarted&&leaseStart ? ` Lease starts ${leaseStart.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}.` : ""}
-              </div>
-            </InfoCard>
-
-            <InfoCard title="Lease Overview">
-              <InfoRow label="Monthly rent"   value={unit?.rent_amount?`$${parseFloat(unit.rent_amount).toLocaleString("en-US",{minimumFractionDigits:2})}`:"—"}/>
-              <InfoRow label="Lease start"    value={tenant.lease_start?parseDateLocal(tenant.lease_start).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—"}/>
-              <InfoRow label="Lease end"      value={tenant.lease_end?parseDateLocal(tenant.lease_end).toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"}):"—"}/>
-              <InfoRow label="Days remaining"    value={daysLeft!==null?(daysLeft>0?`${daysLeft} days`:"Expired"):"—"}/>
-              <InfoRow label="Security deposit" value={tenant.security_deposit?`$${parseFloat(tenant.security_deposit).toLocaleString("en-US",{minimumFractionDigits:2})}`:"—"} last/>
-              {leaseStart&&leaseEnd&&leaseEnd>leaseStart&&(
-                <>
-                  <div style={{ height:4,background:C.raised,borderRadius:2,overflow:"hidden",marginTop:12 }}>
-                    <div style={{ height:"100%",width:`${progress}%`,background:daysLeft&&daysLeft<=30?C.red:daysLeft&&daysLeft<=90?C.amber:C.gold,borderRadius:2 }}/>
-                  </div>
-                  <div style={{ fontSize:10,color:C.textMuted,marginTop:4 }}>{progress}% through lease</div>
-                </>
-              )}
-            </InfoCard>
-
-            <InfoCard title="Unit Info">
-              <InfoRow label="Property"  value={property?.name||"—"}/>
-              <InfoRow label="Unit"      value={unit?.unit_number||"—"}/>
-              <InfoRow label="Bedrooms"  value={unit?.bedrooms??"—"}/>
-              <InfoRow label="Bathrooms" value={unit?.bathrooms??"—"}/>
-              <InfoRow label="Rent"      value={unit?.rent_amount?`$${parseFloat(unit.rent_amount).toLocaleString("en-US",{minimumFractionDigits:2})}/mo`:"—"} last/>
-            </InfoCard>
-
-            <InfoCard title="Emergency Contact">
-              {tenant.emergency_contact_name?(
-                <>
-                  <InfoRow label="Name"         value={tenant.emergency_contact_name}/>
-                  <InfoRow label="Phone"        value={tenant.emergency_contact_phone||"—"}/>
-                  <InfoRow label="Relationship" value={tenant.emergency_contact_relationship||"—"} last/>
-                </>
-              ):(
-                <div style={{ fontSize:13,color:C.textMuted,textAlign:"center",padding:"8px 0" }}>No emergency contact provided</div>
-              )}
-            </InfoCard>
-
-            <div style={{ gridColumn:isMobile?"1":"1 / -1" }}>
-              <InsuranceCard tenant={tenant}/>
-            </div>
-          </div>
-          </>
+          <TenantOverview tenant={tenant} unit={unit} property={property} unfinished={unfinished} balance={balance}
+            people={coTenants.some(t=>t.id===id) ? coTenants : [tenant]} lease={{ start:leaseStart, end:leaseEnd, daysLeft, progress }}
+            onLedger={()=>setActiveTab("Ledger")} onOpenTenant={(other)=>navigate(`/landlord/tenants/${other}`)}/>
         )}
 
         {/* ── Ledger ── */}
@@ -1045,7 +859,7 @@ function TenantDetail({ id }) {
 
         {/* ── Payments ── */}
         {activeTab==="Payments"&&(
-          <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+          <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
             <div style={{ padding:"14px 16px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center" }}>
               <div>
                 <div style={{ fontSize:13,fontWeight:600,color:C.text }}>Payment history</div>
@@ -1112,12 +926,15 @@ function TenantDetail({ id }) {
 
         {/* ── Recurring Charges ── */}
         {activeTab==="Recurring"&&(
-          <RecurringChargesTab tenantId={id} unit={unit} onChargeChanged={fetchAll}/>
+          <>
+            <RecurringChargesTab tenantId={id} unit={unit} onChargeChanged={fetchAll}/>
+            <p className="td-note" style={{ marginTop:12 }}>Autopay not available yet.</p>
+          </>
         )}
 
         {/* ── Maintenance ── */}
         {activeTab==="Maintenance"&&(
-          <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+          <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
             <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",padding:"14px 16px",borderBottom:`1px solid ${C.border}` }}>
               <div style={{ fontSize:13,fontWeight:600,color:C.text }}>Maintenance history</div>
               <GhostBtn onClick={()=>navigate("/landlord/maintenance")}>View all</GhostBtn>
@@ -1145,12 +962,15 @@ function TenantDetail({ id }) {
 
         {/* ── Lease ── */}
         {activeTab==="Lease"&&(
-          <LeaseTab tenant={tenant} unit={unit} property={property} onUpdate={fetchAll}/>
+          <div style={{ display:"grid",gap:14 }}>
+            <LeaseTab tenant={tenant} unit={unit} property={property} onUpdate={fetchAll}/>
+            <InsuranceCard tenant={tenant}/>
+          </div>
         )}
 
                 {/* ── Notes ── */}
         {activeTab==="Notes"&&(
-          <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+          <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
             <div style={{ padding:"14px 16px",borderBottom:`1px solid ${C.border}` }}>
               <div style={{ fontSize:13,fontWeight:600,color:C.text }}>Private notes</div>
               <div style={{ fontSize:11,color:C.textMuted,marginTop:2 }}>Only visible to you — never shown to the tenant</div>
@@ -1166,10 +986,11 @@ function TenantDetail({ id }) {
             </div>
           </div>
         )}
+        </div>
       </div>
 
       {showArchive&&(
-        <ArchiveModal tenantName={tenant.name} onConfirm={archiveTenant} onCancel={()=>setShowArchive(false)} archiving={archiving}/>
+        <ArchiveModal tenantName={displayName(tenant.name)} onConfirm={archiveTenant} onCancel={()=>setShowArchive(false)} archiving={archiving}/>
       )}
       {showRecordPmt&&(
         <RecordPaymentModal tenantId={id} unit={unit} onClose={()=>setShowRecordPmt(false)} onSaved={()=>{ setShowRecordPmt(false); fetchAll(); }}/>

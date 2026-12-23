@@ -121,7 +121,7 @@ export default function TenantLedger({ tenantId }) {
 
   if (!status) return <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>;
   if (!status.active) return (
-    <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>
+    <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>
       The tenant ledger starts once receivables are activated in Financials → Receivables.
     </div>
   );
@@ -131,7 +131,7 @@ export default function TenantLedger({ tenantId }) {
 
   return (
     <div>
-      <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,marginBottom:16,overflow:"hidden" }}>
+      <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,marginBottom:16,overflow:"hidden" }}>
         <div style={{ padding:"14px 16px",borderBottom:`1px solid ${C.border}`,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap" }}>
           <div>
             <div style={{ fontSize:13,fontWeight:600,color:C.text }}>Tenant ledger</div>
@@ -227,7 +227,7 @@ export default function TenantLedger({ tenantId }) {
         )}
       </div>
 
-      {A3_ENABLED&&<div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"14px 16px",marginBottom:16 }}>
+      {A3_ENABLED&&<div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:"14px 16px",marginBottom:16 }}>
         <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:4 }}>Issue rental credit</div>
         <div style={{ fontSize:12,color:C.textSub,marginBottom:10 }}>The way to adjust a tenant. It reduces next month's rent, and any remainder carries forward. Older balances stay open. No cash moves.</div>
         <div style={{ display:"flex",gap:8,flexWrap:"wrap",alignItems:"center" }}>
@@ -238,7 +238,7 @@ export default function TenantLedger({ tenantId }) {
         </div>
       </div>}
 
-      <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"14px 16px" }}>
+      <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:"14px 16px" }}>
         <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:10 }}>Add one-time charge</div>
         <div style={{ display:"flex",gap:8,flexWrap:"wrap",alignItems:"center" }}>
           <select aria-label="Charge category" value={form.category} onChange={e=>setForm(f=>({ ...f, category:e.target.value }))} style={field}>
