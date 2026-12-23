@@ -19,6 +19,8 @@ test("the controls, on the real money rules", async (t) => {
     "20261120000000_ach_idempotency_tokens", "20261121000000_fix_idempotency_expiry", "20261201000000_lease_financial_boundary", "20261204000000_fix_14day_pending_window"]) await pg.exec(mig(m));
   const day = (d) => pg.exec(`create or replace function public.a2_today() returns date language sql stable as $$ select date '${d}' $$;`);
   await day("2026-12-28"); await pg.exec(read("./db/fixture.sql"));
+  await pg.exec("alter table recurring_charges add column if not exists day_of_month int");
+  await pg.exec(mig("STAGED_20261226000000_rent_reliability").match(/create or replace function public\.late_fee_reaches[\s\S]*?\n\$\$;/)[0]);
   // Stand-ins for the parts of the earlier releases this one builds on.
   await pg.exec(`create function public.unsettled_rent_cents(uuid,uuid,date) returns bigint language sql stable as $$ select 0::bigint $$;
     create schema if not exists modus_alerts; create table if not exists modus_alerts.jobs(kind text, state text, created_at timestamptz default now());
@@ -79,6 +81,21 @@ test("the controls, on the real money rules", async (t) => {
     await pg.exec(`insert into tenant_charges(lease_id,unit_id,category,amount_cents,charge_date,due_date,period,source) values ('${LEASE}','${UNIT}','Rent',150000,'2027-01-02','2027-02-01','2027-02','manual')`);
     assert.ok((await pg.query(`select home_owes_cents('${A}','${LEASE}')::int n`)).rows[0].n > 0, "the home owes again, for something newer");
     assert.ok(!(await items()).includes("returned"));
+  });
+  await t.test("a return the bank gave back: paid again, books reversed, kept in the history, and an old message can't undo it", async () => {
+    const P = "00000000-0000-4000-8000-000000000301", ret = "insert into payment_returns(payment_id,amount_cents,returned_on,kind,reason,stripe_dispute_id) values ('" + P + "',150000,'2027-01-05','dispute','fraudulent','dp_301')";
+    const st = async () => (await pg.query("select status from payments where id='" + P + "'")).rows[0].status, n = async (q) => Number((await pg.query(q)).rows[0].n);
+    await pg.exec("alter table payment_returns disable trigger all; delete from payment_returns; alter table payment_returns enable trigger all; alter table payments disable trigger all; delete from payments; alter table payments enable trigger all");
+    await pg.exec("insert into payments(id,tenant_id,unit_id,lease_id,amount_cents,status,category,source,stripe_payment_intent_id,paid_at,created_at) values ('" + P + "','" + A + "','" + UNIT + "','" + LEASE + "',150000,'paid','Rent','stripe','pi_301','2027-01-02T12:00Z','2027-01-01T12:00Z')");
+    await pg.exec(ret); assert.equal(await st(), "returned");
+    await assert.rejects(owner("select undo_payment_return('" + P + "','dp_301',now())"), /permission denied|not authorized/); await assert.rejects(pg.exec("delete from payment_returns"));
+    const win = () => service("select undo_payment_return('" + P + "','dp_301',now()) r").then((r) => r[0].r);
+    assert.equal(await win(), "undone"); assert.equal(await win(), "already"); assert.equal(await st(), "paid");
+    await pg.exec(ret); assert.equal(await n("select count(*) n from payment_returns"), 0, "a late copy of the old message is not recorded"); assert.equal(await st(), "paid");
+    assert.equal(await n("select count(*) n from payment_returns_undone where original->>'reason'='fraudulent'"), 1);
+    assert.ok((await owner("select item from money_items_to_review()")).some((r) => r.item === "return_undone"));
+    assert.match(itemLine({ item: "return_undone", unit_number: "12", amount_cents: 150000, owner_share_cents: 142500, since: "2027-01-06T12:00Z" }), /gave back a \$1,500\.00 payment.*\$1,425\.00.*theirs again.*second time/);
+    assert.match(itemLine({ item: "amount_differs", unit_number: "12", amount_cents: 140000, reason: "150000", since: "2027-01-06T12:00Z" }), /collected \$1,400\.00, not \$1,500\.00/);
   });
   await t.test("rolling back restores what was there", async () => {
     await pg.exec(mig("ROLLBACK_STAGED_20261229000000_january_controls"));

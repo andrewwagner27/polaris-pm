@@ -85,7 +85,7 @@ describe("Stripe and Modus compared", () => {
   test("nothing to say when they agree, and it only reads", async () => { const r = await go([pi("a")], [row("a")]); assert.deepEqual(r.lines, []); assert.ok(r.calls.every((m) => m === "GET")); });
   test("each difference is named", async () => {
     const r = (await go([pi("a", { amount: 140000 }), pi("b"), pi("c"), pi("d", { status: "canceled" })], [row("a"), row("b", { status: "pending" }), row("d"), row("e")], [{ id: "w", status: "won", amount: 1 }, { id: "l", status: "lost", amount: 88800 }], [{ stripe_dispute_id: "w" }])).lines.join("\n");
-    for (const re of [/a is \$1,500\.00 in Modus and \$1,400\.00/, /b .*succeeded at Stripe but is pending/, /not recorded in Modus \(payment c\)/, /d .*did not go through/, /e .*not in this Stripe account/, /decided in your favour/, /took back \$888\.00/]) assert.match(r, re);
+    for (const re of [/a is \$1,500\.00 in Modus and \$1,400\.00/, /b .*succeeded at Stripe but is pending/, /not recorded in Modus \(payment c\)/, /d .*did not go through/, /e .*not in this Stripe account/, /decided in your favor/, /took back \$888\.00/]) assert.match(r, re);
   });
   test("a failed comparison is said, never taken for agreement", async () => { const r = await compareWithStripe({ db: fakeDb({}), secretKey: "sk", fetchImpl: async () => new Response("{}", { status: 500 }), now }); assert.match(r.lines[0], /could not be compared/); });
 });
@@ -108,6 +108,10 @@ describe("what tenants see", () => {
     assert.equal(dueDateNote(due(), "2026-12-28").text, "January rent is due January 1.");
     assert.match(dueDateNote(due(), "2027-01-01").text, /due today\. Pay by January 5 to avoid a \$50 late fee/);
     assert.match(dueDateNote(due(true), "2027-01-06").text, /past due\. It was due January 1/);
+    // A lease with rent due on the 5th: never called late before the 6th.
+    const fifth = (d, past = false) => dueDateNote({ ledger_active: true, rent_lines: [{ due_date: "2027-01-05", past_due: past }] }, d);
+    assert.deepEqual(["2027-01-01", "2027-01-04", "2027-01-05"].map((d) => fifth(d).state), ["upcoming", "upcoming", "due"]); assert.equal(fifth("2027-01-04").text, "January rent is due January 5.");
+    assert.match(fifth("2027-01-05").text, /due today\. Pay by January 5 to avoid a \$50 late fee/); assert.match(fifth("2027-01-06", true).text, /past due\. It was due January 5/);
     assert.equal(dueDateNote({ ledger_active: false, rent_lines: [{ due_date: "2027-01-01" }] }, "2027-01-02"), null);
   });
   test("identical bank entries start on the newest, never merged; different banks still need a choice", () => {

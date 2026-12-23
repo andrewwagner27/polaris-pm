@@ -37,6 +37,22 @@ BEGIN
   RETURN v_id;
 END;
 $function$;
+-- Returns already undone stay undone, and their history is kept: payment_returns_undone and the wider list of Stripe history kinds
+-- stay. So does a3_return_guard, which reads that history so an old message can't record the return again.
+drop function public.undo_payment_return(uuid, text, timestamptz);
+CREATE OR REPLACE FUNCTION public.a3_book_txn_guard()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN RAISE EXCEPTION 'A3: book transactions cannot be deleted; void them'; END IF;
+  IF OLD.voided_at IS NOT NULL THEN RAISE EXCEPTION 'A3: this transaction is already void'; END IF;
+  IF (to_jsonb(NEW) - 'voided_at' - 'voided_by' - 'void_reason') <> (to_jsonb(OLD) - 'voided_at' - 'voided_by' - 'void_reason') THEN
+    RAISE EXCEPTION 'A3: book transactions are immutable; void and re-enter';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
 drop table public.money_check_results, public.online_payments_pause;
 commit;
 notify pgrst, 'reload schema';

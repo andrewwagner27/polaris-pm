@@ -305,3 +305,23 @@ describe("delivery order and duplicates (overnight QA 2026-12-03)", () => {
     assert.equal((await applyStripePaymentEvent(foreignFail, deps())).action, "ignored");
   });
 });
+
+describe("money that differs from what Modus expected, and disputes decided in our favor", () => {
+  const paid = (over) => ({ ...succeeded, data: { object: { ...succeeded.data.object, ...over } } });
+  test("what Stripe collected is recorded, once, with a note for the owner", async () => {
+    await applyStripePaymentEvent(paid({ amount_received: 140000 }), deps());
+    assert.equal(tables.payments[0].amount_cents, 140000); assert.equal(tables.payments[0].status, "paid");
+    const n = tables.stripe_fee_events.filter((e) => e.kind === "amount_differs"); assert.deepEqual(n.map((e) => [e.amount_cents, e.detail]), [[140000, "150000"]]);
+  });
+  test("the same amount leaves no note", async () => {
+    await applyStripePaymentEvent(paid({ amount_received: 150000 }), deps());
+    assert.equal(tables.payments[0].amount_cents, 150000); assert.equal(tables.stripe_fee_events.some((e) => e.kind === "amount_differs"), false);
+  });
+  test("a won dispute asks the database to undo the return; a failure there makes Stripe send it again", async () => {
+    const d = deps(), calls = []; let fail = false; d.db.rpc = async (f, a) => { calls.push([f, a]); return fail ? { data: null, error: { message: "down" } } : { data: "undone", error: null }; };
+    const won = { id: "evt_won", type: "charge.dispute.closed", created: 1796800000, data: { object: { id: "dp_9", payment_intent: "pi_2", charge: "ch_2", amount: 120000, status: "won", reason: "fraudulent" } } };
+    assert.equal((await applyStripePaymentEvent(won, d)).action, "return undone");
+    assert.deepEqual(calls[0], ["undo_payment_return", { p_payment: "p2", p_dispute: "dp_9", p_at: new Date(1796800000 * 1000).toISOString() }]);
+    fail = true; await assert.rejects(applyStripePaymentEvent(won, d), /could not be undone/);
+  });
+});

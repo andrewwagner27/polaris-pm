@@ -10,6 +10,9 @@
 --   5. A rental credit issued to someone on a lease now belongs to the lease, like the rent it lowers. Before, it was
 --      kept on the person and the home was still asked for the full rent. Only credits issued from now on; there are no
 --      others to correct.
+--   6. A return that is undone (a dispute decided in Modus's favor, money back from the bank): undo_payment_return() puts the
+--      payment back, so the tenant is no longer asked for rent they paid. The books keep both the return and its reversal.
+--   7. The Stripe history can note that a payment cleared for a different amount than Modus expected.
 -- Apply after STAGED_20261228000000.
 begin;
 set local lock_timeout = '5s';
@@ -31,6 +34,58 @@ do $$ declare d text := pg_get_functiondef('public.a3_issue_rental_credit(uuid,b
   if d not like '%lease_current_for_tenant%' then raise exception 'a3_issue_rental_credit was not changed'; end if;
   execute d;
 end $$;
+
+-- 6 ─────────────────────────────────────────────────────────────────────────
+create table public.payment_returns_undone (
+  stripe_dispute_id text primary key, payment_id uuid not null references public.payments(id) on delete restrict,
+  original jsonb,                         -- the return as it was recorded; null when the win arrived first
+  owner_returned_cents bigint not null default 0,   -- the owner's share already taken back, which is theirs again
+  undone_at timestamptz not null, created_at timestamptz not null default now()
+);
+alter table public.payment_returns_undone enable row level security;
+revoke all on public.payment_returns_undone from public, anon, authenticated;
+grant select on public.payment_returns_undone to authenticated, service_role;
+create policy payment_returns_undone_owner on public.payment_returns_undone for select to authenticated using (is_landlord());
+
+do $$ declare g text := replace(pg_get_functiondef('public.a3_return_guard()'::regprocedure), chr(13), ''); b text := replace(pg_get_functiondef('public.a3_book_txn_guard()'::regprocedure), chr(13), ''); begin
+  if md5(g) <> 'e2f6132318d2ed049f479d1096e04126' then raise exception 'a3_return_guard differs from the reviewed version; stop and compare before applying'; end if;
+  if md5(b) <> 'ee7dc5f9247f1853bc66533210405a9b' then raise exception 'a3_book_txn_guard differs from the reviewed version; stop and compare before applying'; end if;
+  -- Only undo_payment_return() sets modus.undo_return, inside its own transaction.
+  execute replace(g, E'BEGIN\n', E'BEGIN\n  IF TG_OP = ''DELETE'' AND current_setting(''modus.undo_return'', true) = ''yes'' THEN RETURN OLD; END IF;\n'
+    || E'  IF TG_OP = ''INSERT'' AND EXISTS (SELECT 1 FROM payment_returns_undone u WHERE u.stripe_dispute_id = NEW.stripe_dispute_id) THEN RETURN NULL; END IF;   -- an old message about a return already undone\n');
+  execute replace(b, E'BEGIN\n', E'BEGIN\n  IF TG_OP = ''UPDATE'' AND current_setting(''modus.undo_return'', true) = ''yes'' THEN RETURN NEW; END IF;\n');
+end $$;
+
+create function public.undo_payment_return(p_payment uuid, p_dispute text, p_at timestamptz) returns text
+language plpgsql security definer set search_path to 'public' as $$
+declare r payment_returns; e journal_entries; back bigint;
+begin
+  if not a2_is_service() then raise exception 'not authorized' using errcode = '42501'; end if;
+  perform 1 from payments where id = p_payment for update;
+  if not found then raise exception 'unknown payment'; end if;
+  if exists (select 1 from payment_returns_undone where stripe_dispute_id = p_dispute) then return 'already'; end if;
+  select * into r from payment_returns where payment_id = p_payment and stripe_dispute_id = p_dispute;
+  select coalesce((select sum(case when x.kind = 'transfer_reversal' then x.amount_cents else -x.amount_cents end) from stripe_fee_events x where x.payment_id = p_payment and x.kind in ('transfer_reversal', 'application_fee_refund')), 0)
+       + coalesce((select sum(b.amount_cents) from book_transactions b where b.payment_return_id = r.id and b.voided_at is null), 0) into back;
+  insert into payment_returns_undone (stripe_dispute_id, payment_id, original, owner_returned_cents, undone_at)
+    values (p_dispute, p_payment, case when r.id is not null then to_jsonb(r) end, greatest(back, 0), p_at);
+  if r.id is null then return 'noted'; end if;
+  e := a1_active_entry('payment_return', r.id);
+  if e.id is not null then perform a1_reverse_entry(e.id, 'Reversal: the bank gave this payment back'); end if;
+  perform set_config('modus.undo_return', 'yes', true);
+  update book_transactions set payment_return_id = null where payment_return_id = r.id and voided_at is null;
+  delete from payment_returns where id = r.id;
+  perform set_config('modus.undo_return', '', true);
+  update payments set status = 'paid' where id = p_payment and lower(status) = 'returned';
+  return 'undone';
+end $$;
+revoke all on function public.undo_payment_return(uuid, text, timestamptz) from public, anon, authenticated;
+grant execute on function public.undo_payment_return(uuid, text, timestamptz) to service_role;
+
+-- 7 ─────────────────────────────────────────────────────────────────────────
+alter table public.stripe_fee_events drop constraint stripe_fee_events_kind_check;
+alter table public.stripe_fee_events add constraint stripe_fee_events_kind_check check (kind in ('refund_balance_transaction', 'transfer_reversal',
+  'application_fee_refund', 'refund_failed', 'refund_rejected', 'dispute_fee', 'return_rejected', 'amount_differs'));
 
 -- 3 and 4: one row each. Pages read them through the functions below.
 create table public.money_check_results (
@@ -149,6 +204,12 @@ begin
   union all   -- Stripe reported a return Modus could not record
   select 'return_rejected', y.un::text, y.prop::text, y.tn::text, y.id, y.stripe_payment_intent_id::text, e.amount_cents::bigint, 0::bigint, y.fee, e.occurred_at, e.detail::text
     from stripe_fee_events e join pay y on y.id = e.payment_id where e.kind = 'return_rejected' and not exists (select 1 from payment_returns r where r.payment_id = y.id)
+  union all   -- the bank gave a returned payment back. Shown for 60 days: someone may have paid twice, or the owner may be owed their share
+  select 'return_undone', y.un::text, y.prop::text, y.tn::text, y.id, y.stripe_payment_intent_id::text, y.amount_cents::bigint, w.owner_returned_cents, y.fee, w.undone_at, null::text
+    from payment_returns_undone w join pay y on y.id = w.payment_id where w.original is not null and w.undone_at > now() - interval '60 days'
+  union all   -- cleared for a different amount than Modus asked for. Modus now shows what Stripe collected
+  select 'amount_differs', y.un::text, y.prop::text, y.tn::text, y.id, y.stripe_payment_intent_id::text, y.amount_cents::bigint, 0::bigint, y.fee, e.occurred_at, e.detail::text
+    from stripe_fee_events e join pay y on y.id = e.payment_id where e.kind = 'amount_differs' and e.occurred_at > now() - interval '60 days'
   union all   -- rent that became unpaid after this month's late-fee check. The owner decides; nothing is charged by itself.
   select 'late_fee', w.unit_number, null::text, w.tenant_name, null::uuid, null::text, w.open_cents, 0::bigint, 0::bigint, w.rent_due_date::timestamp at time zone 'America/New_York', null::text
     from rent_without_late_fee() w

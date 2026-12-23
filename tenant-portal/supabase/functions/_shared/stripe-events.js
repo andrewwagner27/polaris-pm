@@ -80,7 +80,7 @@ export async function recordIntent(pi, { db, leaseId = null }) {
 async function markSucceeded(event, { db, stripeGet, log }) {
   const pi = event.data.object;
   // A late or repeated success must not undo a refund status set since (it would post the income again).
-  const read = () => db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  const read = () => db.from("payments").select("id, status, amount, amount_cents").eq("stripe_payment_intent_id", pi.id).maybeSingle();
   let { data: current, error: readError } = await read();
   if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
   if (!current) {
@@ -96,6 +96,10 @@ async function markSucceeded(event, { db, stripeGet, log }) {
 
   // Stripe's own success timestamp (the event's creation time), not the time this handler runs.
   const update = { status: "paid", paid_at: iso(event.created) };
+  // What Stripe collected is what counts toward the rent. A difference is corrected here and put on the owner's list.
+  const got = Number(pi.amount_received ?? pi.amount), expected = Number(current.amount_cents);
+  const differs = got > 0 && expected > 0 && got !== expected;
+  if (differs) { update.amount_cents = got; if (current.amount != null) update.amount = got / 100; }
   const chargeId = idOf(pi.latest_charge);
   if (chargeId) {
     update.stripe_charge_id = chargeId;
@@ -111,6 +115,7 @@ async function markSucceeded(event, { db, stripeGet, log }) {
       if (fee && typeof fee === "object") {
         update.stripe_application_fee_id = fee.id;
         update.stripe_application_fee_cents = fee.amount;
+        if (differs) update.platform_fee_cents = fee.amount;
       }
       // The arrangement a later refund is judged against: did this charge actually send funds to a connected account?
       const transfer = charge?.transfer;
@@ -129,6 +134,7 @@ async function markSucceeded(event, { db, stripeGet, log }) {
     ({ error } = await db.from("payments").update({ status: "paid", paid_at: update.paid_at }).eq("stripe_payment_intent_id", pi.id));
   }
   if (error) throw new Error(`payments update failed: ${error.message}`);
+  if (differs) await addFeeEvents(db, [{ payment_id: current.id, kind: "amount_differs", stripe_object_id: pi.id, amount_cents: got, occurred_at: iso(event.created), detail: String(expected) }]);
   const { data: payment } = await db.from("payments").select("id, tenant_id, amount_cents")
     .eq("stripe_payment_intent_id", pi.id).maybeSingle();
   return { action: alreadyPaid ? "already paid" : "paid", paymentIntentId: pi.id, paidAt: update.paid_at, feeCents: update.stripe_fee_cents ?? null, payment };
@@ -289,12 +295,18 @@ async function recordApplicationFeeRefund(event, { db, stripeGet, log }) {
 // This only records what happened: a person reverses the transfer in the Dashboard, and the database tracks what's outstanding.
 async function recordDispute(event, { db, log }) {
   const dp = event.data.object;
-  if (/^warning/.test(dp.status || "") || dp.status === "won") return { action: "ignored", reason: `dispute ${dp.status}`, disputeId: dp.id };
+  if (/^warning/.test(dp.status || "")) return { action: "ignored", reason: `dispute ${dp.status}`, disputeId: dp.id };
   const paymentIntentId = idOf(dp.payment_intent);
   let payment = null;
   if (paymentIntentId) ({ data: payment } = await db.from("payments").select("id").eq("stripe_payment_intent_id", paymentIntentId).maybeSingle());
   if (!payment && idOf(dp.charge)) ({ data: payment } = await db.from("payments").select("id").eq("stripe_charge_id", idOf(dp.charge)).maybeSingle());
   if (!payment) return { action: "ignored", reason: "unknown payment", disputeId: dp.id };
+  // Decided in our favor: the money is back, so the rent it paid is paid again (F-39). Repeats and old messages change nothing.
+  if (dp.status === "won") {
+    const { data: undone, error: undoError } = await db.rpc("undo_payment_return", { p_payment: payment.id, p_dispute: dp.id, p_at: iso(event.created) });
+    if (undoError) throw new Error(`return could not be undone: ${undoError.message}`);   // Stripe retries
+    return { action: "return undone", result: undone, disputeId: dp.id };
+  }
 
   const { error } = await db.from("payment_returns").upsert([{
     payment_id: payment.id,

@@ -72,7 +72,7 @@ export async function compareWithStripe({ db, secretKey, fetchImpl, now = Date.n
     const returns = new Set(must(await db.from("payment_returns").select("stripe_dispute_id").not("stripe_dispute_id", "is", null)).map((x) => x.stripe_dispute_id));
     for (const d of disputes) {
       if (/^warning/.test(d.status || "")) continue;
-      if (d.status === "won" && returns.has(d.id)) lines.push(`A returned payment of ${usd(d.amount)} was decided in your favour (dispute ${d.id}), but Modus still shows it as owed. Check it in Stripe before correcting the ledger.`);
+      if (d.status === "won" && returns.has(d.id)) lines.push(`A returned payment of ${usd(d.amount)} was decided in your favor (dispute ${d.id}), but Modus still shows it as owed. In Stripe, open the event and resend it to Modus.`);
       if (d.status !== "won" && !returns.has(d.id)) lines.push(`Stripe took back ${usd(d.amount)} (dispute ${d.id}), and Modus has not recorded it.`);
     }
     lines.push(...await ownerAccountProblems({ db, secretKey, fetchImpl, since }));

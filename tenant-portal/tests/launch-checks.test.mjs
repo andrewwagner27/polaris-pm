@@ -24,7 +24,7 @@ describe("morning checks", () => {
 
   test("nothing to report gives no lines", async () => assert.deepEqual(await morningChecks({ db: db({}) }), []));
   test("every kind of item names the unit, the amounts and one next step", async () => {
-    const kinds = ["owner_share", "returned", "disputed", "failed", "slow", "split", "no_transfer", "return_rejected", "late_fee"];
+    const kinds = ["owner_share", "returned", "disputed", "failed", "slow", "split", "no_transfer", "return_rejected", "late_fee", "return_undone", "amount_differs"];
     const l = await morningChecks({ db: db({ rpc: { money_items_to_review: kinds.map((item) => row({ item })) } }) });
     assert.equal(l.length, kinds.length);
     for (const x of l) { assert.match(x, /^Unit 4: /); assert.match(x, /\$1,(500|425)\.00/); assert.match(x, / What to do: [A-Z]/); }
@@ -105,6 +105,8 @@ test("rent that becomes unpaid after the month's late-fee check", async (t) => {
     "20261120000000_ach_idempotency_tokens", "20261121000000_fix_idempotency_expiry", "20261201000000_lease_financial_boundary", "20261204000000_fix_14day_pending_window"]) await pg.exec(mig(m));
   const day = (d) => pg.exec(`create or replace function public.a2_today() returns date language sql stable as $$ select date '${d}' $$;`);
   await day("2027-01-06"); await pg.exec(read("./db/fixture.sql"));
+  await pg.exec("alter table recurring_charges add column if not exists day_of_month int");
+  await pg.exec(mig("STAGED_20261226000000_rent_reliability").match(/create or replace function public\.late_fee_reaches[\s\S]*?\n\$\$;/)[0]);
   await assert.rejects(pg.exec(mig("STAGED_20261228000000_morning_checks")), /rent_reliability first/, "refuses to run out of order"); await pg.exec("rollback");
   // Only what the list needs from the two releases it builds on.
   await pg.exec(`create function public.unsettled_rent_cents(uuid,uuid,date) returns bigint language sql stable as $$ select 0::bigint $$;
