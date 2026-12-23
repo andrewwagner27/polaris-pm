@@ -409,13 +409,13 @@ export default function BudgetVsActual() {
   return (
     <LandlordLayout>
       <style>{CSS}</style>
-      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font, padding: "clamp(24px, 4vw, 44px) clamp(16px, 4vw, 44px) 64px" }}>
-        <div style={{ maxWidth: 1240, margin: "0 auto", display: "grid", gap: 24 }}>
-          {state.loading && <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
+      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font }}>
+        <div style={{ display: "grid", gap: 24 }}>
+          {state.loading && <div className="m-late" style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
           {state.missing && <div style={{ color: C.textSub, fontSize: 13 }}>Budgets aren't available on this database yet.</div>}
           {state.error && <div role="alert" style={{ color: BAD, fontSize: 13 }}>{state.error}</div>}
 
-          {model && editing && sel && !fresh && <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
+          {model && editing && sel && !fresh && <div className="m-late" style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
           {model && editing && sel && fresh && (sel.property.accounting_entity_id ? (
             <BudgetEditor key={`${sel.property.id}-${year}`} property={sel.property} books={sel.books} year={year} budget={sel.budget} lines={sel.lines}
               units={base.units.filter((u) => u.property_id === sel.property.id)} onCancel={() => go(selected ? { property: selected } : {})} onSaved={() => { setRev((n) => n + 1); go({ property: sel.property.id }); }} />

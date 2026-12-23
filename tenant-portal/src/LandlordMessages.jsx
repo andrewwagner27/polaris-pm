@@ -551,7 +551,7 @@ export default function LandlordMessages() {
 
           {/* Thread items */}
           <div style={{ flex: 1, overflowY: "auto" }}>
-            {loading && !loadFailed && <div style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Loading…</div>}
+            {loading && !loadFailed && <div className="m-late" style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Loading…</div>}
             {loadFailed && <div role="alert" style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>Couldn’t refresh messages. <GhostBtn small onClick={fetchAll}>Try again</GhostBtn></div>}
             {!loading && filteredThreads.length === 0 && <div style={{ padding: 20, textAlign: "center", color: C.textSub, fontSize: 13 }}>No tenants yet.</div>}
             {!loading && filteredThreads.map(t => {

@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { usePageState, peekPageState, writePageState, pageEpoch } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import { scrollPageTo } from "./lib/pageScroll";
 import LandlordLayout from "./LandlordLayout";
 import { todayNY } from "./lib/accounting";
@@ -35,7 +36,6 @@ const CSS = `
   .fo-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
   .fo-link { background: none; border: none; color: ${C.gold}; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
   .fo-link:hover { text-decoration: underline; }
-  @media (min-width: 1800px) { .fo-wrap { max-width: none !important; } }
   @media (max-width: 1100px) { .fo-split { grid-template-columns: 1fr; } }
   @media (max-width: 900px) { .fo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fo-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   @media (max-width: 720px) {
@@ -417,6 +417,30 @@ function PropertyDetail({ row, periodLabel, onBack, onEditProfile, onEditLoan, o
 }
 
 // ─── Page ───────────────────────────────────────────────────────────────────
+const readSnapshot = () => Promise.all([
+  supabase.from("properties").select("id, name, address, city, state, accounting_entity_id").order("name"),
+  supabase.from("units").select("id, property_id, rent_amount"),
+  supabase.from("tenants").select("unit_id, archived"),
+  supabase.from("accounting_entities").select("id, name, owner_entity_id"),
+  supabase.from("ownership_entities").select("id, name, type, managed_for_client").order("name"),
+  supabase.from("property_financial_profiles").select("*"),
+  supabase.from("property_loans").select("*").order("created_at"),
+  supabase.rpc("a31_property_history"),
+]);
+const readLedger = (range) => Promise.all([
+  supabase.rpc("a31_property_ledger", { p_from: range.from, p_to: range.to }),
+  supabase.rpc("a1_scoped_lines", { p_from: range.from, p_to: range.to, p_scope: "portfolio", p_scope_id: null }),
+]);
+registerPreload("landlord", async () => {
+  if (peekPageState("l.snapshot")) return;
+  const born = pageEpoch();
+  const [all, [rows, lines]] = await Promise.all([readSnapshot(), readLedger(snapshotRange("ttm", todayNY()))]);
+  if ([...all, rows, lines].some((r) => r.error) || peekPageState("l.snapshot")) return;   // opened normally instead
+  const [pr, un, te, bk, ow, pf, lo, hi] = all;
+  writePageState("l.snapshot.ttm", { rows: rows.data || [], lines: lines.data || [] }, born);
+  writePageState("l.snapshot", { properties: pr.data, units: un.data, tenants: te.data, books: bk.data, owners: ow.data, profiles: pf.data, loans: lo.data, history: hi.data }, born);
+});
+
 export default function FinancialSnapshot() {
   const today = todayNY();
   const [params, setParams] = useSearchParams();
@@ -435,16 +459,7 @@ export default function FinancialSnapshot() {
   useEffect(() => {
     let live = true;
     (async () => {
-      const [pr, un, te, bk, ow, pf, lo, hi] = await Promise.all([
-        supabase.from("properties").select("id, name, address, city, state, accounting_entity_id").order("name"),
-        supabase.from("units").select("id, property_id, rent_amount"),
-        supabase.from("tenants").select("unit_id, archived"),
-        supabase.from("accounting_entities").select("id, name, owner_entity_id"),
-        supabase.from("ownership_entities").select("id, name, type, managed_for_client").order("name"),
-        supabase.from("property_financial_profiles").select("*"),
-        supabase.from("property_loans").select("*").order("created_at"),
-        supabase.rpc("a31_property_history"),
-      ]);
+      const [pr, un, te, bk, ow, pf, lo, hi] = await readSnapshot();
       if (!live) return;
       const notInstalled = [ow, pf, lo, hi].some((r) => r.error && /does not exist|schema cache|PGRST20[25]|42703|42P01/.test(`${r.error.code} ${r.error.message}`));
       if (notInstalled) return setState({ loading: false, error: "", missing: true });
@@ -458,10 +473,7 @@ export default function FinancialSnapshot() {
 
   useEffect(() => {
     let live = true;
-    Promise.all([
-      supabase.rpc("a31_property_ledger", { p_from: range.from, p_to: range.to }),
-      supabase.rpc("a1_scoped_lines", { p_from: range.from, p_to: range.to, p_scope: "portfolio", p_scope_id: null }),
-    ]).then(([a, b]) => {
+    readLedger(range).then(([a, b]) => {
       if (!live) return;
       const err = a.error || b.error;
       if (err) setState((s) => ({ ...s, error: s.missing ? s.error : err.message }));
@@ -512,8 +524,8 @@ export default function FinancialSnapshot() {
   return (
     <LandlordLayout>
       <style>{CSS}</style>
-      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font, padding: "clamp(24px, 4vw, 44px) clamp(16px, 4vw, 44px) 64px" }}>
-        <div className="fo-wrap" style={{ maxWidth: 1240, margin: "0 auto", display: "grid", gap: 24 }}>
+      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font }}>
+        <div style={{ display: "grid", gap: 24 }}>
           {!sel && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
               <div>
@@ -534,7 +546,7 @@ export default function FinancialSnapshot() {
             </div>
           )}
 
-          {state.loading && <div style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
+          {state.loading && <div className="m-late" style={{ color: C.textSub, fontSize: 13 }}>Loading…</div>}
           {state.missing && <div style={{ color: C.textSub, fontSize: 13 }}>The financial overview isn't available on this database yet.</div>}
           {state.error && <div style={{ color: C.red, fontSize: 13 }}>{state.error}</div>}
 

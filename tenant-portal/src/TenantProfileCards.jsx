@@ -10,11 +10,11 @@ const TINT = C.scheme === "light" ? "#F9F8F4" : C.raised;
 export const DOT = { good: C.greenFill, warn: C.amberFill, bad: C.red, soft: C.scheme === "light" ? "#C9808F" : "#B97A86", quiet: C.borderStrong };
 
 export const TENANT_CSS = `
-  .td{max-width:1440px;margin:0 auto;padding:20px 32px 48px;color:${C.text};font-variant-numeric:tabular-nums;}
+  .td{--z:1;padding:calc(var(--l-top) / var(--z)) calc(var(--l-x) / var(--z)) 48px;color:${C.text};font-variant-numeric:tabular-nums;}
   /* Big monitors: grows with the screen, like the Overview. */
-  @media (min-width:2000px){.td{zoom:1.2;}}
-  @media (min-width:2400px){.td{zoom:1.4;}}
-  @media (min-width:2800px){.td{zoom:1.6;}}
+  @media (min-width:2000px){.td{--z:1.2;zoom:1.2;}}
+  @media (min-width:2400px){.td{--z:1.4;zoom:1.4;}}
+  @media (min-width:2800px){.td{--z:1.6;zoom:1.6;}}
   .td-card{background:${C.surface};border-radius:16px;box-shadow:${C.shadow};padding:22px 24px;min-width:0;}
   .td-back{display:inline-flex;align-items:center;min-height:32px;margin-bottom:10px;padding:0;border:none;background:none;color:${C.textMuted};font:inherit;font-size:13px;cursor:pointer;transition:color .15s;} .td-back:hover{color:${C.text};}
   .td-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px 24px;flex-wrap:wrap;}
@@ -69,7 +69,7 @@ export const TENANT_CSS = `
   .td-person-meta{display:flex;flex-wrap:wrap;gap:1px 12px;margin-top:3px;font-size:12.5px;color:${C.textMuted};} .td-person-meta span{display:inline-flex;align-items:center;gap:6px;} .td-person-meta .td-dot{width:6px;height:6px;}
   .td button:focus-visible,.td a:focus-visible{outline:2px solid ${C.focus};outline-offset:2px;border-radius:8px;}
   @media (max-width:1023px){
-    .td{padding:12px 16px 24px;} .td-grid{gap:14px;} .td-4,.td-5,.td-7{grid-column:span 12;}
+    .td{padding-bottom:24px;} .td-grid{gap:14px;} .td-4,.td-5,.td-7{grid-column:span 12;}
     .td-btn,.td-back,.td-menu button,.td-tab,.td-link,.td-copy,button.td-stat{min-height:44px;} .td-more{width:44px;}
   }
   @media (max-width:600px){

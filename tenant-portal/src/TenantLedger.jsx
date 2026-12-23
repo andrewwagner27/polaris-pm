@@ -119,7 +119,7 @@ export default function TenantLedger({ tenantId }) {
     if (!error) { setApplied(null); setRev(n=>n+1); }
   }
 
-  if (!status) return <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>;
+  if (!status) return <div className="m-late" style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>;
   if (!status.active) return (
     <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>
       The tenant ledger starts once receivables are activated in Financials → Receivables.

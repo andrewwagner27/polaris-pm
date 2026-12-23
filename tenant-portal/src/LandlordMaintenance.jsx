@@ -496,7 +496,7 @@ export default function LandlordMaintenance() {
         <div style={{ marginBottom: 18 }}>
           <h1 style={{ fontFamily: "var(--m-font)", fontSize: "var(--m-fs-title)", fontWeight: 600, margin: 0 }}>Maintenance</h1>
           <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>
-            {loading ? "Loading…" : `${activeCount} active ticket${activeCount === 1 ? "" : "s"} · ${selectedName}`}
+            {loading ? <span className="m-late">Loading…</span> : `${activeCount} active ticket${activeCount === 1 ? "" : "s"} · ${selectedName}`}
           </div>
         </div>
 

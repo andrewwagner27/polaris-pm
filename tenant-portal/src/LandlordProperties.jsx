@@ -292,13 +292,13 @@ export default function LandlordProperties() {
         ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}
       `}</style>
 
-      <div style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)",padding:isMobile?"20px 16px":"28px 32px 48px" }}>
+      <div className="l-page" style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)" }}>
 
         {/* Top bar */}
         <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:24 }}>
           <div>
             <div style={{ fontFamily:"var(--m-font)",fontSize:isMobile?20:24,fontWeight:600,color:C.text }}>Properties</div>
-            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{loading?"Loading…":`${properties.length} properties · ${totalUnits} total units`}</div>
+            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{loading?<span className="m-late">Loading…</span>:`${properties.length} properties · ${totalUnits} total units`}</div>
           </div>
           <PrimaryBtn onClick={()=>setShowAddProp(true)}>+ Add property</PrimaryBtn>
         </div>

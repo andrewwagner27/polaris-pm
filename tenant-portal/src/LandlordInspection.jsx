@@ -462,7 +462,7 @@ export default function LandlordInspection() {
         select,textarea,input{font-family:var(--m-font);}
         ::-webkit-scrollbar{width:4px;} ::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}
       `}</style>
-      <div style={{ padding:"24px 28px", background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
+      <div className="l-page" style={{ background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
 
         <div style={{ marginBottom:24, display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
           <div>
@@ -488,7 +488,7 @@ export default function LandlordInspection() {
         </div>
 
         {loading
-          ? <div style={{ color:C.textMuted, fontSize:13, padding:40, textAlign:"center" }}>Loading…</div>
+          ? <div className="m-late" style={{ color:C.textMuted, fontSize:13, padding:40, textAlign:"center" }}>Loading…</div>
           : inspections.length === 0
             ? <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"48px 24px", textAlign:"center", color:C.textMuted, fontSize:14 }}>
                 No inspections yet. Create one to start the workflow.
@@ -530,7 +530,7 @@ export default function LandlordInspection() {
   if (view === "create") return (
     <LandlordLayout>
       <style>{`*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}body{background:${C.bg};}select,textarea,input{font-family:var(--m-font);}::-webkit-scrollbar{width:4px;}::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}`}</style>
-      <div style={{ padding:"24px 28px", background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
+      <div className="l-page" style={{ background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
         <BackBtn onClick={()=>setView("list")}/>
         <SectionHeader title="Pre-Move-In Inspection" sub="Step 1 of 3 — Document unit condition before tenant moves in. Attach photos of any existing damage." />
 
@@ -587,7 +587,7 @@ export default function LandlordInspection() {
     return (
       <LandlordLayout>
         <style>{`*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}body{background:${C.bg};}::-webkit-scrollbar{width:4px;}::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}`}</style>
-        <div style={{ padding:"24px 28px", background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
+        <div className="l-page" style={{ background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
           <BackBtn onClick={()=>setView("list")}/>
 
           <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", flexWrap:"wrap", gap:12, marginBottom:24 }}>
@@ -784,7 +784,7 @@ export default function LandlordInspection() {
     return (
       <LandlordLayout>
         <style>{`*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}body{background:${C.bg};}select,textarea,input{font-family:var(--m-font);}::-webkit-scrollbar{width:4px;}::-webkit-scrollbar-thumb{background:${C.border};border-radius:2px;}`}</style>
-        <div style={{ padding:"24px 28px", background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
+        <div className="l-page" style={{ background:C.bg, minHeight:"100vh", fontFamily:"var(--m-font)" }}>
           <BackBtn onClick={()=>setView("detail")}/>
           <SectionHeader title={`Move-Out Inspection — ${t?.name||"Tenant"}`}
             sub="Step 3 of 3 — Document move-out condition, compare to move-in, and calculate deposit deductions." />

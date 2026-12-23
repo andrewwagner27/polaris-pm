@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
+import { usePageState, usePageLoading, preloadPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import { C } from "./lib/landlordTheme";
 
 // ─── Stage definitions ────────────────────────────────────────────────────────
@@ -437,18 +439,24 @@ function ProspectModal({ lead, onClose, onSave, onDelete }) {
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
+const readLeads = () => supabase
+  .from("leasing_pipeline")
+  .select("*, unit:units(id, unit_number)")   // units has no address column: asking for one failed the whole page
+  .order("created_at", { ascending: false });
+registerPreload("landlord", () => preloadPage("l.leasing", async () => {
+  const { data, error } = await readLeads();
+  return error ? null : { leads: data ?? [] };
+}));
+
 export default function LandlordLeasing() {
-  const [leads, setLeads]       = useState([]);
-  const [loading, setLoading]   = useState(true);
+  const [leads, setLeads]       = usePageState("l.leasing.leads", []);
+  const [loading, setLoading]   = usePageLoading("l.leasing");
   const [editing, setEditing]   = useState(null); // null | lead object | {}
   const [error, setError]       = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error: err } = await supabase
-      .from("leasing_pipeline")
-      .select("*, unit:units(id, unit_number)")   // units has no address column: asking for one failed the whole page
-      .order("created_at", { ascending: false });
+    const { data, error: err } = await readLeads();
     if (err) setError(err.message);
     else setLeads(data ?? []);
     setLoading(false);
@@ -518,7 +526,7 @@ export default function LandlordLeasing() {
 
   return (
     <LandlordLayout>
-      <div style={{ padding: "24px 28px 32px", minHeight: "100%" }}>
+      <div className="l-page" style={{ minHeight: "100%" }}>
         {/* Header */}
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 24, flexWrap: "wrap", gap: 12 }}>
           <div>
@@ -556,7 +564,7 @@ export default function LandlordLeasing() {
         )}
 
         {loading ? (
-          <div style={{ color: C.textMuted, fontSize: 14, padding: 32, textAlign: "center" }}>Loading…</div>
+          <div className="m-late" style={{ color: C.textMuted, fontSize: 14, padding: 32, textAlign: "center" }}>Loading…</div>
         ) : (
           /* Horizontal scroll board */
           <div

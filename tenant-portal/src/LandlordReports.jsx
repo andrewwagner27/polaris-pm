@@ -1,7 +1,8 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, preloadPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import LandlordLayout from "./LandlordLayout";
 import IncomeStatement from "./IncomeStatement";
 import DelinquencyReport from "./DelinquencyReport";
@@ -141,6 +142,26 @@ async function generateRentRollPDF(data, month) {
   doc.save(`Modus_Rent_Roll_${month.replace(" ","_")}.pdf`);
 }
 
+async function loadReports() {
+  const [{ data: propsData }, { data: unitsData }, { data: tenantsData }, { data: paymentsData }, { data: a2 }, balances] = await Promise.all([
+    supabase.from("properties").select("*"),
+    supabase.from("units").select("*"),
+    supabase.from("tenants").select("*"),
+    supabase.from("payments").select("*").order("created_at", { ascending: false }),
+    supabase.rpc("a2_status"),
+    fetchLandlordBalances(supabase),
+  ]);
+  return {
+    properties: propsData || [],
+    units: unitsData || [],
+    tenants: (tenantsData || []).filter(t => !t.archived), // archived (past) tenants no longer occupy a unit
+    payments: (paymentsData || []).filter(p => !p.voided_at),
+    receivablesActive: !!a2?.active,
+    balances,
+  };
+}
+registerPreload("landlord", () => preloadPage("l.reports", loadReports));
+
 export default function LandlordReports() {
   const navigate = useNavigate();
   const width    = useWindowWidth();
@@ -163,19 +184,13 @@ export default function LandlordReports() {
 
   async function fetchAll() {
     setLoading(true);
-    const [{ data: propsData }, { data: unitsData }, { data: tenantsData }, { data: paymentsData }] = await Promise.all([
-      supabase.from("properties").select("*"),
-      supabase.from("units").select("*"),
-      supabase.from("tenants").select("*"),
-      supabase.from("payments").select("*").order("created_at", { ascending: false }),
-    ]);
-    setProperties(propsData || []);
-    setUnits(unitsData || []);
-    setTenants((tenantsData || []).filter(t => !t.archived)); // archived (past) tenants no longer occupy a unit
-    setPayments((paymentsData || []).filter(p => !p.voided_at));
-    const { data: a2 } = await supabase.rpc("a2_status");
-    setReceivablesActive(!!a2?.active);
-    setBalances(await fetchLandlordBalances(supabase));
+    const d = await loadReports();
+    setProperties(d.properties);
+    setUnits(d.units);
+    setTenants(d.tenants);
+    setPayments(d.payments);
+    setReceivablesActive(d.receivablesActive);
+    setBalances(d.balances);
     setLoading(false);
   }
 
@@ -239,7 +254,7 @@ export default function LandlordReports() {
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
       `}</style>
 
-      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)", padding: isMobile ? "20px 16px" : "28px 32px 48px" }}>
+      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
 
         {/* Top bar */}
         <div style={{ marginBottom: 24 }}>

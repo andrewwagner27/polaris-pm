@@ -302,7 +302,7 @@ export default function LandlordApplications() {
         </div>
       )}
 
-      <div style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)",padding:"28px 32px 48px" }}>
+      <div className="l-page" style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)" }}>
 
         <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:28 }}>
           <div>

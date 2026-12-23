@@ -3,6 +3,7 @@ import { supabase } from "./supabase";
 import { GhostBtn, PrimaryBtn } from "./ui/Button";
 import { fmtCents, todayNY } from "./lib/accounting";
 import { REQUEST_STATUS, SORTS, addMonths, fetchRequests, filterRequests, focusMonth, matchesStatus, monthLabel, rentBreakdown, requestTotals, unitsWithoutRent } from "./lib/rentRequests";
+import { usePageState, pageEpoch, peekPageState, writePageState } from "./lib/pageState";
 import { C } from "./lib/landlordTheme";
 
 const control = { minHeight:40,padding:"0 12px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:8,background:C.surface,color:C.text,fontFamily:"var(--m-font)",colorScheme:C.scheme,maxWidth:"100%" };
@@ -13,9 +14,18 @@ const fmtDue = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US",{ mo
 const STATUS_FILTERS = [["all","All"],["unpaid","Unpaid"],["past_due","Past due"],["processing","Processing"],["paid","Paid"]];
 
 // What each household has been asked to pay, month by month. `tenantId` is the page's tenant filter.
-export default function RentRequests({ tenants, units, payments, leaseByTenant, schedules, tenantId, onRecordPayment }) {
+// The list from the last visit (or the background load) shows at once while a fresh one loads.
+const keyFor = (scope) => `l.requests.${scope}`;
+export async function preloadRequests(scope, d) {
+  const born = pageEpoch();
+  if (d?.balances?.mode !== "ledger" || peekPageState(keyFor(scope))) return;
+  const requests = await fetchRequests(supabase, { tenants: d.tenants, units: d.units, payments: d.payments, leaseByTenant: d.balances.leaseByTenant, today: todayNY() });
+  if (!peekPageState(keyFor(scope))) writePageState(keyFor(scope), { requests, error:"" }, born);
+}
+
+export default function RentRequests({ scope, tenants, units, payments, leaseByTenant, schedules, tenantId, onRecordPayment }) {
   const today = todayNY();
-  const [state, setState] = useState({ requests:null, error:"" });
+  const [state, setState] = usePageState(keyFor(scope), { requests:null, error:"" });
   const [attempt, setAttempt] = useState(0);
   const [month, setMonth] = useState(() => focusMonth(today));
   const [status, setStatus] = useState("all");
@@ -29,7 +39,7 @@ export default function RentRequests({ tenants, units, payments, leaseByTenant, 
       .then((requests) => { if (live) setState({ requests, error:"" }); })
       .catch((e) => { if (live) setState({ requests:null, error:e.message }); });
     return () => { live = false; };
-  }, [tenants, units, payments, leaseByTenant, today, attempt]);
+  }, [tenants, units, payments, leaseByTenant, today, attempt, setState]);
 
   const { requests, error } = state;
   const months = useMemo(() => [...new Set([focusMonth(today), ...(requests || []).map((r) => r.month)])].sort().reverse(), [requests, today]);
@@ -40,7 +50,7 @@ export default function RentRequests({ tenants, units, payments, leaseByTenant, 
       Requests couldn't load: {error} <GhostBtn small onClick={() => setAttempt((n) => n + 1)}>Retry</GhostBtn>
     </div>
   );
-  if (!requests) return <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading requests…</div>;
+  if (!requests) return <div className="m-late" style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading requests…</div>;
 
   const inView = filterRequests(requests, { month, category, tenantId, search });
   const shown = inView.filter((r) => matchesStatus(r, status)).sort(SORTS[sort].by);
