@@ -128,6 +128,9 @@ begin
   select case when b.rkind = 'dispute' then 'disputed' else 'returned' end, b.un::text, b.prop::text, b.tn::text, b.id, b.stripe_payment_intent_id::text, b.ramt::bigint,
          (b.ramt - b.fee)::bigint, b.fee, b.rat, b.rreason::text
     from back b where home_owes_cents(b.tenant_id, b.lease_id) > 0
+     -- Paid again since: what the home owes now is something newer.
+     and (select coalesce(sum(n.amount_cents), 0) from payments n where n.created_at > b.rat and lower(n.status) in ('pending', 'paid') and n.voided_at is null
+            and (n.tenant_id = b.tenant_id or (b.lease_id is not null and n.lease_id = b.lease_id))) < b.ramt
   union all   -- a payment that never cleared, while the home still owes and nothing newer is on its way
   select 'failed', y.un::text, y.prop::text, y.tn::text, y.id, y.stripe_payment_intent_id::text, y.amount_cents::bigint, 0::bigint, 0::bigint, y.created_at, y.failure_reason::text
     from pay y where lower(y.status) = 'failed' and home_owes_cents(y.tenant_id, y.lease_id) > 0

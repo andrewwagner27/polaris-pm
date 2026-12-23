@@ -70,6 +70,16 @@ test("the controls, on the real money rules", async (t) => {
     const u = p.units.find((x) => x.unit === "12"); assert.deepEqual([u.owed_cents, u.unpaid_cents, u.pending_cents], [150000, 130000, 130000]);
     await assert.rejects(owner("select rent_position('January')"), /looks like 2027-01/);
   });
+  await t.test("a returned payment is listed until it is paid again, even after the next month's rent is added", async () => {
+    await pg.exec(`alter table payments disable trigger all; delete from payments; insert into payments(id,tenant_id,unit_id,lease_id,amount_cents,status,category,source,stripe_payment_intent_id,paid_at,created_at) values ('00000000-0000-4000-8000-000000000201','${A}','${UNIT}','${LEASE}',130000,'returned','Rent','stripe','pi_201','2027-01-02T12:00Z','2027-01-01T12:00Z'); alter table payments enable trigger all;
+      alter table payment_returns disable trigger all; insert into payment_returns(payment_id,amount_cents,returned_on,kind,reason,created_at) values ('00000000-0000-4000-8000-000000000201',130000,'2027-01-02','ach_return','insufficient_funds','2027-01-05T12:00Z'); alter table payment_returns enable trigger all`);
+    const items = async () => (await owner("select * from money_items_to_review()")).map((x) => x.item);
+    assert.ok((await items()).includes("returned"));
+    await pg.exec(`alter table payments disable trigger all; insert into payments(tenant_id,unit_id,lease_id,amount_cents,status,category,source,paid_at,created_at) values ('${A}','${UNIT}','${LEASE}',130000,'paid','Rent','manual','2027-01-06T12:00Z','2027-01-06T12:00Z'); alter table payments enable trigger all`);
+    await pg.exec(`insert into tenant_charges(lease_id,unit_id,category,amount_cents,charge_date,due_date,period,source) values ('${LEASE}','${UNIT}','Rent',150000,'2027-01-02','2027-02-01','2027-02','manual')`);
+    assert.ok((await pg.query(`select home_owes_cents('${A}','${LEASE}')::int n`)).rows[0].n > 0, "the home owes again, for something newer");
+    assert.ok(!(await items()).includes("returned"));
+  });
   await t.test("rolling back restores what was there", async () => {
     await pg.exec(mig("ROLLBACK_STAGED_20261229000000_january_controls"));
     assert.equal((await service(`select begin_payment_submission('${A}','${LEASE}',null,1,'','','') j`))[0].j.outcome, "new");
