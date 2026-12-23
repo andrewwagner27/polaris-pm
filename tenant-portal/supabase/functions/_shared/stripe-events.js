@@ -148,7 +148,9 @@ async function markFailed(event, { db, log }) {
   }
   // Conditional write: a success processed between the read above and this update (concurrent deliveries)
   // must win. Only a row that is STILL pending becomes failed.
-  const { data: changed, error } = await db.from("payments").update({ status: "failed" })
+  // Why the bank refused it (insufficient_funds, account_closed, …), so the owner can be told.
+  const why = event.type === "payment_intent.canceled" ? "canceled" : pi.last_payment_error?.decline_code || pi.last_payment_error?.code;
+  const { data: changed, error } = await db.from("payments").update({ status: "failed", ...(why ? { failure_reason: String(why).slice(0, 100) } : {}) })
     .eq("stripe_payment_intent_id", pi.id).eq("status", current.status).select("id");
   if (error) throw new Error(`payments update failed: ${error.message}`);
   if (Array.isArray(changed) && changed.length === 0) {

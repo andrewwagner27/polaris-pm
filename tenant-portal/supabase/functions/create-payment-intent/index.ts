@@ -255,6 +255,8 @@ serve(async (req) => {
         p_method: payment_method_id, p_customer: customer_id, p_context: tokenContext,
       });
       tokenErr = beginError;
+      // The owner has stopped new payments. Earlier ones are still checked and settled above and below this point.
+      if (begun?.outcome === "paused") return json(req, { error: "Online payments are paused for a short time, so nothing was charged. Please try again later. If rent is due, send a message to your property manager.", code: "not_submitted" }, 503);
       const slot = begun?.slot;
       if (slot && begun.outcome === "repeat") {
         // A copy of this request got here first, or the page already asked and was told nothing was charged.

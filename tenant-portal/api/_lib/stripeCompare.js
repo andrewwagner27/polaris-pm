@@ -18,6 +18,34 @@ async function listAll(stripeGet, path) {
 }
 const must = ({ data, error }) => { if (error) throw new Error(error.message); return data || []; };
 
+// Money that reached the owner's Stripe balance but not their bank, or an account Stripe has restricted. Read-only.
+async function ownerAccountProblems({ db, secretKey, fetchImpl = fetch, since }) {
+  const lines = [], owners = must(await db.from("landlords").select("stripe_account_id").eq("stripe_onboarded", true)).filter((o) => o.stripe_account_id);
+  for (const { stripe_account_id: id } of owners) {
+    const get = async (path, headers = {}) => {
+      const r = await fetchImpl(`https://api.stripe.com/v1/${path}`, { headers: { Authorization: `Bearer ${secretKey}`, ...headers } }), j = await r.json();
+      if (!r.ok || j?.error) throw new Error(j?.error?.message || `Stripe ${r.status}`);
+      return j;
+    };
+    const a = await get(`accounts/${encodeURIComponent(id)}`);
+    if (!a.charges_enabled || !a.payouts_enabled || a.capabilities?.transfers !== "active") lines.push("The owner's Stripe account is restricted, so rent can't be paid online. Open Settings, Payouts and finish what Stripe asks for.");
+    else if (a.requirements?.past_due?.length || a.requirements?.currently_due?.length) lines.push(`Stripe needs more information for the owner's account${a.requirements.current_deadline ? ` by ${new Date(a.requirements.current_deadline * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "America/New_York" })}` : ""}. Open Settings, Payouts.`);
+    const payouts = (await get(`payouts?created[gte]=${since}&limit=100`, { "Stripe-Account": id })).data || [];
+    // A later payout that worked carries the money of an earlier failed one.
+    for (const p of payouts.filter((x) => x.status === "failed" && !payouts.some((y) => y.status === "paid" && y.created > x.created)))
+      lines.push(`A ${usd(p.amount)} payout to the owner's bank failed${p.failure_code ? ` (${String(p.failure_code).replace(/_/g, " ")})` : ""}. The money is still in the owner's Stripe balance. Check the bank account in Stripe.`);
+  }
+  return lines;
+}
+
+// Keeps the last result for the Money page, so a missed e-mail doesn't hide a difference.
+export async function saveComparison(db, { lines, error }) {
+  try {
+    const { error: failed } = await db.from("money_check_results").upsert([{ singleton: true, checked_at: new Date().toISOString(), ok: !error, lines }], { onConflict: "singleton" });
+    if (failed) throw new Error(failed.message);
+  } catch (e) { console.error("[stripe-compare] result not saved:", e?.message || e); }
+}
+
 export async function compareWithStripe({ db, secretKey, fetchImpl, now = Date.now() }) {
   if (!secretKey) return { lines: ["Stripe and Modus could not be compared: Stripe is not configured here."], error: true };
   try {
@@ -47,6 +75,7 @@ export async function compareWithStripe({ db, secretKey, fetchImpl, now = Date.n
       if (d.status === "won" && returns.has(d.id)) lines.push(`A returned payment of ${usd(d.amount)} was decided in your favour (dispute ${d.id}), but Modus still shows it as owed. Check it in Stripe before correcting the ledger.`);
       if (d.status !== "won" && !returns.has(d.id)) lines.push(`Stripe took back ${usd(d.amount)} (dispute ${d.id}), and Modus has not recorded it.`);
     }
+    lines.push(...await ownerAccountProblems({ db, secretKey, fetchImpl, since }));
     return { lines, compared: intents.length };
   } catch (e) {
     console.error("[stripe-compare] failed:", e?.message || e);

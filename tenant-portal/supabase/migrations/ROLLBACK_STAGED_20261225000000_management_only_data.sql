@@ -1,8 +1,13 @@
 -- Undo STAGED_20261225000000_management_only_data. Put the previous website back FIRST: the new one reads the private tables.
 -- WARNING: this makes private notes readable by the tenant they are about again. Notes are copied back; the private
 -- tables are kept, so nothing is lost whichever way this goes.
+-- NOT PART OF ANY NORMAL ROLLBACK. The previous website works with STAGED_20261225000000 still in place, so go back to it
+-- and leave this protection on. The file refuses to run unless the owner has decided to expose the notes, by first running
+--   set modus.expose_private_notes = 'yes';
 begin;
 set local lock_timeout = '5s';
+do $$ begin if coalesce(current_setting('modus.expose_private_notes', true), '') <> 'yes' then
+  raise exception 'Stopped: this would let tenants read private notes again. Roll back the website and leave this in place.'; end if; end $$;
 drop trigger if exists zz_tenants_keep_private on public.tenants;
 drop trigger if exists zz_units_keep_private on public.units;
 update tenants t set notes = p.notes, eviction_watch = p.eviction_watch, eviction_flagged_at = p.eviction_flagged_at from tenant_private p where p.tenant_id = t.id;

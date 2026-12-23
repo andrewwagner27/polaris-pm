@@ -5,6 +5,7 @@ import { supabase } from "./supabase";
 import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import JobHealth from "./JobHealth";
+import { MoneyReviewNotice } from "./MoneyReview";
 import { paymentCents, isCollected, todayNY } from "./lib/accounting";
 import { fetchLandlordBalances, pendingByObligation } from "./lib/tenantFinancials";
 import { useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
@@ -510,6 +511,7 @@ export default function LandlordDashboard() {
       <div className="ov" aria-busy={loading}>
         <h1 className="ov-hide">Portfolio overview</h1>
         <JobHealth className="ov-12"/>
+        <MoneyReviewNotice className="ov-12"/>
         {error && (
           <div role="alert" className="ov-12" style={{ background: C.redSoft, color: C.red, borderRadius: 12, padding: "12px 16px", fontSize: 13.5, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             The overview couldn't load: {error}

@@ -436,6 +436,8 @@ function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmou
           onCancel={()=>setConfirmation(null)}
         />
       )}
+      {/* The second tap of a double tap must not land on whatever is behind the closed window. */}
+      {step === "paying" && <div aria-hidden="true" style={{ position:"fixed",inset:0,zIndex:300 }}/>}
 
       {error&&(
         <div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C.red }}>{error}</div>

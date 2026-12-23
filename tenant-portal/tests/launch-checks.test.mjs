@@ -20,24 +20,23 @@ describe("morning checks", () => {
     rpc: async (n) => rpc[n] instanceof Error ? { data: null, error: { message: rpc[n].message } } : { data: rpc[n] || [], error: null },
     from: (t) => { let rows = tables[t] || []; const q = { select: () => q, gte: () => q, eq: (k, v) => { rows = rows.filter((r) => r[k] === v); return q; }, in: (k, v) => { rows = rows.filter((r) => v.includes(r[k])); return q; }, then: (ok, no) => Promise.resolve({ data: rows, error: null }).then(ok, no) }; return q; },
   });
-  const returned = { payment_id: "p1", amount_cents: 150000, returned_on: "2027-01-08", payments: { stripe_transfer_id: "tr_1", tenants: { units: { unit_number: "4" } } } };
+  const row = (x) => ({ item: "returned", unit_number: "4", payment_id: "p1", amount_cents: 150000, owner_share_cents: 142500, fee_cents: 7500, since: "2027-01-08T15:00:00Z", reason: "insufficient_funds", ...x });
 
   test("nothing to report gives no lines", async () => assert.deepEqual(await morningChecks({ db: db({}) }), []));
-  test("late rent with no fee names the unit, the amount and what to press", async () => {
-    const [l] = await morningChecks({ db: db({ rpc: { rent_without_late_fee: [{ unit_number: "4", tenant_name: "Pat", rent_due_date: "2027-01-01", open_cents: 150000 }] } }) });
-    assert.match(l, /^Unit 4: \$1,500\.00 of the rent due January 1 /); assert.match(l, /no late fee was added/); assert.match(l, /Assess late fees/);
-  });
-  test("a returned online payment is reported until the owner's share is reversed", async () => {
-    assert.match((await morningChecks({ db: db({ tables: { payment_returns: [returned] } }) }))[0], /Unit 4: the bank took back \$1,500\.00 on January 8\..*owner still has their share/);
-    assert.deepEqual(await morningChecks({ db: db({ tables: { payment_returns: [returned], stripe_fee_events: [{ payment_id: "p1", kind: "transfer_reversal" }] } }) }), []);
-    assert.deepEqual(await morningChecks({ db: db({ tables: { payment_returns: [{ ...returned, payments: {} }] } }) }), [], "a cheque never went through Stripe");
+  test("every kind of item names the unit, the amounts and one next step", async () => {
+    const kinds = ["owner_share", "returned", "disputed", "failed", "slow", "split", "no_transfer", "return_rejected", "late_fee"];
+    const l = await morningChecks({ db: db({ rpc: { money_items_to_review: kinds.map((item) => row({ item })) } }) });
+    assert.equal(l.length, kinds.length);
+    for (const x of l) { assert.match(x, /^Unit 4: /); assert.match(x, /\$1,(500|425)\.00/); assert.match(x, / What to do: [A-Z]/); }
+    assert.match(l[0], /owner still holds \$1,425\.00.*\$1,500\.00 on January 8 \(not enough money in the account\).*management fee \$75\.00/);
+    assert.match(l[4], /Don't ask the tenant to pay again/); assert.match(l[8], /Assess late fees/);
   });
   test("texts that never went out are counted, without names or numbers", async () => {
     const l = await morningChecks({ db: db({ rpc: { texts_not_sent: [{ audience: "owner", n: 1 }, { audience: "tenant", n: "3" }] } }) });
     assert.match(l[0], /^1 text to you in the last day was not/); assert.match(l[1], /^3 texts to tenants in the last day were not/);
   });
   test("a check that can't be read says so and doesn't hide the others", async () => {
-    const l = await quiet(() => morningChecks({ db: db({ rpc: { texts_not_sent: new Error("down") }, tables: { payment_returns: [returned] } }) }));
+    const l = await quiet(() => morningChecks({ db: db({ rpc: { texts_not_sent: new Error("down"), money_items_to_review: [row({})] } }) }));
     assert.equal(l.length, 2); assert.ok(l.some((x) => /Texts: this could not be checked/.test(x)));
   });
   test("the morning job runs them after the late-fee check", () => {

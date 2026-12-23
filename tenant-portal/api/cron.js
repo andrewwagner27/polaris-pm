@@ -27,7 +27,7 @@ import { reconcileOpenPayments } from "./_lib/paymentReconcile.js";
 import { morningChecks } from "./_lib/morningChecks.js";
 import { sendRentReminders, missedReminderEmail } from "./_lib/rentReminder.js";
 import { recordRun, jobProblems } from "./_lib/jobRuns.js";
-import { compareWithStripe } from "./_lib/stripeCompare.js";
+import { compareWithStripe, saveComparison } from "./_lib/stripeCompare.js";
 import { finishOpenBankSetups } from "../supabase/functions/_shared/bank-setup.js";
 import { stripeGetter } from "../supabase/functions/_shared/stripe-events.js";
 import { sendPropertyBillReminders } from "./_lib/propertyBillReminders.js";
@@ -62,7 +62,9 @@ async function handleDailyRecap(req, res) {
     await assessLateFees({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
     await sendPropertyBillReminders({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
     problems.push(...await jobProblems(supabaseAdmin, "daily-recap"));
-    problems.push(...(await compareWithStripe({ db: supabaseAdmin, secretKey: process.env.STRIPE_SECRET_KEY })).lines);
+    const compared = await compareWithStripe({ db: supabaseAdmin, secretKey: process.env.STRIPE_SECRET_KEY });
+    await saveComparison(supabaseAdmin, compared);
+    problems.push(...compared.lines);
     problems.push(...await morningChecks({ db: supabaseAdmin }));
   }
 

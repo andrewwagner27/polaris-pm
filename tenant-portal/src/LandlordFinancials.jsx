@@ -11,6 +11,7 @@ import OwnerCash from "./OwnerCash";
 import { A3_ENABLED } from "./lib/release";
 import PaymentRouteWarning from "./PaymentRouteWarning";
 import UnconfirmedPayments from "./UnconfirmedPayments";
+import MoneyReview from "./MoneyReview";
 import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
@@ -1052,6 +1053,7 @@ export default function LandlordFinancials() {
 
         <PaymentRouteWarning/>
         <UnconfirmedPayments/>
+        <MoneyReview/>
 
         {/* Exceptions first, only when there are any */}
         {!loading && exceptions.length > 0 && (
