@@ -13,7 +13,7 @@ import { buildRoutingLogRow } from "./_lib/routingLog.js";
 import { buildSystemPrompt, formatThreadContext, loadManagementIds } from "./_lib/aiPrompt.js";
 import { loadApprovedKnowledge, formatKnowledgeForPrompt, loadWithdrawnKnowledge, formatWithdrawnKnowledgeForPrompt } from "./_lib/agentKnowledge.js";
 import { getPaymentContext } from "./_lib/tenantPaymentContext.js";
-import { AI_ASSISTANT_NAME, buildRentContext, applySafetyOverrides, wantsHuman, detectEmergency, flaggedLine } from "./_lib/aiSafety.js";
+import { AI_ASSISTANT_NAME, buildRentContext, applySafetyOverrides, finishReply, wantsHuman, detectEmergency, flaggedLine } from "./_lib/aiSafety.js";
 import { managementContactFromEnv } from "../src/lib/emergencyContact.js";
 
 // Urgent management line (number + answered hours) from the environment; null when not configured.
@@ -230,12 +230,16 @@ export default async function handler(req, res) {
     const withdrawnKnowledge = formatWithdrawnKnowledgeForPrompt(withdrawn);
 
     // ── 2. Load last 10 messages for thread context ──────────
-    const { data: threadMessages } = await supabase
-      .from("messages")
-      .select("sender_id, body, created_at, agent_name")
-      .eq("tenant_id", tenant_id)
+    // Only the conversation being answered: the household's shared one, or this tenant's private chat. A private message
+    // must never reach the AI when it writes a reply roommates will read (or the other way round).
+    const history = supabase.from("messages").select("sender_id, body, created_at, agent_name");
+    const { data: threadMessages } = await (sourceLeaseId ? history.eq("lease_id", sourceLeaseId) : history.eq("tenant_id", tenant_id).is("lease_id", null))
       .order("created_at", { ascending: false })
       .limit(10);
+    // The sender's own latest messages in either conversation, for the fixed emergency rules only (a yes/no; never shown
+    // to the AI or quoted): "it's getting worse" is still a follow-up to an emergency reported in the other conversation.
+    const { data: ownMessages } = await supabase.from("messages").select("sender_id, body, created_at, agent_name")
+      .eq("tenant_id", tenant_id).order("created_at", { ascending: false }).limit(10);
 
     // The AI's own earlier replies are labelled as such (not as management) and are not a source of facts.
     // "Management" only for senders verified as landlord accounts; anyone else is the tenant.
@@ -319,8 +323,8 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
     // ── 4. Safety overrides (no violation notices; complaints and human requests escalate) ──
     // Severity: emergency (fixed guidance, Tier 1) / priority (management told, no alert) / unclear (ask first) /
     // routine. The tenant's recent messages keep a follow-up to an emergency from being downgraded.
-    const recentTenantText = (threadMessages || []).filter((m) => m.sender_id && m.sender_id === tenant?.user_id && !m.agent_name)
-      .slice(-5).map((m) => m.body).join("\n");
+    const recentTenantText = (ownMessages || []).filter((m) => m.sender_id && m.sender_id === tenant?.user_id && !m.agent_name)
+      .slice(0, 5).map((m) => m.body).join("\n");
     // A completion answer already notified the right people (management / contractor) itself; it only keeps the
     // fixed rules (no notices; a request for a person still escalates). Anything else gets the full overrides.
     classification = completionFollowup
@@ -333,12 +337,13 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
     // requiresEscalation scans for 9 categories of management-authority overreach (rent waivers,
     // lease amendments, liability admissions, etc.). When triggered, the reply is replaced with an
     // escalation notice and the item is flagged for human review.
-    const authorityViolation = requiresEscalation(classification?.tenant_reply || "");
+    // Only the model's own words are checked. The fixed safety guidance is ours and is never removed.
+    const authorityViolation = requiresEscalation(classification?.safety_text ? classification.model_reply : classification?.tenant_reply || "");
     if (authorityViolation) {
       console.warn("aiAuthorityGuard: blocked prohibited action:", authorityViolation.id, "— escalating to landlord");
       classification = {
         ...classification,
-        tenant_reply: ESCALATION_NOTICE,
+        tenant_reply: finishReply(classification, authorityViolation, ESCALATION_NOTICE),
         escalate_to_landlord: true,
         authority_violation: authorityViolation.id,
       };

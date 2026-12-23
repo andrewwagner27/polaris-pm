@@ -66,7 +66,7 @@ export default function AssignVendorModal({ requestId, requestTitle, requestCate
       if (preferred) { setSelectedVendor(preferred); setVendorName(preferred.name); setVendorPhone(preferred.phone || ""); }
       // Fetch unit entry instructions
       if (unitId) {
-        const { data: unitData } = await supabase.from("units").select("entry_instructions").eq("id", unitId).single();
+        const { data: unitData } = await supabase.from("unit_private").select("entry_instructions").eq("unit_id", unitId).maybeSingle();
         if (unitData?.entry_instructions) setEntryInstructions(unitData.entry_instructions);
       }
       setLoadingVendors(false);

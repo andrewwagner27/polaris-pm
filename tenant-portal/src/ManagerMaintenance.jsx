@@ -39,6 +39,34 @@ function Photos({ ticket }) {
   );
 }
 
+// Staff-only notes on a repair, kept in their own table (manager_notes). The tenant's login can't read them.
+function InternalNotes({ ticket }) {
+  const { ws, user, reload, errors } = useManagerData();
+  const [body, setBody] = useState("");
+  const [state, setState] = useState({});
+  const notes = ws.staffNotes.filter((n) => n.maintenance_request_id === ticket.id);
+  async function add(e) {
+    e.preventDefault();
+    if (!body.trim() || state.saving) return;
+    setState({ saving: true });
+    const { error } = await supabase.from("manager_notes").insert({ author_id: user.id, property_id: ticket.unit.property.id, unit_id: ticket.unit_id, tenant_id: ticket.tenant_id, maintenance_request_id: ticket.id, body: body.trim() });
+    if (error) { setState({ error: "The note wasn’t saved. Try again." }); return; }
+    setBody(""); setState({});
+    await reload("staffNotes");
+  }
+  return (
+    <Card title="Internal notes" count={notes.length || undefined}>
+      {notes.map((n) => <p key={n.id} className="mw-prose" style={{ whiteSpace: "pre-wrap" }}>{n.body}<br/><span style={{ fontSize: 12, color: C.textSub }}>{fmtDay(n.created_at)}</span></p>)}
+      {errors.staffNotes && <p className="mw-error" role="alert">Internal notes didn’t load.</p>}
+      <form className="mw-form" onSubmit={add}>
+        <label>Add a note (only you and the owner see it)<textarea rows={3} value={body} onChange={(e) => { setBody(e.target.value); setState({}); }}/></label>
+        {state.error && <p className="mw-error" role="alert">{state.error}</p>}
+        <GhostBtn small type="submit" disabled={state.saving || !body.trim()}>{state.saving ? "Saving…" : "Add note"}</GhostBtn>
+      </form>
+    </Card>
+  );
+}
+
 function Ticket({ ticket }) {
   const go = useNavigate();
   const { ws, now, reload } = useManagerData();
@@ -93,6 +121,7 @@ function Ticket({ ticket }) {
             ]}/>
           </Card>
           <Photos ticket={ticket}/>
+          <InternalNotes ticket={ticket}/>
         </div>
         <Card title="Update">
           <form className="mw-form" onSubmit={save}>
@@ -105,7 +134,7 @@ function Ticket({ ticket }) {
             <label>Vendor<input value={form.vendor_name} onChange={set("vendor_name")}/></label>
             <label>New vendor phone (leave empty to keep the one on file)<input type="tel" value={form.vendor_phone} onChange={set("vendor_phone")}/></label>
             <label>Visit date<input type="date" value={form.scheduled_date} onChange={set("scheduled_date")}/></label>
-            <label>Internal notes<textarea rows={4} value={form.notes} onChange={set("notes")}/></label>
+            <label>Note to the tenant (they see this on their request)<textarea rows={4} value={form.notes} onChange={set("notes")}/></label>
             {state.error && <p className="mw-error" role="alert">{state.error}</p>}
             {state.saved && <p className="mw-ok" role="status">Update saved</p>}
             <PrimaryBtn type="submit" disabled={state.saving}>{state.saving ? "Saving…" : "Save update"}</PrimaryBtn>

@@ -686,6 +686,8 @@ function TenantDetail({ id }) {
   const [searchParams] = useSearchParams();
   const [activeTab,    setActiveTab]    = useState(TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "Overview");
   const [notes,        setNotes]        = useState("");
+  const [notesReady,   setNotesReady]   = useState(false);   // false = not loaded: saving now could overwrite what is there
+  const [notesError,   setNotesError]   = useState("");
   const [noteSaved,    setNoteSaved]    = useState(false);
   const [savingNotes,  setSavingNotes]  = useState(false);
   const [inviting,     setInviting]     = useState(false);
@@ -704,8 +706,12 @@ function TenantDetail({ id }) {
     setLoading(true);
     const { data:tenantData } = await supabase.from("tenants").select("*").eq("id",id).single();
     if (!tenantData) { setLoading(false); return; }
-    setTenant(tenantData);
-    setNotes(tenantData.notes||"");
+    // Private notes and the eviction flag live in a table only the owner can read (never on the tenant's own row).
+    const { data:priv, error:privError } = await supabase.from("tenant_private").select("notes, eviction_watch").eq("tenant_id",id).maybeSingle();
+    setTenant({ ...tenantData, eviction_watch: !!priv?.eviction_watch });
+    setNotes(priv?.notes||"");
+    setNotesError(privError ? "Your notes couldn't be loaded. Refresh before you write here." : "");
+    setNotesReady(!privError);
     // A shared lease's rent may be paid by any member: show the lease's payments too, with the payer named.
     // lease_tenants doesn't exist before the lease migration (42P01): then only the tenant's own payments.
     const { data:leaseRows, error:leaseErr } = await supabase.from("lease_tenants").select("lease_id").eq("tenant_id",id);
@@ -766,8 +772,10 @@ function TenantDetail({ id }) {
 
   async function saveNotes() {
     setSavingNotes(true);
-    await supabase.from("tenants").update({notes}).eq("id",id);
+    const { error } = await supabase.from("tenant_private").upsert({ tenant_id:id, notes, updated_at:new Date().toISOString() }, { onConflict:"tenant_id" });
     setSavingNotes(false);
+    setNotesError(error ? "Your notes weren't saved. Try again." : "");
+    if (error) return;
     setNoteSaved(true);
     setTimeout(()=>setNoteSaved(false),2000);
   }
@@ -980,8 +988,9 @@ function TenantDetail({ id }) {
                 style={{ width:"100%",minHeight:140,padding:"10px 12px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:7,resize:"vertical",fontFamily:"var(--m-font)",color:C.text,background:C.raised,outline:"none",lineHeight:1.6,boxSizing:"border-box" }}
               />
               <div style={{ display:"flex",alignItems:"center",gap:12,marginTop:10 }}>
-                <PrimaryBtn onClick={saveNotes} disabled={savingNotes}>{noteSaved?"✓ Saved!":savingNotes?"Saving…":"Save notes"}</PrimaryBtn>
+                <PrimaryBtn onClick={saveNotes} disabled={savingNotes||!notesReady}>{noteSaved?"✓ Saved!":savingNotes?"Saving…":"Save notes"}</PrimaryBtn>
                 <span style={{ fontSize:11,color:C.textMuted }}>{notes.length} characters</span>
+                {notesError && <span role="alert" style={{ fontSize:12,color:C.red }}>{notesError}</span>}
               </div>
             </div>
           </div>
