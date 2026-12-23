@@ -80,9 +80,10 @@ export async function settleSubmission(slot, { db, stripeGet, stripeCancel = nul
 
     if (pi && WAITING.has(pi.status)) {
       // Stripe lists a payment as waiting for a moment while it is still creating it. Cancelling then would undo a
-      // payment its tenant is being told went through, so one is only cancelled when no request can still be running.
+      // payment its tenant is being told went through, so one is only cancelled when no request can still be running, or
+      // when Stripe's own answer is already on the slot.
       const lastTouched = Math.max((pi.created || 0) * 1000, new Date(slot.sent_at || slot.created_at).getTime());
-      if (now - lastTouched < NEVER_SENT_MS) return { ...unresolved("Stripe is still working on it"), payment_intent_id: pi.id };
+      if (!slot.stripe_payment_intent_id && now - lastTouched < NEVER_SENT_MS) return { ...unresolved("Stripe is still working on it"), payment_intent_id: pi.id };
       if (stripeCancel) pi = await stripeCancel(pi.id);
     }
     if (pi && ["processing", "succeeded"].includes(pi.status)) {

@@ -86,6 +86,10 @@ describe("settling an unconfirmed payment from Stripe's records", () => {
       assert.equal((await settle(slots[0], { stripeCancel })).state, "no_debit", status); assert.equal(cancelled, 1);
     }
   });
+  test("once Stripe has answered that it is waiting, the next attempt may cancel it straight away", async () => {
+    slots = [slot({ stripe_payment_intent_id: "pi_1", sent_at: new Date(NOW - 3000).toISOString() })]; stripeList = [pi({ status: "requires_action", created: Math.floor(NOW / 1000) - 3 })];
+    assert.equal((await settle(slots[0], { stripeCancel: async (id) => ({ ...pi({ id }), status: "canceled" }) })).state, "no_debit");
+  });
   test("a second attempt sent moments ago also protects an older payment", async () => {
     slots = [slot({ sent_at: new Date(NOW - 3000).toISOString() })]; let cancelled = 0;
     stripeList = [pi({ status: "requires_confirmation", metadata: { tenant_id: "t1", payment_token: slots[0].id } })];
