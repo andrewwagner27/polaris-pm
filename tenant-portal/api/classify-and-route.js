@@ -28,6 +28,7 @@ import { handleCompletionReply } from "./_lib/maintenanceFollowup.js";
 import { sendEmail } from "./_lib/email.js";
 import { notifyEscalation } from "./_lib/escalationNotify.js";
 import { claimMessage, completeClaim } from "./_lib/messageClaim.js";
+import { isAiPaused } from "./_lib/aiPause.js";
 import { requiresEscalation, ESCALATION_NOTICE } from "../src/lib/aiAuthorityGuard.js";
 
 // Bounded so a slow model fails into the fallback escalation below instead of outliving the function
@@ -204,7 +205,15 @@ export default async function handler(req, res) {
   }
 
   let replyAttempted = false;
+  // Management paused the assistant for this conversation: record and alert, but write no reply (life safety excepted).
+  const leaveToManagement = async () => {
+    const r = await failSafeEscalation({ tenantId: tenant_id, messageId: message_id || null, message, replyAttempted: false, leaseId: sourceLeaseId, paused: true });
+    if (claim === "claimed") await completeClaim(supabase, message_id);
+    return res.status(200).json({ paused: true, replied: r.replied === true, escalated: r.escalated === true, notification: r.status, log_id: r.logId });
+  };
   try {
+    if (await isAiPaused(supabase, tenant_id)) return await leaveToManagement();
+
     // ── 1. Load tenant info ──────────────────────────────────
     const { data: tenant, error: tenantErr } = await supabase
       .from("tenants")
@@ -351,6 +360,9 @@ Classify and reply. Match your tone to the message — a greeting gets a greetin
 
     // ── 4c. Send tenant reply ────────────────────────────────
     const finalReply = classification?.tenant_reply || "Thanks for reaching out — management has been notified and will follow up shortly.";
+
+    // Paused while the assistant was thinking: say nothing. (An answer to a repair check has already been acted on.)
+    if (!completionFollowup && await isAiPaused(supabase, tenant_id)) return await leaveToManagement();
 
     // One retry. If the reply still can't be stored the tenant would see nothing: hand over to the fail-safe
     // (it records the escalation, emails management, and tries a short "passed to management" reply).
@@ -558,13 +570,17 @@ async function insertRoutingLog(row, db = supabase) {
 // Records an ESCALATE_LANDLORD routing row, emails management (same notifier, same per-message key,
 // so it cannot duplicate an email the normal path already sent), and gives the tenant a reply that
 // claims nothing beyond "passed to management" — with the fixed 911 guidance for an emergency.
-export async function failSafeEscalation({ tenantId, messageId, message, replyAttempted, leaseId = null, db = supabase, send = sendEmail }) {
+// Paused conversation (Pause AI): the tenant gets no reply unless lives may be at risk, and management is emailed only
+// for an emergency or a private question (messages to management already text the owner from the database).
+export async function failSafeEscalation({ tenantId, messageId, message, replyAttempted, leaseId = null, db = supabase, send = sendEmail, paused = null }) {
   try {
     const emergency = detectEmergency(message);
+    const isPaused = paused ?? await isAiPaused(db, tenantId);
+    const mayReply = !isPaused || emergency?.lifeSafety === true;
     const classification = {
       tier: emergency ? "TIER1_EMERGENCY" : "TIER4_DISPUTE", category: "GENERAL_INQUIRY", confidence: 0,
-      urgency: emergency ? "EMERGENCY" : "MEDIUM", intent_summary: "AI processing failed — tenant message needs a person",
-      escalate_to_landlord: true, create_maintenance_ticket: false, ai_unavailable: true,
+      urgency: emergency ? "EMERGENCY" : "MEDIUM", intent_summary: isPaused ? "AI is paused for this conversation — tenant message needs your reply" : "AI processing failed — tenant message needs a person",
+      escalate_to_landlord: !isPaused || !!emergency || !leaseId, create_maintenance_ticket: false, ...(isPaused ? {} : { ai_unavailable: true }),
       ...(emergency ? { emergency_kind: emergency.kind, life_safety: emergency.lifeSafety } : {}),
     };
     const { data: tenant } = await db.from("tenants")
@@ -573,7 +589,7 @@ export async function failSafeEscalation({ tenantId, messageId, message, replyAt
     const reply = emergency
       ? [emergency.guidance, formatContacts(propertyContacts(tenant?.units?.property_id)(emergency.kind)), flaggedLine(urgentContact())].filter(Boolean).join("\n\n")
       : "Thanks for your message. I couldn't process it automatically, so I've passed it to Modus management to read.";
-    if (!replyAttempted) {
+    if (!replyAttempted && mayReply) {
       const { error } = await db.from("messages").insert({
         sender_id: null, recipient_id: tenant?.user_id || null, tenant_id: tenantId, body: reply,
         read: false, agent_name: AI_ASSISTANT_NAME, agent_photo: null, ...(leaseId ? { lease_id: leaseId } : {}),
@@ -582,13 +598,15 @@ export async function failSafeEscalation({ tenantId, messageId, message, replyAt
     }
     const log = await insertRoutingLog(buildRoutingLogRow({
       classification, tenantId, messageId, ticketId: null, message,
-      reply: replyAttempted ? null : reply, humanRequested: wantsHuman(message),
+      reply: replyAttempted || !mayReply ? null : reply, humanRequested: wantsHuman(message), paused: isPaused,
     }), db);
+    const replied = !replyAttempted && mayReply;
+    if (!classification.escalate_to_landlord) return { status: "not_required", logId: log?.id || null, replied, escalated: false };
     const notify = await notifyEscalation({
       db, send, log, tenant, message, classification, messageId, humanRequested: wantsHuman(message),
-      reply: replyAttempted ? "(The AI reply could not be confirmed — check the Messages thread.)" : reply,
+      reply: replyAttempted ? "(The AI reply could not be confirmed — check the Messages thread.)" : mayReply ? reply : "(No reply sent: you paused the AI for this conversation.)",
     });
-    return { status: notify.status, logId: log?.id || null };
+    return { status: notify.status, logId: log?.id || null, replied, escalated: true };
   } catch (e) {
     console.error("Fallback escalation failed:", e?.message || e);
     return { status: "failed", logId: null };

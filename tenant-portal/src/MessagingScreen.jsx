@@ -92,6 +92,7 @@ export default function MessagingScreen() {
   const shown = tabs ? messages.filter((m) => (audience === "household" ? inHousehold(m) : !inHousehold(m))) : messages;
   const [awaitingReply, setAwaitingReply] = useState(false); // typing indicator
   const [assistantIssue, setAssistantIssue] = useState(false); // last AI request failed (message still saved)
+  const [personReplies, setPersonReplies] = useState(false); // management paused the assistant for this conversation
 
   // ── Refs (for async callbacks/closures, no re-render needed) ──
   const myUserIdRef   = useRef(myUserId);   // mirrors myUserId for use inside closures
@@ -224,7 +225,8 @@ export default function MessagingScreen() {
           headers: await authHeaders(),
           body: JSON.stringify({ message: text.trim(), tenant_id: tenantIdRef.current, message_id: data.id }),
         })
-          .then(res => { if (!res.ok) setAssistantIssue(true); })
+          .then(res => { if (!res.ok) setAssistantIssue(true); return res.ok ? res.json() : null; })
+          .then(r => setPersonReplies(r?.paused === true && !r.replied))
           .catch(() => setAssistantIssue(true))
           .finally(() => setAwaitingReply(false));
       }
@@ -353,6 +355,12 @@ export default function MessagingScreen() {
           {assistantIssue && !awaitingReply && (
             <div role="status" data-assistant-issue style={{ margin:"6px 0 4px", padding:"8px 12px", fontSize:12, lineHeight:1.5, color:C.text, background:`${C.gold}12`, border:`1px solid ${C.goldDim}`, borderRadius:8 }}>
               Your message was saved, but the assistant didn't respond. It will be in management's daily review. If anyone is in danger, call 911.
+            </div>
+          )}
+
+          {personReplies && !awaitingReply && !assistantIssue && (
+            <div role="status" style={{ margin:"6px 0 4px", fontSize:12, lineHeight:1.5, color:C.textSub, textAlign:"center" }}>
+              Management is handling this conversation, so a person will reply. If anyone is in danger, call 911.
             </div>
           )}
 
