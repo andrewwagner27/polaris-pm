@@ -365,7 +365,12 @@ export default function LandlordMessages() {
   useEffect(() => {
     if (location.state?.tenantId && threads.length > 0) {
       const th = threads.find(t => t.memberIds.includes(location.state.tenantId));
-      if (th) { setActiveId(th.id); setMobileThreadOpen(true); }
+      if (th) {
+        setActiveId(th.id); setMobileThreadOpen(true);
+        if (location.state.draft) setInput(location.state.draft);   // filled in, never sent, from here
+      }
+      // Used once: otherwise every refresh would jump back to this conversation and refill the draft.
+      navigate(location.pathname, { replace: true, state: null });
     } else if (!activeId) { const first = threads.find(t => !t.archived); if (first) setActiveId(first.id); }
   }, [location.state, threads]); // eslint-disable-line react-hooks/exhaustive-deps
 

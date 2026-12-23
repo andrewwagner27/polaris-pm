@@ -23,7 +23,7 @@ function leaseStatus(lease, isCurrent, t = today()) {
   return { label: "Active", color: C.green };
 }
 
-const card = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 10, padding: "18px 20px" };
+const card = { background: C.surface, boxShadow: C.shadow, borderRadius: 16, padding: "18px 20px" };
 const label = { fontSize: 12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 5 };
 const input = { width: "100%", minHeight: 40, padding: "8px 12px", fontSize: 13, border: `1px solid ${C.borderStrong}`, borderRadius: 7, background: C.raised, color: C.text, boxSizing: "border-box", fontFamily: "var(--m-font)" };
 function Field({ name, children }) { return <label style={{ display: "block" }}><span style={label}>{name}</span>{children}</label>; }
