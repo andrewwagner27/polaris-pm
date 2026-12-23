@@ -24,7 +24,7 @@ begin
     from a2_open_charges_internal(d, null) o
     left join tenants tn on tn.id = o.tenant_id
     left join units u on u.id = coalesce(o.unit_id, tn.unit_id)
-   where o.cat = 'rent' and o.open_cents > 0 and o.source <> 'opening_balance' and o.due_date <= date_trunc('month', d)::date
+   where o.cat = 'rent' and o.open_cents > 0 and o.source <> 'opening_balance' and late_fee_reaches(o.due_date, date_trunc('month', d)::date, o.lease_id, o.tenant_id)
      and not coalesce(tn.archived, false)
      and (o.lease_id is null or exists (select 1 from lease_tenants lt join tenants t2 on t2.id = lt.tenant_id where lt.lease_id = o.lease_id and not coalesce(t2.archived, false)))
      -- A fee that was charged, or charged and then waived, is already decided.

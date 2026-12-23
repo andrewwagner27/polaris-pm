@@ -196,10 +196,11 @@ export function dueDateNote(due, today) {
   if (!due?.ledger_active || !line) return null;
   const on = (d) => new Date(`${d}T12:00:00Z`), long = (d) => on(d).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
   const month = on(line.due_date).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
-  const last = new Date(on(line.due_date).getTime() + (GRACE_DAY - 1) * 864e5).toISOString().slice(0, 10);
+  const early = Number(line.due_date.slice(8)) <= GRACE_DAY;
+  const last = early ? `${line.due_date.slice(0, 8)}0${GRACE_DAY}` : new Date(on(line.due_date).getTime() + (GRACE_DAY - 1) * 864e5).toISOString().slice(0, 10);
   if (today < line.due_date) return { text: `${month} rent is due ${long(line.due_date)}.`, state: "upcoming" };
   if (today > last || line.past_due) return { text: `${month} rent is past due. It was due ${long(line.due_date)}.`, state: "past_due" };
-  const fee = line.due_date.endsWith("-01") ? ` Pay by ${long(last)} to avoid a $50 late fee.` : "";
+  const fee = early ? ` Pay by ${long(last)} to avoid a $50 late fee.` : "";
   return { text: `${month} rent ${today === line.due_date ? "is due today" : `was due ${long(line.due_date)}`}.${fee}`, state: "due" };
 }
 

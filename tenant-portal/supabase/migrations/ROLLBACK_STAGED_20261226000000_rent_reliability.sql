@@ -380,6 +380,107 @@ AS $function$
 $function$
 
 ;
+drop function if exists public.set_rent_due_day(uuid, int, date, text), public.late_fee_reaches(date, date, uuid, uuid);
+-- Charges already dated the 2nd to the 5th stay correct; the old late-fee rule would reach them a month later.
+CREATE OR REPLACE FUNCTION public.a2_generate_charges(p_as_of date DEFAULT NULL::date)
+ RETURNS TABLE(schedule_id uuid, tenant_id uuid, period text, outcome text)
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+#variable_conflict use_column
+DECLARE
+  v_cut  date; v_as_of date := coalesce(p_as_of, a2_today());
+  rc record; v_p date; v_last date;
+  v_unit uuid; v_prop uuid; v_arch boolean; v_freq text; v_n int;
+BEGIN
+  IF NOT (is_landlord() OR a2_is_service()) THEN
+    RAISE EXCEPTION 'A2: not allowed' USING ERRCODE = '42501';
+  END IF;
+  v_cut := a2_require_active();
+
+  FOR rc IN
+    SELECT r.*, to_jsonb(r) AS j FROM recurring_charges r ORDER BY r.tenant_id, r.id
+  LOOP
+    schedule_id := rc.id; tenant_id := rc.tenant_id; period := NULL;
+    v_freq := lower(coalesce(rc.j->>'frequency', 'monthly'));
+
+    SELECT t.unit_id, u.property_id, coalesce(t.archived, false)
+      INTO v_unit, v_prop, v_arch
+      FROM tenants t LEFT JOIN units u ON u.id = t.unit_id
+     WHERE t.id = rc.tenant_id;
+
+    IF v_freq <> 'monthly' THEN
+      outcome := 'skipped: frequency ' || v_freq; RETURN NEXT; CONTINUE;
+    END IF;
+    IF lower(coalesce(rc.j->>'active', 'true')) = 'false'
+       OR lower(coalesce(rc.j->>'status', 'active')) <> 'active' THEN
+      outcome := 'skipped: schedule inactive'; RETURN NEXT; CONTINUE;
+    END IF;
+    IF a2_cat(rc.category) NOT IN
+        ('rent','late fee','pet fee','parking','storage','utilities','laundry','other') THEN
+      outcome := 'skipped: category not billable (' || coalesce(rc.category, 'none') || ')';
+      RETURN NEXT; CONTINUE;
+    END IF;
+    IF coalesce(rc.amount, 0) <= 0 THEN
+      outcome := 'skipped: amount missing'; RETURN NEXT; CONTINUE;
+    END IF;
+    IF v_arch THEN
+      outcome := 'skipped: tenant archived'; RETURN NEXT; CONTINUE;
+    END IF;
+    IF v_unit IS NULL THEN
+      outcome := 'skipped: tenant has no unit'; RETURN NEXT; CONTINUE;
+    END IF;
+
+    v_p    := greatest(v_cut, coalesce(rc.start_date, v_cut));
+    IF extract(day FROM v_p) <> 1 THEN
+      v_p := (date_trunc('month', v_p) + interval '1 month')::date;
+    END IF;
+    v_last := least(v_as_of, coalesce(rc.end_date, v_as_of));
+    v_n    := 0;
+
+    WHILE v_p <= v_last LOOP
+      period := to_char(v_p, 'YYYY-MM');
+
+      IF rc.lease_id IS NOT NULL AND a2_cat(rc.category) = 'rent' THEN
+        -- Lease-owned Rent charge: tenant_id = NULL, lease_id = rc.lease_id.
+        -- Unique: (lease_id, period, category) WHERE source = 'schedule' AND lease_id IS NOT NULL.
+        INSERT INTO tenant_charges (
+          tenant_id, lease_id, unit_id, property_id,
+          category, amount_cents, charge_date, due_date,
+          period, source, schedule_id, created_by
+        )
+        VALUES (
+          NULL, rc.lease_id, v_unit, v_prop,
+          rc.category, round(rc.amount * 100)::bigint, v_p, v_p,
+          period, 'schedule', rc.id, auth.uid()
+        )
+        ON CONFLICT DO NOTHING;
+      ELSE
+        -- Tenant-owned charge: existing path.
+        INSERT INTO tenant_charges (
+          tenant_id, unit_id, property_id,
+          category, amount_cents, charge_date, due_date,
+          period, source, schedule_id, created_by
+        )
+        VALUES (
+          rc.tenant_id, v_unit, v_prop,
+          rc.category, round(rc.amount * 100)::bigint, v_p, v_p,
+          period, 'schedule', rc.id, auth.uid()
+        )
+        ON CONFLICT DO NOTHING;
+      END IF;
+
+      outcome := CASE WHEN FOUND THEN 'created' ELSE 'exists' END;
+      RETURN NEXT;
+      v_n := v_n + 1;
+      v_p := (v_p + interval '1 month')::date;
+    END LOOP;
+
+    IF v_n = 0 THEN period := NULL; outcome := 'nothing due yet'; RETURN NEXT; END IF;
+  END LOOP;
+END;
+$function$;
 drop function if exists public.scheduled_job_health(timestamptz);
 drop function if exists public.unsettled_rent_cents(uuid, uuid, date);
 drop function if exists public.unconfirmed_rent_cents(uuid, uuid, date);
