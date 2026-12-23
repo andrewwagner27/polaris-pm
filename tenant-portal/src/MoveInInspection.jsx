@@ -29,7 +29,7 @@ function SignedInspectionPhoto({ urlOrPath, caption }) {
             style={{ width:100, height:72, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}`, cursor:"pointer", display:"block" }} />
         : <div style={{ width:100, height:72, background:C.raised, borderRadius:6, border:`1px solid ${C.border}` }} />
       }
-      {caption && <div style={{ fontSize:9, color:C.textMuted, marginTop:3, textAlign:"center" }}>{caption}</div>}
+      {caption && <div style={{ fontSize:12, color:C.textMuted, marginTop:3, textAlign:"center" }}>{caption}</div>}
     </div>
   );
 }
@@ -188,7 +188,7 @@ export default function MoveInInspection() {
                 Your Move-In Inspection
               </div>
               <div style={{ display:"flex", gap:10, alignItems:"center", flexWrap:"wrap" }}>
-                <span style={{ fontSize:11, padding:"2px 9px", borderRadius:10, background:`${C.green}18`, color:C.green, fontWeight:600 }}>✓ Signed</span>
+                <span style={{ fontSize:12, padding:"2px 9px", borderRadius:10, background:`${C.green}18`, color:C.green, fontWeight:600 }}>✓ Signed</span>
                 <span style={{ fontSize:12, color:C.textMuted }}>
                   {new Date(inspection.tenant_signed_at || inspection.updated_at).toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})}
                 </span>
@@ -212,13 +212,13 @@ export default function MoveInInspection() {
                       <div key={ii} style={{ display:"flex", justifyContent:"space-between", alignItems:"center", padding:"4px 0", borderBottom:`1px solid ${C.border}`, fontSize:13 }}>
                         <span style={{ color:C.textSub }}>{item.name}</span>
                         <div style={{ display:"flex", gap:10, alignItems:"center" }}>
-                          {item.notes && <span style={{ fontSize:11, color:C.textMuted, fontStyle:"italic" }}>{item.notes}</span>}
-                          <span style={{ fontSize:11, fontWeight:600, color:STATUS_COLOR[item.status]||C.textMuted }}>{item.status}</span>
+                          {item.notes && <span style={{ fontSize:12, color:C.textMuted, fontStyle:"italic" }}>{item.notes}</span>}
+                          <span style={{ fontSize:12, fontWeight:600, color:STATUS_COLOR[item.status]||C.textMuted }}>{item.status}</span>
                         </div>
                       </div>
                     );
                   })}
-                  {room.room_notes && <div style={{ fontSize:11, color:C.textMuted, marginTop:6, fontStyle:"italic" }}>Note: {room.room_notes}</div>}
+                  {room.room_notes && <div style={{ fontSize:12, color:C.textMuted, marginTop:6, fontStyle:"italic" }}>Note: {room.room_notes}</div>}
                 </div>
               </div>
             ))}
@@ -226,7 +226,7 @@ export default function MoveInInspection() {
             {/* Tenant responses */}
             {inspection.tenant_notes && (
               <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"12px 16px", marginTop:8 }}>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:4, letterSpacing:1 }}>YOUR NOTES</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:4, letterSpacing:1 }}>YOUR NOTES</div>
                 <p style={{ fontSize:13, color:C.textSub, lineHeight:1.6 }}>{inspection.tenant_notes}</p>
               </div>
             )}
@@ -234,7 +234,7 @@ export default function MoveInInspection() {
             {/* Tenant photos */}
             {(inspection.tenant_photos||[]).length > 0 && (
               <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"14px 16px", marginTop:8 }}>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:10, letterSpacing:1 }}>YOUR PHOTOS</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:10, letterSpacing:1 }}>YOUR PHOTOS</div>
                 <div style={{ display:"flex", flexWrap:"wrap", gap:8 }}>
                   {(inspection.tenant_photos||[]).map((p,i) => {
                     const urlOrPath = typeof p === "string" ? p : p.url;
@@ -250,7 +250,7 @@ export default function MoveInInspection() {
             {/* Move-out summary if closed */}
             {inspection.status === "closed" && inspection.deposit_deductions?.length > 0 && (
               <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"14px 16px", marginTop:12 }}>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:10, letterSpacing:1 }}>DEPOSIT SUMMARY</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:10, letterSpacing:1 }}>DEPOSIT SUMMARY</div>
                 {inspection.deposit_deductions.map((d,i) => (
                   <div key={i} style={{ display:"flex", justifyContent:"space-between", padding:"5px 0", borderBottom:`1px solid ${C.border}`, fontSize:13 }}>
                     <span style={{ color:C.textSub }}>{d.description}</span>
@@ -337,7 +337,7 @@ export default function MoveInInspection() {
                               <div style={{ display:"flex", gap:4 }}>
                                 {STATUS_OPTS.map(s => (
                                   <button key={s} className="mov-status" onClick={() => setRoomStatus(ri, ii, s)}
-                                    style={{ padding:"3px 8px", fontSize:11, borderRadius:8, cursor:"pointer", fontWeight:600,
+                                    style={{ padding:"3px 8px", fontSize:12, borderRadius:8, cursor:"pointer", fontWeight:600,
                                       background: cur===s ? `${STATUS_COLOR[s]}22` : "transparent",
                                       border:`1px solid ${cur===s ? STATUS_COLOR[s] : C.border}`,
                                       color: cur===s ? STATUS_COLOR[s] : C.textMuted,
@@ -348,7 +348,7 @@ export default function MoveInInspection() {
                               </div>
                             </div>
                             {cur === "Poor" && (
-                              <div style={{ fontSize:11, color:C.amber, marginTop:4 }}>
+                              <div style={{ fontSize:12, color:C.amber, marginTop:4 }}>
                                 ⚠ Marking Poor — add a photo on the next step to document this
                               </div>
                             )}
@@ -415,11 +415,11 @@ export default function MoveInInspection() {
                     {photos.map((p, i) => (
                       <div key={i} style={{ position:"relative" }}>
                         <img src={p.preview} alt={`Photo ${i+1}`} style={{ width:100, height:80, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}` }} />
-                        <div style={{ position:"absolute", bottom:4, left:4, right:4, fontSize:9, color:"#fff", background:"rgba(0,0,0,0.6)", borderRadius:3, padding:"1px 4px", textAlign:"center", overflow:"hidden", whiteSpace:"nowrap", textOverflow:"ellipsis" }}>
+                        <div style={{ position:"absolute", bottom:4, left:4, right:4, fontSize:12, color:"#fff", background:"rgba(0,0,0,0.6)", borderRadius:3, padding:"1px 4px", textAlign:"center", overflow:"hidden", whiteSpace:"nowrap", textOverflow:"ellipsis" }}>
                           {p.room || "No room"}
                         </div>
                         <button onClick={() => setPhotos(prev => prev.filter((_,j)=>j!==i))}
-                          style={{ position:"absolute", top:-6, right:-6, width:18, height:18, borderRadius:"50%", background:C.red, border:"none", color:"#fff", fontSize:11, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:600 }}>
+                          style={{ position:"absolute", top:-6, right:-6, width:18, height:18, borderRadius:"50%", background:C.red, border:"none", color:"#fff", fontSize:12, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:600 }}>
                           ×
                         </button>
                       </div>

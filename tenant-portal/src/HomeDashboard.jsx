@@ -111,7 +111,7 @@ function RentCard({ balance, due, navigate, hasRentSchedule, nextDueStr, daysUnt
           <div role="status" style={{ fontSize:14,color:C.amber,fontWeight:500,marginBottom:16 }}>
             Still due: {formatCents(payableCents)}
             {onlinePay && (
-              <button type="button" className="t-btn" style={{ marginLeft:14,fontSize:13,minHeight:36,padding:"0 14px" }} onClick={() => navigate("/pay")}>
+              <button type="button" className="t-btn" style={{ marginLeft:14,fontSize:13,minHeight:44,padding:"0 14px" }} onClick={() => navigate("/pay")}>
                 Pay now
               </button>
             )}

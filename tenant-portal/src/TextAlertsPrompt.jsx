@@ -40,7 +40,7 @@ export default function TextAlertsPrompt({ row }) {
       <h2 id="text-prompt" style={{ margin:"0 0 4px", fontSize:17, fontWeight:600, color:"#18181B" }}>Want texts about repairs, messages and rent?</h2>
       <p style={{ margin:"0 0 14px" }}>
         We’ll text your mobile ending in <strong style={{ color:"#18181B" }}>{row.phone.replace(/\D/g, "").slice(-4)}</strong>.{" "}
-        <button type="button" onClick={() => navigate("/account")} style={{ padding:0, background:"none", border:"none", font:"inherit", color:"#7A5C12", textDecoration:"underline", cursor:"pointer" }}>Wrong number?</button>
+        <button type="button" onClick={() => navigate("/account")} style={{ minHeight:44, padding:0, background:"none", border:"none", font:"inherit", color:"#7A5C12", textDecoration:"underline", cursor:"pointer" }}>Wrong number?</button>
       </p>
       {error && <p role="alert" style={{ margin:"0 0 12px", color:"#B91C1C" }}>{error}</p>}
       <div style={{ display:"flex", flexWrap:"wrap", gap:10 }}>

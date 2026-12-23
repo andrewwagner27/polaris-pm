@@ -134,7 +134,7 @@ function WalletContent({ tenant, user }) {
         <div style={{ fontSize:18,flexShrink:0,marginTop:1 }}>🏦</div>
         <div>
           <div style={{ fontSize:12,fontWeight:600,color:C.text,marginBottom:3 }}>ACH bank accounts only</div>
-          <div style={{ fontSize:11,color:C.textSub,lineHeight:1.6 }}>
+          <div style={{ fontSize:12,color:C.textSub,lineHeight:1.6 }}>
             Modus accepts bank account payments via ACH transfer only. No credit cards or debit cards are accepted. ACH transfers are free and usually take {BANK_PAYMENT_TIME}.
           </div>
         </div>
@@ -149,14 +149,14 @@ function WalletContent({ tenant, user }) {
               <div style={{ width:40,height:40,borderRadius:9,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0 }}>🏦</div>
               <div style={{ flex:1,minWidth:0 }}>
                 <div style={{ fontSize:13,fontWeight:500,color:C.text,marginBottom:2 }}>{method.bank_name}</div>
-                <div style={{ fontSize:11,color:C.textSub }}>Account ending ···· {method.last4}</div>
+                <div style={{ fontSize:12,color:C.textSub }}>Account ending ···· {method.last4}</div>
               </div>
-              <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:6,flexShrink:0 }}>
-                <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5 }}>Default</span>
+              <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:0,flexShrink:0 }}>
+                <span style={{ fontSize:12,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5 }}>Default</span>
                 <button
                   onClick={() => removeMethod(method)}
                   disabled={removing === method.id}
-                  style={{ fontSize:10,color:C.red,background:"none",border:"none",cursor:"pointer",padding:0,opacity: removing === method.id ? 0.5 : 1 }}
+                  style={{ minHeight:44,minWidth:64,textAlign:"right",fontSize:13,fontWeight:500,color:C.red,background:"none",border:"none",cursor:"pointer",padding:"0 0 0 8px",opacity: removing === method.id ? 0.5 : 1 }}
                 >
                   {removing === method.id ? "Removing…" : "Remove"}
                 </button>
@@ -171,9 +171,9 @@ function WalletContent({ tenant, user }) {
         <div style={{ display:"flex",alignItems:"center",justifyContent:"space-between",gap:12 }}>
           <div>
             <div style={{ fontSize:13,fontWeight:500,color:C.text,marginBottom:2 }}>Autopay</div>
-            <div style={{ fontSize:11,color:C.textSub }}>Automatic rent payments aren't available yet. Rent is only paid when you submit a payment on the Pay Rent screen.</div>
+            <div style={{ fontSize:12,color:C.textSub }}>Automatic rent payments aren't available yet. Rent is only paid when you submit a payment on the Pay Rent screen.</div>
           </div>
-          <span style={{ fontSize:10,fontWeight:600,padding:"4px 10px",background:C.raised,color:C.textSub,border:`1px solid ${C.border}`,borderRadius:20,flexShrink:0 }}>Not available yet</span>
+          <span style={{ fontSize:12,fontWeight:600,padding:"4px 10px",background:C.raised,color:C.textSub,border:`1px solid ${C.border}`,borderRadius:20,flexShrink:0 }}>Not available yet</span>
         </div>
       </div>
 
@@ -186,19 +186,19 @@ function WalletContent({ tenant, user }) {
               <div style={{ width:40,height:40,borderRadius:9,background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:18,flexShrink:0 }}>🏦</div>
               <div style={{ flex:1,minWidth:0 }}>
                 <div style={{ fontSize:13,fontWeight:500,color:C.text,marginBottom:2 }}>{method.bank_name}</div>
-                <div style={{ fontSize:11,color:C.textSub }}>Account ending ···· {method.last4}</div>
+                <div style={{ fontSize:12,color:C.textSub }}>Account ending ···· {method.last4}</div>
               </div>
-              <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:6,flexShrink:0 }}>
+              <div style={{ display:"flex",flexDirection:"column",alignItems:"flex-end",gap:0,flexShrink:0 }}>
                 <button
                   onClick={() => setDefault(method)}
-                  style={{ fontSize:10,color:C.gold,background:"none",border:"none",cursor:"pointer",padding:0 }}
+                  style={{ minHeight:44,minWidth:64,textAlign:"right",fontSize:13,fontWeight:500,color:C.gold,background:"none",border:"none",cursor:"pointer",padding:"0 0 0 8px" }}
                 >
                   Set default
                 </button>
                 <button
                   onClick={() => removeMethod(method)}
                   disabled={removing === method.id}
-                  style={{ fontSize:10,color:C.red,background:"none",border:"none",cursor:"pointer",padding:0,opacity: removing === method.id ? 0.5 : 1 }}
+                  style={{ minHeight:44,minWidth:64,textAlign:"right",fontSize:13,fontWeight:500,color:C.red,background:"none",border:"none",cursor:"pointer",padding:"0 0 0 8px",opacity: removing === method.id ? 0.5 : 1 }}
                 >
                   {removing === method.id ? "Removing…" : "Remove"}
                 </button>
@@ -231,7 +231,7 @@ function WalletContent({ tenant, user }) {
       )}
       </>}
 
-      <div style={{ fontSize:11,color:C.textMuted,textAlign:"center",marginTop:20,lineHeight:1.7 }}>
+      <div style={{ fontSize:12,color:C.textMuted,textAlign:"center",marginTop:20,lineHeight:1.7 }}>
         Bank connections are secured by Stripe · PCI DSS compliant<br/>
         ACH transfers only — no credit or debit cards accepted
       </div>

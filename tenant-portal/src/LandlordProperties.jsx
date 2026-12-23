@@ -38,7 +38,7 @@ function useWindowWidth() {
 function Badge({ status }) {
   const cfg = STATUS[status];
   if (!cfg) return null;
-  return <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color }}>{cfg.label}</span>;
+  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color }}>{cfg.label}</span>;
 }
 
 
@@ -355,7 +355,7 @@ export default function LandlordProperties() {
                         <div style={{ fontSize:11,color:C.textSub }}>{prop.city}, {prop.state} {prop.zip}</div>
                         {prop.property_code&&(
                           <div style={{ display:"inline-flex",alignItems:"center",gap:4,marginTop:4,padding:"2px 8px",background:`${C.gold}12`,border:`1px solid ${C.goldDim}`,borderRadius:4 }}>
-                            <span style={{ fontSize:9,fontWeight:600,color:C.textMuted,letterSpacing:"0.08em" }}>CODE</span>
+                            <span style={{ fontSize:11,fontWeight:600,color:C.textMuted,letterSpacing:"0.08em" }}>CODE</span>
                             <span style={{ fontSize:11,fontWeight:600,color:C.gold,letterSpacing:"0.1em" }}>{prop.property_code}</span>
                           </div>
                         )}
@@ -379,7 +379,7 @@ export default function LandlordProperties() {
                       ].map((k,j)=>(
                         <div key={j} style={{ background:C.raised,borderRadius:7,padding:"8px 10px",textAlign:"center" }}>
                           <div style={{ fontSize:15,fontWeight:600,color:k.color }}>{k.value}</div>
-                          <div style={{ fontSize:10,color:C.textSub,marginTop:2 }}>{k.label}</div>
+                          <div style={{ fontSize:11,color:C.textSub,marginTop:2 }}>{k.label}</div>
                         </div>
                       ))}
                     </div>
@@ -407,7 +407,7 @@ export default function LandlordProperties() {
                   <div style={{ width:8,height:8,borderRadius:"50%",background:propColor }}/>
                   <div style={{ fontSize:17,fontWeight:600,color:C.text }}>{prop.name}</div>
                   {prop.property_code&&(
-                    <span style={{ fontSize:10,fontWeight:600,padding:"2px 8px",background:`${C.gold}12`,border:`1px solid ${C.goldDim}`,borderRadius:4,color:C.gold,letterSpacing:"0.08em" }}>{prop.property_code}</span>
+                    <span style={{ fontSize:11,fontWeight:600,padding:"2px 8px",background:`${C.gold}12`,border:`1px solid ${C.goldDim}`,borderRadius:4,color:C.gold,letterSpacing:"0.08em" }}>{prop.property_code}</span>
                   )}
                 </div>
                 <div style={{ fontSize:12,color:C.textSub }}>{prop.address}, {prop.city} {prop.state} {prop.zip}</div>

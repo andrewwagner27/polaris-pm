@@ -5,7 +5,7 @@ import { A3_ENABLED } from "./lib/release";
 import { C } from "./lib/landlordTheme";
 
 const field = { width:"100%",padding:"9px 11px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:7,background:C.raised,color:C.text,outline:"none",fontFamily:"var(--m-font)",colorScheme:C.scheme };
-const small = (color, border) => ({ background:"transparent",border:`1px solid ${border}`,color,fontSize:11,padding:"3px 8px",borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)",marginRight:6,whiteSpace:"nowrap" });
+const small = (color, border) => ({ background:"transparent",border:`1px solid ${border}`,color,fontSize:12,padding:"3px 10px",borderRadius:6,cursor:"pointer",fontFamily:"var(--m-font)",marginRight:6,whiteSpace:"nowrap" });
 
 // A2.5: void a manual receipt entered in error, or record a refund of one. The row is always kept and
 // the database posts the journal entries. Stripe receipts are refunded in Stripe; the webhook records them.

@@ -170,6 +170,7 @@ export default function EvictionWatch() {
               <button
                 key={key}
                 onClick={() => setTab(key)}
+                style={{ minHeight: 44 }}
                 className={`flex-1 py-2 transition-colors ${tab === key ? "border-b-2 border-blue-600 text-blue-600" : "text-gray-500 hover:text-gray-700"}`}
               >
                 {label}

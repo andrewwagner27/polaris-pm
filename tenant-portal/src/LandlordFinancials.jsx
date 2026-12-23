@@ -75,7 +75,7 @@ function Badge({ status }) {
     returned:{ bg:"rgba(224,85,85,0.13)",   color:C.red,    label:"Returned"},
   };
   const cfg = map[status] || { bg:"rgba(92,98,112,0.13)", color:C.textSub, label:status||"—" };
-  return <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color }}>{cfg.label}</span>;
+  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color }}>{cfg.label}</span>;
 }
 
 const fmt = (n) => `$${parseFloat(n||0).toLocaleString("en-US",{minimumFractionDigits:2})}`;
@@ -602,7 +602,7 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRe
       {filtered.length===0?(
         <div style={{ textAlign:"center",padding:"40px 20px",color:C.textSub,fontSize:13 }}>No payments match this filter.</div>
       ):(
-        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflow:"hidden" }}>
+        <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,overflowX:"auto" }}>
           <table className="m-rtable" style={{ width:"100%",borderCollapse:"collapse" }}>
             <thead>
               <tr style={{ background:C.raised }}>
@@ -629,13 +629,13 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRe
                     <TD label="For">{p.category||"—"}</TD>
                     <TD bold label="Gross">
                       {fmtCents(paymentCents(p))}{paymentAmountConflict(p)&&<span title="amount and amount_cents disagree — see Reports → Income Statement → reconciliation" style={{ marginLeft:6,color:C.amber }}>⚠</span>}
-                      {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
+                      {refunded[p.id]>0&&<div style={{ fontSize:11,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
                     </TD>
                     <TD label="Date">{fmtDate(p.paid_at||p.created_at)}</TD>
                     <TD label="Channel">{paymentChannel(p)}</TD>
                     <TD label="Status"><Badge status={p.voided_at?"void":p.status}/></TD>
                     <TD muted label="Modus fee">
-                      {feeCents != null ? <span>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span> : <span style={{ color:C.textMuted }}>—</span>}
+                      {feeCents != null ? <span>{fmtCents(feeCents)} <span style={{ fontSize:11,color:C.textMuted }}>(5%)</span></span> : <span style={{ color:C.textMuted }}>—</span>}
                     </TD>
                     <TD bold label="Your proceeds">
                       {proceeds != null ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span> : <span style={{ color:C.textMuted }}>—</span>}
@@ -842,7 +842,7 @@ function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, o
                     <TD right bold label="Amount">{fmt(e.amount)}</TD>
                     <TD label="Status">
                       <Badge status={status}/>
-                      {status==="paid"&&<div style={{ fontSize:10,color:C.textMuted,marginTop:3 }}>{fmtDay(e.paid_at)}</div>}
+                      {status==="paid"&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{fmtDay(e.paid_at)}</div>}
                     </TD>
                     <TD label="">
                       {status==="unpaid"&&(payingId===e.id?(

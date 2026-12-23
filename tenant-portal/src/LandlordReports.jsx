@@ -53,11 +53,11 @@ function useWindowWidth() {
 function Badge({ status }) {
   const cfg = STATUS[status];
   if (!cfg) return null;
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: cfg.bg, color: cfg.color, whiteSpace: "nowrap" }}>{cfg.label}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: cfg.bg, color: cfg.color, whiteSpace: "nowrap" }}>{cfg.label}</span>;
 }
 
 function PropBadge({ name }) {
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 5, background: "rgba(74,154,232,0.13)", color: C.blue }}>{name}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 5, background: "rgba(74,154,232,0.13)", color: C.blue }}>{name}</span>;
 }
 
 
@@ -124,8 +124,8 @@ async function generateRentRollPDF(data, month) {
     startY: 55, margin: { left: 14, right: 14 },
     head: [["PROPERTY","UNIT","TENANT","RENT","STATUS","PAID DATE","BALANCE","LEASE END"]],
     body: data.map(r => [r.property, r.unit, r.tenant, `$${r.rent.toLocaleString()}`, (STATUS[r.status]?.label || r.status).toUpperCase(), r.paidDate||"—", balanceText(r), r.leaseEnd||"—"]),
-    headStyles: { fillColor: navy, textColor: [255,255,255], fontSize: 8, fontStyle: "bold", cellPadding: 4 },
-    bodyStyles: { fontSize: 8, cellPadding: 3 },
+    headStyles: { fillColor: navy, textColor: [255,255,255], fontSize: 11, fontStyle: "bold", cellPadding: 4 },
+    bodyStyles: { fontSize: 11, cellPadding: 3 },
     alternateRowStyles: { fillColor: [249,250,251] },
     didParseCell: (data) => {
       if (data.column.index === 4 && data.section === "body") {
@@ -281,7 +281,7 @@ export default function LandlordReports() {
               >
                 <div style={{ fontSize: 13, fontWeight: 600, color: active ? card.accent : C.text, marginBottom: 4 }}>{card.title}</div>
                 <div style={{ fontSize: 11, color: C.textSub, lineHeight: 1.5 }}>{card.sub}</div>
-                <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 10, fontWeight: 600, marginTop: 8, padding: "2px 8px", borderRadius: 5, background: coming ? C.raised : `${card.accent}15`, color: coming ? C.textMuted : card.accent }}>
+                <div style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 11, fontWeight: 600, marginTop: 8, padding: "2px 8px", borderRadius: 5, background: coming ? C.raised : `${card.accent}15`, color: coming ? C.textMuted : card.accent }}>
                   {coming ? "Coming soon" : "● Live"}
                 </div>
               </div>
@@ -321,7 +321,7 @@ export default function LandlordReports() {
                   <StatBox label="Paid up (ledger)" value={balances.mode === "ledger" ? String(paidUp.length) : "—"} accent={C.green} />
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 20px", borderBottom: `1px solid ${C.border}` }}>
-                  <select value={propFilter} onChange={e => setPropFilter(e.target.value)} style={{ padding: "7px 12px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" }}>
+                  <select aria-label="Property" value={propFilter} onChange={e => setPropFilter(e.target.value)} style={{ padding: "7px 12px", border: `1px solid ${C.border}`, borderRadius: 6, fontSize: 12, background: C.raised, color: C.textSub, outline: "none", fontFamily: "var(--m-font)" }}>
                     <option value="all">All properties</option>
                     {properties.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                   </select>

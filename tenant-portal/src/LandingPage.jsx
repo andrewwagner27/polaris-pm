@@ -546,7 +546,7 @@ html:has(.lp), html:has(.lp) body, html:has(.lp) #root { background: ${WHITE}; c
 .lp-footer { border-top: 1px solid ${HAIRLINE}; background: ${WHITE}; }
 .lp-footer .lp-footer-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; min-height: 96px; padding-block: 20px; font-size: 13px; color: ${SLATE}; }
 .lp-footer-row nav { display: flex; flex-wrap: wrap; gap: 4px 20px; }
-.lp-footer-row nav a { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.lp-footer-row nav a { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; text-decoration: none; }
 .lp-footer-row nav a:hover { color: ${INK}; }
 
 /* FAQ and Contact pages */

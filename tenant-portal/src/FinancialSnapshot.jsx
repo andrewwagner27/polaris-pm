@@ -35,6 +35,7 @@ const CSS = `
   .fo-cell-label { display: none; }
   .fo-detail-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
   .fo-link { background: none; border: none; color: ${C.gold}; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+  @media (max-width: 1024px) { .fo-link { min-height: 44px; font-size: 13px; } }
   .fo-link:hover { text-decoration: underline; }
   @media (max-width: 1100px) { .fo-split { grid-template-columns: 1fr; } }
   @media (max-width: 900px) { .fo-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fo-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -45,7 +46,7 @@ const CSS = `
     .fo-prow > :first-child { grid-column: 1 / -1; }
     .fo-prow > :last-child { display: none; }
     .fo-cell { text-align: left; }
-    .fo-cell-label { display: block; font-size: 10px; color: ${C.textMuted}; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
+    .fo-cell-label { display: block; font-size: 11px; color: ${C.textMuted}; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
   }
   @media (max-width: 420px) { .fo-kpis { grid-template-columns: 1fr; } }
   .fo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -251,7 +252,7 @@ function InvestmentMetrics({ metrics }) {
               <div style={{ fontFamily: serif, fontSize: 24, fontWeight: 600, color: m.available ? (m.value < 0 ? C.red : C.text) : C.textMuted, marginTop: 4, fontVariantNumeric: "tabular-nums" }}>{m.available ? d.fmt(m.value) : "—"}</div>
               <div style={{ marginTop: 4, display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                 <Prov kind={m.available ? m.kind : null} />
-                {partial && <span style={{ fontSize: 10, color: C.textMuted }}>{m.coverage.have}/{m.coverage.of} properties</span>}
+                {partial && <span style={{ fontSize: 11, color: C.textMuted }}>{m.coverage.have}/{m.coverage.of} properties</span>}
               </div>
             </div>
           );
@@ -525,7 +526,7 @@ export default function FinancialSnapshot() {
     <LandlordLayout>
       <style>{CSS}</style>
       <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: font }}>
-        <div style={{ display: "grid", gap: 24 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr)", gap: 24 }}>
           {!sel && (
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", gap: 16, flexWrap: "wrap" }}>
               <div>

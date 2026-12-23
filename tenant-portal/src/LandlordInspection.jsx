@@ -47,7 +47,7 @@ function SignedPhoto({ urlOrPath, style, captionStyle, room, caption }) {
   }, [urlOrPath]);
   if (!src) return (
     <div style={{ ...style, background:`rgba(${C.veil},0.04)`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-      <span style={{ fontSize:9, color:C.textMuted }}>…</span>
+      <span style={{ fontSize:11, color:C.textMuted }}>…</span>
     </div>
   );
   return (
@@ -149,18 +149,18 @@ function PhotoUploader({ photos, setPhotos, rooms, label = "Add Photos" }) {
                       style={{ width:110, height:80, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}`, display:"block" }}
                       captionStyle={{ display:"none" }} />
                 }
-                <div style={{ fontSize:9, color:C.textSub, marginTop:3, textAlign:"center", overflow:"hidden", whiteSpace:"nowrap", textOverflow:"ellipsis" }}>
+                <div style={{ fontSize:11, color:C.textSub, marginTop:3, textAlign:"center", overflow:"hidden", whiteSpace:"nowrap", textOverflow:"ellipsis" }}>
                   {p.room}{p.caption ? ` · ${p.caption}` : ""}
                 </div>
                 {p.file && (
                   <button onClick={()=>setPhotos(prev=>prev.filter((_,j)=>j!==i))}
-                    style={{ position:"absolute", top:-5, right:-5, width:16, height:16, borderRadius:"50%", background:C.red, border:"none", color:"#fff", fontSize:10, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:600 }}>
+                    style={{ position:"absolute", top:-5, right:-5, width:16, height:16, borderRadius:"50%", background:C.red, border:"none", color:"#fff", fontSize:11, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontWeight:600 }}>
                     ×
                   </button>
                 )}
                 {(p.preview||p.url) && (
                   <button onClick={()=>window.open(p.preview||p.url,"_blank")}
-                    style={{ position:"absolute", bottom:20, right:2, width:16, height:16, borderRadius:4, background:"rgba(0,0,0,0.5)", border:"none", color:"#fff", fontSize:9, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>
+                    style={{ position:"absolute", bottom:20, right:2, width:16, height:16, borderRadius:4, background:"rgba(0,0,0,0.5)", border:"none", color:"#fff", fontSize:11, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>
                     ⤢
                   </button>
                 )}
@@ -182,7 +182,7 @@ function RoomChecklist({ rooms, onChange, readOnly = false, compareRooms = null 
           <div key={ri} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, marginBottom:10, overflow:"hidden" }}>
             <div style={{ background:C.raised, padding:"9px 18px", borderBottom:`1px solid ${C.border}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
               <span style={{ fontSize:13, fontWeight:600, color:C.text }}>{room.room}</span>
-              {issues>0&&<span style={{ fontSize:10, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} issue{issues!==1?"s":""}</span>}
+              {issues>0&&<span style={{ fontSize:11, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} issue{issues!==1?"s":""}</span>}
             </div>
             <div style={{ padding:"10px 18px 14px" }}>
               {(room.items||[]).map((item, ii) => {
@@ -194,13 +194,13 @@ function RoomChecklist({ rooms, onChange, readOnly = false, compareRooms = null 
                     <span style={{ fontSize:13, color:C.textSub }}>
                       {degraded && <span style={{ color:C.amber, marginRight:4 }}>▲</span>}
                       {item.name}
-                      {degraded && <span style={{ fontSize:10, color:C.amber, marginLeft:6 }}>was {cmpItem.status}</span>}
+                      {degraded && <span style={{ fontSize:11, color:C.amber, marginLeft:6 }}>was {cmpItem.status}</span>}
                     </span>
                     <div style={{ display:"flex", gap:3 }}>
                       {STATUS_OPTS.map(s => (
                         <button key={s} disabled={readOnly}
                           onClick={()=>!readOnly&&onChange(ri,ii,"status",s)}
-                          style={{ padding:"3px 7px", fontSize:10, borderRadius:8, fontWeight:600,
+                          style={{ padding:"3px 7px", fontSize:11, borderRadius:8, fontWeight:600,
                             cursor:readOnly?"default":"pointer",
                             background:item.status===s?`${STATUS_COLOR[s]}22`:"transparent",
                             border:`1px solid ${item.status===s?STATUS_COLOR[s]:C.border}`,
@@ -470,7 +470,7 @@ export default function LandlordInspection() {
             <p style={{ color:C.textMuted, fontSize:12, marginTop:3 }}>End-to-end inspection workflow — document condition, get tenant sign-off, compare at move-out, issue deposit decisions</p>
           </div>
           <button onClick={()=>{ setFTenant(""); setFDate(localDateStr()); setFRooms(DEFAULT_ROOMS.map(r=>({room:r.room,room_notes:"",items:r.items.map(name=>({name,status:"Good",notes:""}))})));setFNotes("");setFPhotos([]); setView("create"); }}
-            style={{ padding:"9px 18px", background:"rgba(201,169,110,0.10)", border:`1px solid ${C.gold}`, borderRadius:6, color:C.gold, fontSize:13, fontWeight:600, cursor:"pointer" }}>
+            style={{ minHeight:44, padding:"9px 18px", background:"rgba(201,169,110,0.10)", border:`1px solid ${C.gold}`, borderRadius:8, color:C.gold, fontSize:13, fontWeight:600, cursor:"pointer" }}>
             + New Inspection
           </button>
         </div>
@@ -512,8 +512,8 @@ export default function LandlordInspection() {
                         </div>
                       </div>
                       <div style={{ display:"flex", gap:6, alignItems:"center", flexShrink:0 }}>
-                        {issues>0&&<span style={{ fontSize:10, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} move-in issue{issues!==1?"s":""}</span>}
-                        {ins.status==="closed"&&ins.total_deducted>0&&<span style={{ fontSize:10, padding:"2px 7px", borderRadius:8, background:`${C.amber}18`, color:C.amber, fontWeight:600 }}>-${ins.total_deducted} deducted</span>}
+                        {issues>0&&<span style={{ fontSize:11, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} move-in issue{issues!==1?"s":""}</span>}
+                        {ins.status==="closed"&&ins.total_deducted>0&&<span style={{ fontSize:11, padding:"2px 7px", borderRadius:8, background:`${C.amber}18`, color:C.amber, fontWeight:600 }}>-${ins.total_deducted} deducted</span>}
                         <StatusBadge status={ins.status}/>
                         <span style={{ fontSize:12, color:C.textMuted }}>›</span>
                       </div>
@@ -618,7 +618,7 @@ export default function LandlordInspection() {
             ].map((ph,i)=>(
               <div key={i} style={{ flex:1, padding:"10px 14px", borderRight:i<2?`1px solid ${C.border}`:"none",
                 background:ph.done?`${C.green}0A`:"transparent", textAlign:"center" }}>
-                <div style={{ fontSize:10, fontWeight:600, color:ph.done?C.green:C.textMuted, marginBottom:2 }}>{ph.done?"✓":String(i+1)}</div>
+                <div style={{ fontSize:11, fontWeight:600, color:ph.done?C.green:C.textMuted, marginBottom:2 }}>{ph.done?"✓":String(i+1)}</div>
                 <div style={{ fontSize:11, color:ph.done?C.text:C.textMuted }}>{ph.label}</div>
               </div>
             ))}
@@ -636,7 +636,7 @@ export default function LandlordInspection() {
                 {lPhotos.map((p,i)=>(
                   <SignedPhoto key={i} urlOrPath={p.url} room={p.room} caption={p.caption}
                     style={{ width:110, height:80, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}`, cursor:"pointer", display:"block" }}
-                    captionStyle={{ fontSize:9, color:C.textMuted, marginTop:3, textAlign:"center" }} />
+                    captionStyle={{ fontSize:11, color:C.textMuted, marginTop:3, textAlign:"center" }} />
                 ))}
               </div>
             </div>
@@ -671,7 +671,7 @@ export default function LandlordInspection() {
                       <div key={ri} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, marginBottom:8, overflow:"hidden" }}>
                         <div style={{ background:C.raised, padding:"8px 16px", borderBottom:`1px solid ${C.border}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
                           <span style={{ fontSize:13, fontWeight:600, color:C.text }}>{room.room}</span>
-                          {issues>0&&<span style={{ fontSize:10, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} issue{issues!==1?"s":""}</span>}
+                          {issues>0&&<span style={{ fontSize:11, padding:"2px 7px", borderRadius:8, background:`${C.red}18`, color:C.red, fontWeight:600 }}>{issues} issue{issues!==1?"s":""}</span>}
                         </div>
                         <div style={{ padding:"10px 16px 12px" }}>
                           {(room.items||[]).map((item,ii) => {
@@ -687,7 +687,7 @@ export default function LandlordInspection() {
                                   {item.name}
                                 </span>
                                 <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-                                  {degraded&&<span style={{ fontSize:10, color:C.amber }}>landlord: {landlordItem.status}</span>}
+                                  {degraded&&<span style={{ fontSize:11, color:C.amber }}>landlord: {landlordItem.status}</span>}
                                   {item.notes&&<span style={{ fontSize:11, color:C.textMuted, fontStyle:"italic" }}>{item.notes}</span>}
                                   <span style={{ fontSize:11, fontWeight:600, color:sColor }}>{tenantStatus}</span>
                                 </div>
@@ -709,7 +709,7 @@ export default function LandlordInspection() {
                     {tPhotos.map((p,i)=>(
                       <SignedPhoto key={i} urlOrPath={p.url} room={p.room} caption={p.caption}
                         style={{ width:110, height:80, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}`, cursor:"pointer", display:"block" }}
-                        captionStyle={{ fontSize:9, color:C.textMuted, marginTop:3, textAlign:"center" }} />
+                        captionStyle={{ fontSize:11, color:C.textMuted, marginTop:3, textAlign:"center" }} />
                     ))}
                   </div>
                 </div>
@@ -739,7 +739,7 @@ export default function LandlordInspection() {
                     {moPhotosView.map((p,i)=>(
                       <SignedPhoto key={i} urlOrPath={p.url} room={p.room} caption={p.caption}
                         style={{ width:110, height:80, objectFit:"cover", borderRadius:6, border:`1px solid ${C.border}`, cursor:"pointer", display:"block" }}
-                        captionStyle={{ fontSize:9, color:C.textMuted, marginTop:3, textAlign:"center" }} />
+                        captionStyle={{ fontSize:11, color:C.textMuted, marginTop:3, textAlign:"center" }} />
                     ))}
                   </div>
                 </div>

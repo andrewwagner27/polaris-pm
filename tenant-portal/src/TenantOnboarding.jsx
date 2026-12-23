@@ -441,7 +441,7 @@ export default function TenantOnboarding() {
       <div style={{ background:C.surface,borderBottom:`1px solid ${C.border}`,padding:"28px 24px 24px",textAlign:"center" }}>
         <div style={{ display:"flex",justifyContent:"center",marginBottom:14 }}><ModusMark size={36}/></div>
         <div style={{ fontFamily:"var(--m-font-brand)",fontSize:20,fontWeight:600,color:C.text,letterSpacing:"0.1em" }}>MODUS</div>
-        <div style={{ fontSize:9,color:C.textMuted,letterSpacing:"0.18em",marginTop:2,marginBottom:12 }}>PROPERTY MANAGEMENT</div>
+        <div style={{ fontSize:12,color:C.textMuted,letterSpacing:"0.18em",marginTop:2,marginBottom:12 }}>PROPERTY MANAGEMENT</div>
         <div style={{ fontSize:13,color:C.textSub }}>Let's get your account set up — takes about 3 minutes</div>
       </div>
 
@@ -452,7 +452,7 @@ export default function TenantOnboarding() {
         </div>
         <div style={{ display:"flex",justifyContent:"space-between" }}>
           {STEPS.map((s,i)=>(
-            <span key={i} aria-current={i === step ? "step" : undefined} style={{ fontSize:10,fontWeight:i<=step?600:400,color:i<step?C.green:i===step?C.gold:C.textMuted }}>{s}</span>
+            <span key={i} aria-current={i === step ? "step" : undefined} style={{ fontSize:12,fontWeight:i<=step?600:400,color:i<step?C.green:i===step?C.gold:C.textMuted }}>{s}</span>
           ))}
         </div>
       </div>
@@ -555,7 +555,7 @@ export default function TenantOnboarding() {
               <label style={{ fontSize:12,fontWeight:600,color:C.textSub,display:"block",marginBottom:6 }}>Property code</label>
               <input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setError("");setFoundProperty(null);}} placeholder="e.g. CLIFTON" maxLength={10}
                 style={{ width:"100%",padding:"14px",fontSize:22,fontWeight:600,border:`1px solid ${C.border}`,borderRadius:8,textAlign:"center",outline:"none",boxSizing:"border-box",fontFamily:"var(--m-font)",color:C.gold,background:C.raised }}/>
-              <div style={{ fontSize:11,color:C.textMuted,textAlign:"center",marginTop:8 }}>Your landlord provided this code when you were added as a tenant.</div>
+              <div style={{ fontSize:12,color:C.textMuted,textAlign:"center",marginTop:8 }}>Your landlord provided this code when you were added as a tenant.</div>
             </div>
             <InputField label="Unit number" value={unitNum} onChange={v=>{setUnitNum(v);setError("");}} placeholder="e.g. 3"/>
             <ContinueBtn onClick={handlePropertyCode} loading={loading} label="Verify & continue →"/>

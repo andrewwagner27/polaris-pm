@@ -17,7 +17,7 @@ const STATUS = {
 
 function Badge({ status }) {
   const s = STATUS[status] || STATUS.pending;
-  return <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:s.bg,color:s.color,whiteSpace:"nowrap" }}>{s.label}</span>;
+  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:s.bg,color:s.color,whiteSpace:"nowrap" }}>{s.label}</span>;
 }
 
 function Modal({ title, onClose, children }) {
@@ -304,7 +304,7 @@ export default function LandlordApplications() {
 
       <div className="l-page" style={{ background:C.bg,minHeight:"100vh",color:C.text,fontFamily:"var(--m-font)" }}>
 
-        <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:28 }}>
+        <div style={{ display:"flex",flexWrap:"wrap",gap:"12px 16px",alignItems:"flex-start",justifyContent:"space-between",marginBottom:28 }}>
           <div>
             <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-title)",fontWeight:600,color:C.text }}>Applications</div>
             <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{applications.length} total · {pending.length} pending review</div>
@@ -464,7 +464,7 @@ export default function LandlordApplications() {
                           }} style={{ fontSize:12,color:C.blue,textDecoration:"none" }}>View report →</a>
                       </div>
                     </div>
-                    <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:`${C.green}15`,color:C.green }}>On file</span>
+                    <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:`${C.green}15`,color:C.green }}>On file</span>
                   </div>
                 ):(
                   <div style={{ textAlign:"center" }}>

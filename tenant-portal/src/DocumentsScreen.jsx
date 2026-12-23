@@ -111,7 +111,7 @@ export default function DocumentsScreen() {
         {/* Filter pills */}
         <div style={{ display: "flex", gap: 8, padding: "14px 20px", overflowX: "auto", scrollbarWidth: "none", borderBottom: `1px solid ${C.border}` }}>
           {CATEGORIES.map(cat => (
-            <button key={cat.id} aria-pressed={filter === cat.id} onClick={() => { setError(""); setParams({ view: cat.id }); }} style={{ padding: "6px 14px", borderRadius: 20, fontSize: 12, fontWeight: 500, background: filter === cat.id ? C.goldDim : "transparent", color: filter === cat.id ? C.text : C.textSub, border: `1px solid ${filter === cat.id ? C.goldDim : C.border}`, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "var(--m-font)", flexShrink: 0, transition: "all 0.12s" }}>
+            <button key={cat.id} aria-pressed={filter === cat.id} onClick={() => { setError(""); setParams({ view: cat.id }); }} style={{ minHeight: 44, padding: "6px 16px", borderRadius: 22, fontSize: 13, fontWeight: 500, background: filter === cat.id ? C.goldDim : "transparent", color: filter === cat.id ? C.text : C.textSub, border: `1px solid ${filter === cat.id ? C.goldDim : C.border}`, cursor: "pointer", whiteSpace: "nowrap", fontFamily: "var(--m-font)", flexShrink: 0, transition: "all 0.12s" }}>
               {cat.label}
             </button>
           ))}
@@ -160,7 +160,7 @@ export default function DocumentsScreen() {
           <div style={{ width: 8, height: 8, borderRadius: "50%", background: C.blue, flexShrink: 0 }} />
           <div>
             <div style={{ fontSize: 13, fontWeight: 500, color: C.text, marginBottom: 2 }}>Document uploads coming soon</div>
-            <div style={{ fontSize: 11, color: C.textSub }}>You'll be able to upload renters insurance, IDs, and other files directly here.</div>
+            <div style={{ fontSize: 12, color: C.textSub }}>You'll be able to upload renters insurance, IDs, and other files directly here.</div>
           </div>
         </div>
 

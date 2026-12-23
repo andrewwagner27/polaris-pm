@@ -527,7 +527,7 @@ export default function LandlordMessages() {
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.raised, border: `1px solid ${C.border}`, borderRadius: 7, padding: "7px 11px" }}>
               <span style={{ color: C.textMuted, fontSize: 13 }}>⌕</span>
-              <input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search tenants…"
+              <input value={search} onChange={e => setSearch(e.target.value)} aria-label="Search tenants" placeholder="Search tenants…"
                 style={{ flex: 1, border: "none", outline: "none", fontSize: 12, fontFamily: "var(--m-font)", background: "transparent", color: C.text }} />
             </div>
           </div>
@@ -567,14 +567,14 @@ export default function LandlordMessages() {
                     <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
                       <div style={{ position: "relative" }}>
                         <div style={{ width: 34, height: 34, borderRadius: "50%", background: `${t.accentColor}22`, border: `1px solid ${t.accentColor}44`, color: t.accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight:600, flexShrink: 0 }}>{t.initials}</div>
-                        {unread > 0 && <div style={{ position: "absolute", top: -2, right: -2, width: 16, height: 16, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 9, fontWeight:600, display: "flex", alignItems: "center", justifyContent: "center", border: `2px solid ${C.surface}` }}>{unread}</div>}
+                        {unread > 0 && <div style={{ position: "absolute", top: -2, right: -2, width: 16, height: 16, borderRadius: "50%", background: C.red, color: "#fff", fontSize: 11, fontWeight:600, display: "flex", alignItems: "center", justifyContent: "center", border: `2px solid ${C.surface}` }}>{unread}</div>}
                       </div>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: unread > 0 ? 700 : 500, color: C.text }}>{t.name}</div>
                         <div style={{ fontSize: 11, color: C.textMuted }}>{t.property_name} · Unit {t.unit_number}{t.archived ? " · Past tenant" : ""}</div>
                       </div>
                     </div>
-                    <div style={{ fontSize: 10, color: C.textMuted, flexShrink: 0 }}>
+                    <div style={{ fontSize: 11, color: C.textMuted, flexShrink: 0 }}>
                       {last ? new Date(last.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : ""}
                     </div>
                   </div>
@@ -583,7 +583,7 @@ export default function LandlordMessages() {
                       {last ? (last.sender_id === null ? `🤖 ${last.body}` : last.body) : t.user_id ? "No messages yet" : "⏳ Invite pending"}
                     </div>
                     {last && last.recipient_id === landlordId && !last.read && last.sender_id !== null && last.sender_id !== landlordId && (
-                      <span style={{ fontSize: 9, fontWeight:600, color: C.amber, background: "rgba(240,164,48,0.15)", border: `1px solid rgba(240,164,48,0.3)`, borderRadius: 3, padding: "1px 4px", flexShrink: 0, whiteSpace: "nowrap" }}>REPLY</span>
+                      <span style={{ fontSize: 11, fontWeight:600, color: C.amber, background: "rgba(240,164,48,0.15)", border: `1px solid rgba(240,164,48,0.3)`, borderRadius: 3, padding: "1px 4px", flexShrink: 0, whiteSpace: "nowrap" }}>REPLY</span>
                     )}
                   </div>
                   {active && <div style={{ position: "absolute", right: 0, top: 0, bottom: 0, width: 2, background: C.gold, borderRadius: 1 }} />}
@@ -609,8 +609,8 @@ export default function LandlordMessages() {
                   <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{activeTenant.name} <span style={{ fontSize: 12, fontWeight: 400, color: C.textSub }}>· Unit {activeTenant.unit_number}</span></div>
                   <div style={{ fontSize: 12, color: C.textMuted, display: "flex", alignItems: "center", gap: 6 }}>
                     {activeTenant.property_name}{household && ` · Household of ${activeTenant.members.length}`}{!activeTenant.user_id && " · ⏳ Invite pending"}{activeTenant.user_id && activeTenant.pendingInvites > 0 && ` · ${activeTenant.pendingInvites} invite pending`}
-                    {lastMsgFromTenant && <span style={{ fontSize: 10, fontWeight: 600, color: C.amber, background: "rgba(240,164,48,0.12)", border: `1px solid rgba(240,164,48,0.25)`, borderRadius: 4, padding: "1px 6px" }}>Awaiting reply</span>}
-                    {lastMsgFromAI && <span style={{ fontSize: 10, fontWeight: 600, color: C.blue, background: "rgba(74,154,232,0.08)", border: `1px solid rgba(74,154,232,0.2)`, borderRadius: 4, padding: "1px 6px" }}>AI replied</span>}
+                    {lastMsgFromTenant && <span style={{ fontSize: 11, fontWeight: 600, color: C.amber, background: "rgba(240,164,48,0.12)", border: `1px solid rgba(240,164,48,0.25)`, borderRadius: 4, padding: "1px 6px" }}>Awaiting reply</span>}
+                    {lastMsgFromAI && <span style={{ fontSize: 11, fontWeight: 600, color: C.blue, background: "rgba(74,154,232,0.08)", border: `1px solid rgba(74,154,232,0.2)`, borderRadius: 4, padding: "1px 6px" }}>AI replied</span>}
                   </div>
                 </div>
               </div>
@@ -646,11 +646,11 @@ export default function LandlordMessages() {
                 return (
                   <div key={item.id}>
                     {(fromTenant && household) && (
-                      <div style={{ fontSize: 10, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>{author.name}</div>
+                      <div style={{ fontSize: 11, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>{author.name}</div>
                     )}
                     {/* Agent name label above AI messages */}
                     {isAI && item.agent_name && (
-                      <div style={{ fontSize: 10, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>
+                      <div style={{ fontSize: 11, color: C.textSub, marginBottom: 3, paddingLeft: 34, fontWeight: 500 }}>
                         {item.agent_name} · <span style={{ color: C.textMuted }}>AI</span>
                       </div>
                     )}
@@ -659,27 +659,27 @@ export default function LandlordMessages() {
                         isAI && item.agent_photo
                           ? <img src={item.agent_photo} alt={item.agent_name || "AI"} style={{ width: 26, height: 26, borderRadius: "50%", objectFit: "cover", flexShrink: 0, border: `1px solid ${C.border}` }} />
                           : isAI
-                            ? <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${C.blue}22`, border: `1px solid ${C.blue}44`, color: C.blue, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight:600, flexShrink: 0 }}>AI</div>
-                            : <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${(author || activeTenant).accentColor}22`, border: `1px solid ${(author || activeTenant).accentColor}44`, color: (author || activeTenant).accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight:600, flexShrink: 0 }}>{(author || activeTenant).initials}</div>
+                            ? <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${C.blue}22`, border: `1px solid ${C.blue}44`, color: C.blue, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight:600, flexShrink: 0 }}>AI</div>
+                            : <div style={{ width: 26, height: 26, borderRadius: "50%", background: `${(author || activeTenant).accentColor}22`, border: `1px solid ${(author || activeTenant).accentColor}44`, color: (author || activeTenant).accentColor, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight:600, flexShrink: 0 }}>{(author || activeTenant).initials}</div>
                       )}
                       <div style={{ maxWidth: "65%", padding: "10px 14px", borderRadius: fromMe ? "14px 4px 14px 14px" : "4px 14px 14px 14px", background: fromMe ? "rgba(201,169,110,0.18)" : isAI ? `${C.blue}14` : C.surface, border: fromMe ? `1px solid ${C.gold}44` : isAI ? `1px solid ${C.blue}33` : `1px solid ${C.border}`, fontSize: 13, color: C.text, lineHeight: 1.5 }}>
                         {item.body}
                       </div>
                       {fromMe && (
-                        <span style={{ fontSize: 10, color: item.read ? C.blue : C.textMuted, alignSelf: "flex-end", marginBottom: 2, flexShrink: 0 }} title={item.read ? "Read" : "Sent"}>
+                        <span style={{ fontSize: 11, color: item.read ? C.blue : C.textMuted, alignSelf: "flex-end", marginBottom: 2, flexShrink: 0 }} title={item.read ? "Read" : "Sent"}>
                           {item.read ? "✓✓" : "✓"}
                         </span>
                       )}
                     </div>
-                    <div style={{ fontSize: 10, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
+                    <div style={{ fontSize: 11, color: C.textMuted, textAlign: fromMe ? "right" : "left", marginBottom: 4, paddingLeft: fromMe ? 0 : 34, display: "flex", alignItems: "center", gap: 6, justifyContent: fromMe ? "flex-end" : "flex-start" }}>
                       {isAI && <span style={{ color: C.blue, marginRight: 2 }}>AI reply</span>}
-                      {item.source === "sms" && <span style={{ fontSize: 10, color: C.textMuted }}>
+                      {item.source === "sms" && <span style={{ fontSize: 11, color: C.textMuted }}>
                         {fromTenant ? "SMS" : ["disabled","opted_out"].includes(item.sms_delivery_status) ? "In-app only" : "SMS " + (item.sms_delivery_status || "pending")}
                       </span>}
                       {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
                       {integrityColumnsReady && item.legal_hold && (
-                        <span title="Legal hold — deletion blocked" style={{ fontSize: 9, fontWeight: 600, color: C.red, background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
+                        <span title="Legal hold — deletion blocked" style={{ fontSize: 11, fontWeight: 600, color: C.red, background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
                       )}
                       {integrityColumnsReady && (
                         <button
@@ -687,7 +687,7 @@ export default function LandlordMessages() {
                           title={item.legal_hold ? "Release legal hold" : "Place legal hold"}
                           disabled={holdToggles[item.id] === "pending"}
                           onClick={() => handleToggleLegalHold(item.id, item.legal_hold)}
-                          style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 10, color: item.legal_hold ? C.red : C.textMuted, padding: "0 2px", opacity: holdToggles[item.id] === "pending" ? 0.4 : 0.6, lineHeight: 1 }}
+                          style={{ background: "transparent", border: "none", cursor: "pointer", fontSize: 11, color: item.legal_hold ? C.red : C.textMuted, padding: "0 2px", opacity: holdToggles[item.id] === "pending" ? 0.4 : 0.6, lineHeight: 1 }}
                         >
                           {item.legal_hold ? "🔒" : "🔓"}
                         </button>

@@ -70,10 +70,11 @@ export const TENANT_CSS = `
   .td button:focus-visible,.td a:focus-visible{outline:2px solid ${C.focus};outline-offset:2px;border-radius:8px;}
   @media (max-width:1023px){
     .td{padding-bottom:24px;} .td-grid{gap:14px;} .td-4,.td-5,.td-7{grid-column:span 12;}
+    .td-tel{display:inline-flex;align-items:center;gap:6px;min-height:44px;}
     .td-btn,.td-back,.td-menu button,.td-tab,.td-link,.td-copy,button.td-stat{min-height:44px;} .td-more{width:44px;}
   }
   @media (max-width:600px){
-    .td-card{padding:18px;} .td-who{flex-basis:100%;gap:12px;} .td-actions{width:100%;} .td-actions .td-btn:not(.td-more){flex:1;}
+    .td-card{padding:18px;} .td-who{flex-basis:100%;gap:12px;} .td-actions{width:100%;} .td-actions .td-btn:not(.td-more){flex:1;padding:0 8px;min-width:0;}
     .td-facts{grid-template-columns:1fr 1fr;} .td-contact{flex-direction:column;gap:0;} .td-strip{gap:0 20px;}
   }
   @media (prefers-reduced-motion:reduce){.td *{transition:none!important;animation:none!important;}}
@@ -304,7 +305,7 @@ export function TenantOverview({ tenant, unit, property, people, unfinished, bal
         {tenant.emergency_contact_name || phone
           ? <Rows rows={[
               ["Name", displayName(tenant.emergency_contact_name) || "—"],
-              ["Phone", phone && <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${phone}`}>{phone}<Phone size={14} aria-hidden="true"/></a>],
+              ["Phone", phone && <a className="td-tel" href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${phone}`}>{phone}<Phone size={14} aria-hidden="true"/></a>],
               ["Relationship", tenant.emergency_contact_relationship || "—"],
             ]}/>
           : <p className="td-note" style={{ marginTop: 14 }}>No emergency contact provided yet.</p>}

@@ -22,7 +22,7 @@ function NotifyBadge({ log }) {
   const smsText = smsStatusText(log);
   return (
     <span data-notify-status={log.raw_openai_response?.notify?.status || "none"} title={err || undefined}
-      style={{ fontSize: 10, fontWeight:600, color: st.color, padding: "2px 6px", background: `${st.color}18`, borderRadius: 4, whiteSpace: "nowrap" }}>
+      style={{ fontSize: 11, fontWeight:600, color: st.color, padding: "2px 6px", background: `${st.color}18`, borderRadius: 4, whiteSpace: "nowrap" }}>
       ✉ {st.label}{smsText ? ` · ${smsText}` : ""}
     </span>
   );
@@ -520,7 +520,7 @@ export default function LandlordAgentCenter() {
             { key: "matrix",    label: "Escalation Matrix" },
           ].map((t) => (
             <button key={t.key} className="agent-tab-btn" onClick={() => setTab(t.key)} style={{
-              padding: "10px 18px", background: "transparent", border: "none", whiteSpace: "nowrap",
+              minHeight: 44, padding: "10px 18px", background: "transparent", border: "none", whiteSpace: "nowrap",
               borderBottom: `2px solid ${tab === t.key ? C.gold : "transparent"}`,
               color: tab === t.key ? C.gold : C.textSub,
               fontSize: 13, fontWeight: tab === t.key ? 600 : 400,
@@ -535,7 +535,7 @@ export default function LandlordAgentCenter() {
             <div style={{ display: "flex", gap: 6, marginBottom: 16, flexWrap: "wrap" }}>
               {FILTERS.filter(([v]) => agentTables || (v !== "UNRESOLVED" && v !== "RESOLVED")).map(([val, lbl]) => (
                 <button key={val} onClick={() => setFilter(val)} style={{
-                  padding: "6px 14px", borderRadius: 20, fontSize: 12, cursor: "pointer", minHeight: 32,
+                  padding: "6px 14px", borderRadius: 22, fontSize: 13, cursor: "pointer", minHeight: 44,
                   fontFamily: "var(--m-font)", fontWeight: filter === val ? 600 : 400,
                   background: filter === val ? `${C.gold}18` : C.raised,
                   border: `1px solid ${filter === val ? C.goldDim : C.border}`,
@@ -585,12 +585,12 @@ export default function LandlordAgentCenter() {
                         <Badge action={isOverridden ? log.manager_override_action : log.action_taken} />
                         <NotifyBadge log={log} />
                         {x.escalation && agentTables && (
-                          <span style={{ fontSize: 10, fontWeight:600, padding: "2px 6px", borderRadius: 4, color: x.state.resolved ? C.green : C.amber, background: x.state.resolved ? `${C.green}18` : `${C.amber}18` }}>
+                          <span style={{ fontSize: 11, fontWeight:600, padding: "2px 6px", borderRadius: 4, color: x.state.resolved ? C.green : C.amber, background: x.state.resolved ? `${C.green}18` : `${C.amber}18` }}>
                             {x.state.resolved ? "✓ Resolved" : "● Unresolved"}
                           </span>
                         )}
                         {isOverridden && (
-                          <span style={{ fontSize: 10, color: C.gold, fontWeight: 600, padding: "2px 6px", background: `${C.gold}15`, borderRadius: 4 }}>✏ Overridden</span>
+                          <span style={{ fontSize: 11, color: C.gold, fontWeight: 600, padding: "2px 6px", background: `${C.gold}15`, borderRadius: 4 }}>✏ Overridden</span>
                         )}
                       </div>
                     </div>

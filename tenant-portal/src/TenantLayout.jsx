@@ -171,8 +171,9 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
 
         {notice && <div style={{ flexShrink:0 }}>{notice}</div>}
 
-        {/* Content */}
-        <div data-page-scroll className="m-app-scroll m-fit-col" style={{ minWidth:0, paddingBottom: fit ? 0 : 16 }}>{children}</div>
+        {/* Content. The key and the empty first slot match the wide layout below, so turning a phone keeps the page as it
+            is: typed text, an open payment window (screens-release4.test.mjs). */}
+        <div key="page" data-page-scroll className="m-app-scroll m-fit-col" style={{ minWidth:0, paddingBottom: fit ? 0 : 16 }}>{null}{children}</div>
 
         {/* Bottom nav */}
         <nav aria-label="Main navigation" style={{ position:"fixed", height:"var(--m-bar-space)", bottom:0, left:0, right:0, background:C.surface, borderTop:`1px solid ${C.border}`, display:"flex", zIndex:50, paddingBottom:"env(safe-area-inset-bottom)", boxShadow:"0 -1px 8px rgba(0,0,0,0.06)" }}>
@@ -185,10 +186,10 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
                 style={{ flex:1, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", padding:"10px 2px 12px", background:"none", border:"none", cursor:"pointer", fontFamily:"var(--m-font)", position:"relative", minWidth:0, WebkitTapHighlightColor:"transparent" }}>
                 {active && <div style={{ position:"absolute", top:0, left:"50%", transform:"translateX(-50%)", width:28, height:2, background:C.gold, borderRadius:"0 0 2px 2px" }} />}
                 <div style={{ position:"relative", marginBottom:4 }}>
-                  {badge > 0 && <span style={{ position:"absolute", top:-4, right:-6, background:C.red, color:"#fff", borderRadius:10, fontSize:9, fontWeight:600, padding:"1px 4px", minWidth:14, textAlign:"center", zIndex:1 }}>{badge}</span>}
+                  {badge > 0 && <span style={{ position:"absolute", top:-4, right:-6, background:C.red, color:"#fff", borderRadius:10, fontSize:12, fontWeight:600, padding:"1px 4px", minWidth:14, textAlign:"center", zIndex:1 }}>{badge}</span>}
                   <NavIcon d={item.icon} active={active} />
                 </div>
-                <span style={{ fontSize:10, color:active ? C.gold : C.textMuted, fontWeight:active ? 600 : 400, whiteSpace:"nowrap" }}>{shortLabel}</span>
+                <span style={{ fontSize:12, color:active ? C.gold : C.textMuted, fontWeight:active ? 600 : 400, whiteSpace:"nowrap" }}>{shortLabel}</span>
               </button>
             );
           })}
@@ -230,7 +231,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
                 <NavIcon d={item.icon} active={active} />
                 <span style={{ fontSize:13, fontWeight:active ? 600 : 400, color:active ? C.gold : C.textSub, flex:1 }}>{item.label}</span>
                 {badge > 0 && (
-                  <span style={{ background:C.red, color:"#fff", fontSize:10, fontWeight:600, padding:"2px 6px", borderRadius:8, minWidth:18, textAlign:"center" }}>{badge}</span>
+                  <span style={{ background:C.red, color:"#fff", fontSize:12, fontWeight:600, padding:"2px 6px", borderRadius:8, minWidth:18, textAlign:"center" }}>{badge}</span>
                 )}
               </button>
             );
@@ -261,7 +262,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
             <div style={{ width:34, height:34, borderRadius:"50%", background:C.goldBg, border:`1px solid ${C.goldDim}`, color:C.gold, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:600, flexShrink:0 }}>{initials}</div>
             <div style={{ flex:1, minWidth:0 }}>
               <div style={{ fontSize:13, fontWeight:500, color:C.text, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{tenantName}</div>
-              <div style={{ fontSize:11, color:C.textMuted }}>Tenant</div>
+              <div style={{ fontSize:12, color:C.textMuted }}>Tenant</div>
             </div>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke={C.textMuted} strokeWidth="2" strokeLinecap="round"
               style={{ transform:showPopover ? "rotate(180deg)" : "none", transition:"transform 0.15s", flexShrink:0 }}>
@@ -272,7 +273,7 @@ function Shell({ children, tenantName = "Tenant", unreadMessages }) {
       </div>
 
       {/* Content */}
-      <div className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip" }}>{notice && <div style={{ flexShrink:0 }}>{notice}</div>}{children}</div>
+      <div key="page" className="m-fit-col" style={{ flex:1, minWidth:0, overflowX:"clip" }}>{notice && <div style={{ flexShrink:0 }}>{notice}</div>}{children}</div>
     </div>
   );
 }

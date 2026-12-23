@@ -54,7 +54,7 @@ const ROOM_LABELS = {
 function Badge({ status }) {
   const cfg = STATUS[status];
   if (!cfg) return null;
-  return <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color,whiteSpace:"nowrap" }}>{cfg.label}</span>;
+  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color,whiteSpace:"nowrap" }}>{cfg.label}</span>;
 }
 
 
@@ -244,7 +244,7 @@ function InsuranceCard({ tenant }) {
               </div>
             </div>
           </div>
-          <span style={{ fontSize:10,fontWeight:600,padding:"3px 10px",borderRadius:5,background:cfg.bg,color:cfg.color,flexShrink:0 }}>{cfg.label}</span>
+          <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:5,background:cfg.bg,color:cfg.color,flexShrink:0 }}>{cfg.label}</span>
         </div>
         {url&&<a href={url} target="_blank" rel="noreferrer" style={{ display:"inline-block",marginTop:12,fontSize:12,color:C.blue,textDecoration:"none" }}>View policy document →</a>}
         {(status==="missing"||status==="expired"||status==="expiring")&&(
@@ -400,7 +400,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
                   <TD bold>
                     {c.category}
                     {isCoTenantCharge&&chargeHolder&&(
-                      <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>Lease charge · {chargeHolder}</div>
+                      <div style={{ fontSize:11,color:C.textMuted,marginTop:2 }}>Lease charge · {chargeHolder}</div>
                     )}
                   </TD>
                   <TD bold>${parseFloat(c.amount||0).toLocaleString("en-US",{minimumFractionDigits:2})}/mo</TD>
@@ -550,7 +550,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
             <div style={{ height:4,background:C.raised,borderRadius:2,overflow:"hidden",marginBottom:4 }}>
               <div style={{ height:"100%",width:`${progress}%`,background:daysLeft&&daysLeft<=30?C.red:daysLeft&&daysLeft<=90?C.amber:C.gold,borderRadius:2,transition:"width 0.3s" }}/>
             </div>
-            <div style={{ display:"flex",justifyContent:"space-between",fontSize:10,color:C.textMuted }}>
+            <div style={{ display:"flex",justifyContent:"space-between",fontSize:11,color:C.textMuted }}>
               <span>{progress}% through lease</span>
               {daysLeft!==null&&daysLeft>0&&<span>{daysLeft} days remaining</span>}
             </div>
@@ -895,18 +895,18 @@ function TenantDetail({ id }) {
                           <TD>
                             {p.category||"—"}
                             {p.tenant_id && p.tenant_id!==id && (
-                              <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>
+                              <div style={{ fontSize:11,color:C.textMuted,marginTop:2 }}>
                                 Paid by {coTenants.find(c=>c.id===p.tenant_id)?.name || "co-tenant"} · shared lease
                               </div>
                             )}
                           </TD>
                           <TD right bold>
                             {fmtCents(gross)}
-                            {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
+                            {refunded[p.id]>0&&<div style={{ fontSize:11,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
                           </TD>
                           <TD right muted={!isStripe}>
                             {feeCents != null
-                              ? <span style={{ color:C.textSub }}>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span>
+                              ? <span style={{ color:C.textSub }}>{fmtCents(feeCents)} <span style={{ fontSize:11,color:C.textMuted }}>(5%)</span></span>
                               : <span style={{ color:C.textMuted,fontSize:12 }}>—</span>}
                           </TD>
                           <TD right bold={proceeds != null}>
@@ -914,7 +914,7 @@ function TenantDetail({ id }) {
                               ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span>
                               : <span style={{ color:C.textMuted,fontSize:12 }} title="Offline payment — full amount goes to landlord">—</span>}
                           </TD>
-                          <TD>{p.voided_at?<span style={{ fontSize:10,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
+                          <TD>{p.voided_at?<span style={{ fontSize:11,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
                           <TD>{paymentChannel(p)}</TD>
                           <TD><PaymentActions payment={p} refundedCents={refunded[p.id]||0} onDone={fetchAll}/></TD>
                         </tr>
