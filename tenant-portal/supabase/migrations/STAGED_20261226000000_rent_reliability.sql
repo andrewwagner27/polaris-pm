@@ -207,8 +207,9 @@ begin
   v_tenant := r.tenant_id;
   if unsettled_rent_cents(v_tenant, r.lease_id, a2_today()) > 0 then raise exception 'A payment for this home is still on its way. Wait until it clears.'; end if;
   for c in select t.* from tenant_charges t where t.voided_at is null and (t.schedule_id = p_schedule
-              or (t.source = 'manual' and t.lease_id is not distinct from r.lease_id and a2_cat(t.category) = 'rent' and exists (select 1 from tenant_charges o   -- one this function entered before
-                  where o.schedule_id = p_schedule and o.period = t.period and o.amount_cents = t.amount_cents and o.void_reason like 'Due date corrected:%')))
+              or (t.source = 'manual' and t.lease_id is not distinct from r.lease_id and a2_cat(t.category) = 'rent' and exists (select 1 from tenant_charges o   -- the month's rent, entered by hand in place of the schedule's charge: here before, or when parking was folded in
+                  where o.schedule_id = p_schedule and o.period = t.period and o.voided_at is not null
+                    and (t.amount_cents = round(r.amount * 100) or (o.amount_cents = t.amount_cents and o.void_reason like 'Due date corrected:%')))))
             and t.period >= to_char(p_from, 'YYYY-MM')
             and t.due_date <> to_date(t.period || '-01', 'YYYY-MM-DD') + p_day - 1 order by t.period loop
     if exists (select 1 from a2_applications(greatest(c.charge_date, a2_today()), null) a where a.charge_id = c.id and a.amount_cents <> 0) then raise exception 'Rent for % already has a payment or credit on it.', c.period; end if;
