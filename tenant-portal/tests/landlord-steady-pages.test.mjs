@@ -41,3 +41,9 @@ test("landlord pages load a few at a time, and a failure doesn't stop the rest",
   await runPreloads("landlord", {}, { delay: 0, lanes: 3 }).done;
   assert.deepEqual([most, ran], [3, 7]);
 });
+
+test("Settings stacks on phones instead of scrolling sideways", () => {
+  const s = read("LandlordSettings.jsx");
+  assert.match(s, /@media \(max-width: 767px\) \{\s+\.set-cols \{ grid-template-columns: minmax\(0, 1fr\)/);
+  assert.doesNotMatch(s, /<div style=\{\{ display: "grid", gridTemplateColumns: "(200px|1fr) 1fr/, "every field grid can stack");
+});

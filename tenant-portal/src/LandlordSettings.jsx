@@ -72,7 +72,7 @@ function Card({ children }) {
 
 function CardHeader({ title, sub, action }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
+    <div className="set-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "16px 20px", borderBottom: `1px solid ${C.border}` }}>
       <div>
         <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{title}</div>
         {sub && <div style={{ fontSize: 12, color: C.textSub, marginTop: 2 }}>{sub}</div>}
@@ -125,7 +125,7 @@ function VendorModal({ vendor, properties, onClose, onSaved }) {
           {error && <div style={{ background: "rgba(224,85,85,0.1)", color: C.red, fontSize: 12, padding: "10px 12px", borderRadius: 7, marginBottom: 16, border: `1px solid rgba(224,85,85,0.2)` }}>{error}</div>}
 
           <div style={{ marginBottom: 14 }}><FieldLabel>Vendor / company name *</FieldLabel><Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Mike's Plumbing" /></div>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+          <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
             <div><FieldLabel>Phone</FieldLabel><Input value={form.phone} onChange={e => update("phone", e.target.value)} placeholder="(614) 555-0101" /></div>
             <div><FieldLabel>Email</FieldLabel><Input type="email" value={form.email} onChange={e => update("email", e.target.value)} placeholder="mike@plumbing.com" /></div>
           </div>
@@ -203,7 +203,7 @@ function VendorsSection() {
 
   return (
     <>
-      <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 16 }}>
+      <div className="set-row" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", marginBottom: 16 }}>
         <div>
           <div style={{ fontSize: 14, fontWeight: 600, color: C.text, marginBottom: 2 }}>Vendor directory</div>
           <div style={{ fontSize: 12, color: C.textSub }}>{activeCnt} active vendor{activeCnt !== 1 ? "s" : ""} across {properties.length} properties</div>
@@ -252,7 +252,7 @@ function VendorsSection() {
           {filtered.map((v, i) => {
             const cat  = TRADE_CATEGORIES.find(c => c.id === v.category);
             return (
-              <div key={v.id} style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", borderBottom: i < filtered.length - 1 ? `1px solid ${C.border}` : "none", opacity: v.active ? 1 : 0.5 }}>
+              <div key={v.id} className="set-row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 18px", borderBottom: i < filtered.length - 1 ? `1px solid ${C.border}` : "none", opacity: v.active ? 1 : 0.5 }}>
                 <div style={{ width: 40, height: 40, borderRadius: 9, background: `${C.gold}18`, border: `1px solid ${C.goldDim}`, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 18, flexShrink: 0 }}>
                   {cat?.icon || "🔧"}
                 </div>
@@ -387,7 +387,7 @@ function TeamAccessPanel() {
       {/* Owner card */}
       <Card style={{ marginBottom: 14 }}>
         <CardHeader title="Team & Access" sub="Invite property managers — assign properties, revoke access"/>
-        <div style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 20px" }}>
+        <div className="set-row" style={{ display: "flex", alignItems: "center", gap: 14, padding: "14px 20px" }}>
           <div style={{ width: 36, height: 36, borderRadius: "50%", background: `${C.gold}22`, border: `1px solid ${C.gold}44`, color: C.gold, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight: 600 }}>AW</div>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Andrew Wagner</div>
@@ -403,7 +403,7 @@ function TeamAccessPanel() {
 
         {showInviteForm && (
           <div style={{ padding: "14px 20px", borderBottom: `1px solid ${C.border}` }}>
-            <form onSubmit={sendInvite} style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
+            <form onSubmit={sendInvite} className="set-row" style={{ display: "flex", gap: 10, alignItems: "flex-end" }}>
               <div style={{ flex: 1 }}>
                 <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Manager's email address</label>
                 <input type="email" value={inviteEmail} onChange={e => setInviteEmail(e.target.value)} required placeholder="manager@example.com"
@@ -426,7 +426,7 @@ function TeamAccessPanel() {
         ) : pendingInvites.length === 0 ? (
           <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No pending invitations.</div>
         ) : pendingInvites.map((inv, i) => (
-          <div key={inv.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderBottom: i < pendingInvites.length - 1 ? `1px solid ${C.border}` : "none" }}>
+          <div key={inv.id} className="set-row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "12px 20px", borderBottom: i < pendingInvites.length - 1 ? `1px solid ${C.border}` : "none" }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, color: C.text }}>{inv.email}</div>
               <div style={{ fontSize: 11, color: C.textSub }}>Sent {new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · Expires {new Date(inv.expires_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
@@ -463,7 +463,7 @@ function TeamAccessPanel() {
           <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No active managers yet. Invite one above, then assign properties here once they accept.</div>
         ) : Object.values(byManager).map(mgr => (
           <div key={mgr.managerId} style={{ borderBottom: `1px solid ${C.border}` }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px 8px" }}>
+            <div className="set-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "12px 20px 8px" }}>
               <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{mgr.email || `Manager ${mgr.managerId.slice(0, 8)}…`}</div>
               <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <button onClick={() => { setAssigning({ managerId: mgr.managerId }); setAssignPropId(""); }}
@@ -567,7 +567,7 @@ function OwnerApprovalsPanel() {
         <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No {filterStatus === "all" ? "" : filterStatus} requests.</div>
       ) : filtered.map((item, i) => (
         <div key={item.id} style={{ borderTop: `1px solid ${C.border}`, padding: "14px 20px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+          <div className="set-row" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
             <div style={{ flex: 1 }}>
               <div style={{ fontSize: 13, fontWeight: 500, color: C.text }}>{item.title}</div>
               <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>
@@ -815,6 +815,21 @@ export default function LandlordSettings() {
         body { background: ${C.bg}; }
         .m-setting-nav-item:hover { background: ${C.raised} !important; color: ${C.text} !important; }
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
+        .set-cols { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 20px; }
+        .set-nav { display: flex; flex-direction: column; gap: 2px; }
+        .set-out { margin-top: 16px; }
+        /* Phones: the sections sit in rows above the content, fields stack, and rows with buttons wrap. */
+        @media (max-width: 767px) {
+          .set-cols { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+          .set-nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+          .set-nav > * { min-height: 44px; display: flex; align-items: center; }
+          .set-out { margin-top: 0; }
+          .set-fields { grid-template-columns: minmax(0, 1fr) !important; }
+          .set-row { flex-wrap: wrap; row-gap: 10px; }
+          .set-row > * { min-width: 0; }
+          .set-row > [style*="flex: 1"] { flex-basis: 150px !important; }   /* the name keeps room; the buttons move below */
+          .set-cols code, .set-cols pre { overflow-wrap: anywhere; }
+        }
       `}</style>
 
       <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
@@ -824,17 +839,17 @@ export default function LandlordSettings() {
           <div style={{ fontSize: 13, color: C.textSub, marginTop: 3 }}>Manage your account, texts and alerts, and integrations</div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 20 }}>
+        <div className="set-cols">
 
           {/* Nav */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+          <div className="set-nav">
             {SETTING_SECTIONS.map(section => (
               <div key={section.id} className="m-setting-nav-item"
                 style={{ padding: "9px 14px", borderRadius: 7, fontSize: 13, fontWeight: activeSection === section.id ? 500 : 400, color: activeSection === section.id ? C.gold : C.textSub, background: activeSection === section.id ? `rgba(201,169,110,0.07)` : "transparent", borderLeft: `2px solid ${activeSection === section.id ? C.gold : "transparent"}`, cursor: "pointer", transition: "all 0.12s" }}
                 onClick={() => setActiveSection(section.id)}
               >{section.label}</div>
             ))}
-            <div style={{ marginTop: 16, padding: "9px 14px", borderRadius: 7, fontSize: 13, color: C.red, cursor: "pointer", borderLeft: "2px solid transparent" }}
+            <div className="set-out" style={{ padding: "9px 14px", borderRadius: 7, fontSize: 13, color: C.red, cursor: "pointer", borderLeft: "2px solid transparent" }}
               onClick={async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/login"); }}>Sign out</div>
           </div>
 
@@ -846,11 +861,11 @@ export default function LandlordSettings() {
                 <Card>
                   <CardHeader title="Personal information" sub="Your name and contact details" action={saved && <span style={{ fontSize: 12, color: C.green, fontWeight: 600 }}>✓ Saved!</span>} />
                   <div style={{ padding: "20px" }}>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+                    <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
                       <div><FieldLabel>First name</FieldLabel><Input value={profile.firstName} onChange={e => setProfile(p => ({...p, firstName: e.target.value}))} /></div>
                       <div><FieldLabel>Last name</FieldLabel><Input value={profile.lastName} onChange={e => setProfile(p => ({...p, lastName: e.target.value}))} /></div>
                     </div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 20 }}>
+                    <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 20 }}>
                       <div><FieldLabel>Email</FieldLabel><Input type="email" value={profile.email} onChange={e => setProfile(p => ({...p, email: e.target.value}))} /></div>
                       <div><FieldLabel>Phone</FieldLabel><Input value={profile.phone} onChange={e => setProfile(p => ({...p, phone: e.target.value}))} /></div>
                     </div>
@@ -876,7 +891,7 @@ export default function LandlordSettings() {
                         {pwMsg.text}
                       </div>
                     )}
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, marginBottom: 20 }}>
+                    <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, marginBottom: 20 }}>
                       <div><FieldLabel>Current password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.current} onChange={e => setPwForm(f => ({...f, current: e.target.value}))} /></div>
                       <div><FieldLabel>New password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.newPw} onChange={e => setPwForm(f => ({...f, newPw: e.target.value}))} /></div>
                       <div><FieldLabel>Confirm new password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.confirm} onChange={e => setPwForm(f => ({...f, confirm: e.target.value}))} /></div>
@@ -892,7 +907,7 @@ export default function LandlordSettings() {
                 <CardHeader title="Company information" sub="Shown on leases, receipts, and PDF reports" action={saved && <span style={{ fontSize: 12, color: C.green, fontWeight: 600 }}>✓ Saved!</span>} />
                 <div style={{ padding: "20px" }}>
                   <div style={{ marginBottom: 14 }}><FieldLabel>Company name</FieldLabel><Input value={company.name} onChange={e => setCompany(p => ({...p, name: e.target.value}))} /></div>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
+                  <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
                     <div><FieldLabel>Business address</FieldLabel><Input value={company.address} onChange={e => setCompany(p => ({...p, address: e.target.value}))} /></div>
                     <div><FieldLabel>EIN</FieldLabel><Input value={company.ein} onChange={e => setCompany(p => ({...p, ein: e.target.value}))} placeholder="XX-XXXXXXX" /></div>
                   </div>
@@ -924,7 +939,7 @@ export default function LandlordSettings() {
                       </div>
                     )}
 
-                    <div style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 18 }}>
+                    <div className="set-row" style={{ display: "flex", alignItems: "center", gap: 16, marginBottom: 18 }}>
                       {/* Stripe logo placeholder */}
                       <div style={{ width: 48, height: 48, borderRadius: 10, background: "rgba(74,154,232,0.1)", border: `1px solid rgba(74,154,232,0.25)`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                         <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
@@ -980,7 +995,7 @@ export default function LandlordSettings() {
                     { name: "Twilio",     sub: "SMS notifications to landlord",              connected: integStatus.twilio,     color: C.amber },
                     { name: "QuickBooks", sub: "Sync income and expenses to QBO",            connected: integStatus.quickbooks, color: C.textSub },
                   ].map((integ, i, arr) => (
-                    <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: i === arr.length - 1 ? "none" : `1px solid ${C.border}` }}>
+                    <div key={i} className="set-row" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "14px 20px", borderBottom: i === arr.length - 1 ? "none" : `1px solid ${C.border}` }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                         <div style={{ width: 38, height: 38, borderRadius: 8, background: `${integ.color}18`, border: `1px solid ${integ.color}33`, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0 }}>
                           <div style={{ width: 14, height: 14, borderRadius: "50%", background: integ.color }} />
@@ -1006,7 +1021,7 @@ export default function LandlordSettings() {
                   <CardHeader title="ShowMojo — Leasing pipeline" sub="Connect ShowMojo to automatically track prospects through your leasing pipeline" />
                   <div style={{ padding: "20px" }}>
                     {/* Connection status badge — reflects a live API test via server-side key */}
-                    <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, padding: "12px 16px", borderRadius: 10, background: smConnected ? "rgba(93,187,99,0.07)" : C.raised, border: `1px solid ${smConnected ? "rgba(93,187,99,0.2)" : C.border}` }}>
+                    <div className="set-row" style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20, padding: "12px 16px", borderRadius: 10, background: smConnected ? "rgba(93,187,99,0.07)" : C.raised, border: `1px solid ${smConnected ? "rgba(93,187,99,0.2)" : C.border}` }}>
                       <div style={{ width: 10, height: 10, borderRadius: "50%", background: smVerifying ? C.amber : smConnected ? C.green : C.textMuted, flexShrink: 0 }} />
                       <div style={{ flex: 1 }}>
                         <div style={{ fontSize: 13, fontWeight: 600, color: smVerifying ? C.amber : smConnected ? C.green : C.textSub }}>
