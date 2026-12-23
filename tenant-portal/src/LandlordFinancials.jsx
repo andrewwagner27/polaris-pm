@@ -1156,7 +1156,7 @@ export default function LandlordFinancials() {
         {recordFor&&(
           <RecordPaymentModal tenants={recordFor.tenants||tenants} initialTenant={recordFor.tenantId} initialLines={recordFor.lines} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>
         )}
-        {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
+        {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ minHeight:44,background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
       </div></div>
     </LandlordLayout>
   );

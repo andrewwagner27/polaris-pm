@@ -51,7 +51,7 @@ export const PAGE_CSS = `
   .pg-empty{padding:36px 20px;text-align:center;font-size:14px;color:${C.textSub};}
   .pg-notes{margin:0;padding:14px 18px;border-top:1px solid ${C.hairline};font-size:12.5px;line-height:1.55;color:${C.textMuted};} .pg-notes p{margin:0 0 4px;}
   @media (min-width:1100px){.pg-stick,.pg-stick .pg-tablewrap{overflow:clip;} .pg-stick .pg-table th{position:sticky;top:var(--th-top);z-index:2;}}
-  @media (max-width:1024px){.pg :is(.pg-btn,.pg-select select,.pg-date,.pg-search,.pg-link){min-height:44px;} .pg-seg button{min-height:40px;}}
+  @media (max-width:1024px){.pg :is(.pg-btn,.pg-select select,.pg-date,.pg-search),.pg-link{min-height:44px;} .pg-seg button{min-height:44px;} .pg-tab{min-width:44px;}}
   @media (max-width:900px){.pg-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;} .pg-kpi:last-child:nth-child(odd){grid-column:1/-1;}}
   @media (max-width:720px){
     .pg-alert{flex-wrap:nowrap;}
