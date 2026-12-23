@@ -293,10 +293,10 @@ function VendorsSection() {
 
 // ── Team & Access Panel ───────────────────────────────────────────────────
 function TeamAccessPanel() {
-  const [invitations, setInvitations]   = useState([]);
-  const [assignments, setAssignments]   = useState([]);
-  const [properties, setProperties]     = useState([]);
-  const [loading, setLoading]           = useState(true);
+  const [invitations, setInvitations]   = usePageState("l.team.invitations", []);
+  const [assignments, setAssignments]   = usePageState("l.team.assignments", []);
+  const [properties, setProperties]     = usePageState("l.team.properties", []);
+  const [loading, setLoading]           = usePageLoading("l.team");
   const [showInviteForm, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail]   = useState("");
   const [inviting, setInviting]         = useState(false);
@@ -422,7 +422,7 @@ function TeamAccessPanel() {
         )}
 
         {loading ? (
-          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+          <div className="m-late" style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
         ) : pendingInvites.length === 0 ? (
           <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No pending invitations.</div>
         ) : pendingInvites.map((inv, i) => (
@@ -458,7 +458,7 @@ function TeamAccessPanel() {
       <Card>
         <CardHeader title="Managers & Assignments" sub="Assign or remove property access for each manager"/>
         {loading ? (
-          <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+          <div className="m-late" style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
         ) : Object.keys(byManager).length === 0 ? (
           <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No active managers yet. Invite one above, then assign properties here once they accept.</div>
         ) : Object.values(byManager).map(mgr => (
@@ -502,8 +502,8 @@ function TeamAccessPanel() {
 
 // ── Owner approval resolution panel ──────────────────────────────────────
 function OwnerApprovalsPanel() {
-  const [items, setItems]         = useState([]);
-  const [loading, setLoading]     = useState(true);
+  const [items, setItems]         = usePageState("l.approvals.items", []);
+  const [loading, setLoading]     = usePageLoading("l.approvals");
   const [resolving, setResolving] = useState(null); // { id, decision: '' }
   const [noteText, setNoteText]   = useState("");
   const [saving, setSaving]       = useState(false);
@@ -562,7 +562,7 @@ function OwnerApprovalsPanel() {
       </div>
 
       {loading ? (
-        <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
+        <div className="m-late" style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>Loading…</div>
       ) : filtered.length === 0 ? (
         <div style={{ padding: "16px 20px", fontSize: 13, color: C.textSub }}>No {filterStatus === "all" ? "" : filterStatus} requests.</div>
       ) : filtered.map((item, i) => (
@@ -817,7 +817,7 @@ export default function LandlordSettings() {
         ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-thumb { background: ${C.border}; border-radius: 2px; }
       `}</style>
 
-      <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)", padding: "28px 32px 48px" }}>
+      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
 
         <div style={{ marginBottom: 28 }}>
           <div style={{ fontFamily: "var(--m-font)", fontSize:"var(--m-fs-title)", fontWeight: 600, color: C.text }}>Settings</div>

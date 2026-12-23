@@ -20,6 +20,14 @@ export function seedPage(key, values, born) {
   store.set(`${key}:loaded`, true);
 }
 
+// Load a page's data in the background and keep it for the first visit. load() → { name: value }, saved as "<key>.<name>".
+export async function preloadPage(key, load) {
+  if (store.has(`${key}:loaded`)) return;
+  const born = epoch;
+  const values = await load();
+  if (values) seedPage(key, Object.fromEntries(Object.entries(values).map(([k, v]) => [`${key}.${k}`, v])), born);
+}
+
 // useState whose value survives leaving and re-opening the page.
 export function usePageState(key, initial) {
   const [born] = useState(pageEpoch);

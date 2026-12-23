@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { supabase } from "./supabase";
-import { usePageState, usePageLoading } from "./lib/pageState";
+import { usePageState, usePageLoading, preloadPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import LandlordLayout from "./LandlordLayout";
 import { notifyStatusLabel, notifyError, isEscalationRow, smsStatusText } from "./lib/notifyStatus";
 import { classifyEscalation } from "./lib/escalationReason";
@@ -343,6 +344,41 @@ const LOG_COLUMNS = `
 
 const missingTable = (error) => Boolean(error) && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message || ""));
 
+async function loadAgent() {
+  const [{ data: logsData, error: logsError }, { data: rulesData }] = await Promise.all([
+    supabase.from("ai_routing_logs").select(LOG_COLUMNS).order("created_at", { ascending: false }).limit(100),
+    supabase.from("ai_routing_rules").select("*").order("created_at", { ascending: false }),
+  ]);
+  if (logsError) console.error("Agent Center logs error:", logsError);
+  const l = logsData || [];
+
+  // The actual conversation: tenant messages by id, and AI replies in the same period for the same tenants.
+  const ids = [...new Set(l.map((x) => x.message_id).filter(Boolean))];
+  const tenantIds = [...new Set(l.map((x) => x.tenant_id).filter(Boolean))];
+  const oldest = l.length ? new Date(new Date(l[l.length - 1].created_at).getTime() - 3600e3).toISOString() : null;
+  const [msgRes, aiRes, evRes, kRes] = await Promise.all([
+    ids.length ? supabase.from("messages").select("id, tenant_id, sender_id, body, created_at").in("id", ids) : Promise.resolve({ data: [] }),
+    tenantIds.length && oldest
+      ? supabase.from("messages").select("id, tenant_id, sender_id, body, created_at").in("tenant_id", tenantIds).is("sender_id", null).gte("created_at", oldest).order("created_at", { ascending: true }).limit(1000)
+      : Promise.resolve({ data: [] }),
+    l.length ? supabase.from("agent_escalation_events").select("id, routing_log_id, event, note, knowledge_id, created_at").in("routing_log_id", l.map((x) => x.id)).order("created_at", { ascending: true }) : Promise.resolve({ data: [] }),
+    supabase.from("agent_knowledge").select("*").order("approved_at", { ascending: false }).limit(500),
+  ]);
+  return {
+    failed: !!logsError,
+    agentTables: !missingTable(evRes.error) && !missingTable(kRes.error),
+    conversations: attachConversation(l, msgRes.data || [], aiRes.data || []),
+    events: evRes.data || [],
+    knowledge: kRes.data || [],
+    logs: l,
+    rules: rulesData || [],
+  };
+}
+registerPreload("landlord", () => preloadPage("l.agent", async () => {
+  const { failed, ...d } = await loadAgent();
+  return failed ? null : d;
+}));
+
 export default function LandlordAgentCenter() {
   const [logs, setLogs]       = usePageState("l.agent.logs", []);
   const [rules, setRules]     = usePageState("l.agent.rules", []);
@@ -361,31 +397,14 @@ export default function LandlordAgentCenter() {
   const loadData = useCallback(async () => {
     setLoading(true);
     setLoadError("");
-    const [{ data: logsData, error: logsError }, { data: rulesData }] = await Promise.all([
-      supabase.from("ai_routing_logs").select(LOG_COLUMNS).order("created_at", { ascending: false }).limit(100),
-      supabase.from("ai_routing_rules").select("*").order("created_at", { ascending: false }),
-    ]);
-    if (logsError) { console.error("Agent Center logs error:", logsError); setLoadError("Could not load agent activity."); }
-    const l = logsData || [];
-
-    // The actual conversation: tenant messages by id, and AI replies in the same period for the same tenants.
-    const ids = [...new Set(l.map((x) => x.message_id).filter(Boolean))];
-    const tenantIds = [...new Set(l.map((x) => x.tenant_id).filter(Boolean))];
-    const oldest = l.length ? new Date(new Date(l[l.length - 1].created_at).getTime() - 3600e3).toISOString() : null;
-    const [msgRes, aiRes, evRes, kRes] = await Promise.all([
-      ids.length ? supabase.from("messages").select("id, tenant_id, sender_id, body, created_at").in("id", ids) : Promise.resolve({ data: [] }),
-      tenantIds.length && oldest
-        ? supabase.from("messages").select("id, tenant_id, sender_id, body, created_at").in("tenant_id", tenantIds).is("sender_id", null).gte("created_at", oldest).order("created_at", { ascending: true }).limit(1000)
-        : Promise.resolve({ data: [] }),
-      l.length ? supabase.from("agent_escalation_events").select("id, routing_log_id, event, note, knowledge_id, created_at").in("routing_log_id", l.map((x) => x.id)).order("created_at", { ascending: true }) : Promise.resolve({ data: [] }),
-      supabase.from("agent_knowledge").select("*").order("approved_at", { ascending: false }).limit(500),
-    ]);
-    setAgentTables(!missingTable(evRes.error) && !missingTable(kRes.error));
-    setConversations(attachConversation(l, msgRes.data || [], aiRes.data || []));
-    setEvents(evRes.data || []);
-    setKnowledge(kRes.data || []);
-    setLogs(l);
-    setRules(rulesData || []);
+    const d = await loadAgent();
+    if (d.failed) setLoadError("Could not load agent activity.");
+    setAgentTables(d.agentTables);
+    setConversations(d.conversations);
+    setEvents(d.events);
+    setKnowledge(d.knowledge);
+    setLogs(d.logs);
+    setRules(d.rules);
     setLoading(false);
   }, []);
 
@@ -456,12 +475,11 @@ export default function LandlordAgentCenter() {
         @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
         .agent-tab-btn:hover { background: ${C.raised} !important; }
         .agent-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 24px; }
-        .agent-page { padding: 28px 28px 48px; }
         @media (min-width: 900px) { .agent-grid { grid-template-columns: 1fr 1fr; } .agent-grid > :nth-child(n+3) { grid-column: 1 / -1; } }
-        @media (max-width: 640px) { .agent-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .agent-page { padding: 18px 12px 40px; } }
+        @media (max-width: 640px) { .agent-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       `}</style>
 
-      <div className="agent-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
+      <div className="l-page" style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)" }}>
 
         {/* ── Header ── */}
         <div style={{ marginBottom: 24 }}>
@@ -531,7 +549,7 @@ export default function LandlordAgentCenter() {
             {loadError && <div role="alert" style={{ fontSize: 12, color: C.red, marginBottom: 12 }}>{loadError}</div>}
 
             {loading ? (
-              <div style={{ textAlign: "center", padding: "48px 0", color: C.textSub, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+              <div className="m-late" style={{ textAlign: "center", padding: "48px 0", color: C.textSub, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
                 <Spinner /> Loading agent activity…
               </div>
             ) : shown.length === 0 ? (
@@ -630,7 +648,7 @@ export default function LandlordAgentCenter() {
             </div>
 
             {loading ? (
-              <div style={{ textAlign: "center", padding: "32px 0", color: C.textSub, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
+              <div className="m-late" style={{ textAlign: "center", padding: "32px 0", color: C.textSub, fontSize: 13, display: "flex", alignItems: "center", justifyContent: "center", gap: 10 }}>
                 <Spinner /> Loading rules…
               </div>
             ) : (

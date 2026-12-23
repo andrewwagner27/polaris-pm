@@ -4,6 +4,8 @@
 import { useState, useEffect, useCallback } from "react";
 import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
+import { usePageState, usePageLoading, preloadPage } from "./lib/pageState";
+import { registerPreload } from "./lib/preload";
 import { PrimaryBtn, GhostBtn } from "./ui/Button";
 import { todayNY, parseDollarsToCents, fmtCents } from "./lib/accounting";
 import { BILL_KINDS, FREQUENCIES, kindLabel, frequencyLabel, billRowFromForm, dueStatus, coverageStatus, fmtDate } from "./lib/propertyBills";
@@ -157,18 +159,24 @@ function BillCard({ bill, history, today, onPay, onEdit, onArchive }) {
   );
 }
 
+const readBills = () => Promise.all([
+  supabase.from("property_bills").select("*").is("archived_at", null).order("next_due"),
+  supabase.from("properties").select("id, name").order("name"),
+  supabase.from("property_bill_payments").select("id, bill_id, due_date, paid_on, amount_cents").order("paid_on", { ascending: false }),
+]);
+registerPreload("landlord", () => preloadPage("l.bills", async () => {
+  const [b, p, h] = await readBills();
+  return b.error || p.error || h.error ? null : { bills: b.data || [], properties: p.data || [], payments: h.data || [] };
+}));
+
 export default function LandlordBills() {
   const today = todayNY();
-  const [bills, setBills] = useState([]), [properties, setProperties] = useState([]), [payments, setPayments] = useState([]);
-  const [loading, setLoading] = useState(true), [error, setError] = useState(""), [notInstalled, setNotInstalled] = useState(false);
+  const [bills, setBills] = usePageState("l.bills.bills", []), [properties, setProperties] = usePageState("l.bills.properties", []), [payments, setPayments] = usePageState("l.bills.payments", []);
+  const [loading, setLoading] = usePageLoading("l.bills"), [error, setError] = useState(""), [notInstalled, setNotInstalled] = useState(false);
   const [editing, setEditing] = useState(null), [paying, setPaying] = useState(null);
 
   const load = useCallback(async () => {
-    const [b, p, h] = await Promise.all([
-      supabase.from("property_bills").select("*").is("archived_at", null).order("next_due"),
-      supabase.from("properties").select("id, name").order("name"),
-      supabase.from("property_bill_payments").select("id, bill_id, due_date, paid_on, amount_cents").order("paid_on", { ascending: false }),
-    ]);
+    const [b, p, h] = await readBills();
     if (b.error) {
       if (["42P01", "PGRST205"].includes(b.error.code)) setNotInstalled(true); else setError(b.error.message);
     } else { setBills(b.data || []); setNotInstalled(false); setError(""); }
@@ -190,7 +198,7 @@ export default function LandlordBills() {
 
   return (
     <LandlordLayout>
-      <div style={{ padding: "24px 28px 32px", maxWidth: 900 }}>
+      <div className="l-page">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20, flexWrap: "wrap", gap: 12 }}>
           <div>
             <h1 style={{ margin: 0, fontSize: "var(--m-fs-title)", fontWeight: 600, color: C.text }}>Insurance &amp; taxes</h1>
@@ -201,7 +209,7 @@ export default function LandlordBills() {
           {!notInstalled && <PrimaryBtn onClick={() => setEditing({})}>+ Add</PrimaryBtn>}
         </div>
         {error && <div role="alert" style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 8, border: `1px solid ${C.border}`, color: C.red, fontSize: 13 }}>{error}</div>}
-        {loading ? <div style={{ color: C.textMuted, fontSize: 14, padding: 32, textAlign: "center" }}>Loading…</div>
+        {loading ? <div className="m-late" style={{ color: C.textMuted, fontSize: 14, padding: 32, textAlign: "center" }}>Loading…</div>
           : notInstalled ? <div style={{ color: C.textSub, fontSize: 14, padding: 24, border: `1px dashed ${C.border}`, borderRadius: 10 }}>Insurance &amp; taxes isn't switched on yet.</div>
           : !bills.length ? <div style={{ color: C.textSub, fontSize: 14, padding: 24, border: `1px dashed ${C.border}`, borderRadius: 10 }}>Nothing tracked yet. Add your building insurance and property tax to get reminders before they're due.</div>
           : byProperty.map(({ p, list }) => (

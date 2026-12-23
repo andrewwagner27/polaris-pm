@@ -139,11 +139,11 @@ const initialsOf = (name) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 const CSS = `
-  .ov{max-width:1440px;margin:0 auto;padding:12px 32px 40px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;color:${C.text};font-variant-numeric:tabular-nums;}
-  /* Big monitors: the 1440px layout grows with the screen instead of leaving most of it empty. */
-  @media (min-width:2000px){.ov{zoom:1.2;}}
-  @media (min-width:2400px){.ov{zoom:1.4;}}
-  @media (min-width:2800px){.ov{zoom:1.6;}}
+  .ov{--z:1;padding:calc(var(--l-top) / var(--z)) calc(var(--l-x) / var(--z)) 40px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;color:${C.text};font-variant-numeric:tabular-nums;}
+  /* Big monitors: everything grows with the screen. The page's edges stay where every other page has them. */
+  @media (min-width:2000px){.ov{--z:1.2;zoom:1.2;}}
+  @media (min-width:2400px){.ov{--z:1.4;zoom:1.4;}}
+  @media (min-width:2800px){.ov{--z:1.6;zoom:1.6;}}
   .ov-hide{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
   .ov-card{background:${C.surface};border-radius:16px;box-shadow:${C.shadow};min-width:0;}
   .ov-title{font-size:14px;font-weight:600;color:${C.text};}
@@ -194,7 +194,7 @@ const CSS = `
   }
   @media (pointer:coarse){.ov-btn{min-height:44px;}}
   @media (max-width:1023px){
-    .ov{padding:8px 16px 24px;gap:14px;}
+    .ov{padding-bottom:24px;gap:14px;}
     .ov-4,.ov-5,.ov-7{grid-column:span 12;}
     .ov-kpi{height:160px;} .ov-feed{min-height:0;} .ov-btn{min-height:44px;}
   }

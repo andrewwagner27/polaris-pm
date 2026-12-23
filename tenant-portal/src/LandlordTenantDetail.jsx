@@ -334,7 +334,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
         <div>
           <div style={{ fontSize:13,fontWeight:600,color:C.text }}>Recurring Charges</div>
           <div style={{ fontSize:12,color:C.textSub,marginTop:2 }}>
-            {loading?"Loading…":`${charges.length} active · $${totalMonthly.toLocaleString("en-US",{minimumFractionDigits:2})}/mo`}
+            {loading?<span className="m-late">Loading…</span>:`${charges.length} active · $${totalMonthly.toLocaleString("en-US",{minimumFractionDigits:2})}/mo`}
           </div>
         </div>
         <PrimaryBtn onClick={()=>setShowAdd(v=>!v)}>
@@ -376,7 +376,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
 
       <div style={{ background:C.surface,boxShadow:C.shadow,borderRadius:16,overflow:"hidden" }}>
         {loading?(
-          <div style={{ padding:24,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading charges…</div>
+          <div className="m-late" style={{ padding:24,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading charges…</div>
         ):charges.length===0?(
           <div style={{ padding:32,textAlign:"center",color:C.textSub,fontSize:13 }}>
             No recurring charges yet.{" "}
@@ -775,7 +775,7 @@ function TenantDetail({ id }) {
   if (loading && !tenant) return (
     <LandlordLayout>
       <style>{`@keyframes m-shimmer{0%{opacity:.3}50%{opacity:.6}100%{opacity:.3}}`}</style>
-      <div className="m-page" style={{ maxWidth:900 }}>
+      <div className="m-page">
         <div style={{ height:28,width:220,borderRadius:6,background:C.surface,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:10 }}/>
         <div style={{ height:14,width:140,borderRadius:4,background:C.surface,animation:"m-shimmer 1.5s ease-in-out infinite",marginBottom:32,animationDelay:".1s" }}/>
         {[1,2,3,4].map(i=>(

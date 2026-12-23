@@ -229,7 +229,14 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
       <style>{`
         
         body{background:${C.bg};}
-        .l-shell{min-height:100vh;min-height:100dvh;}
+        /* Every page starts at the same place: --l-x in from the menu (level with the header's text) and --l-top below the
+           header. The scrollbar's space is always kept, so short and long pages line up too. */
+        .l-shell{min-height:100vh;min-height:100dvh;--l-x:32px;--l-top:20px;}
+        .l-shell .l-page,.l-shell .m-page{max-width:none;padding:var(--l-top) var(--l-x) 48px!important;}
+        /* A wait shorter than this shows nothing, instead of flashing a placeholder. */
+        .l-main :is(.m-late,.ov-skel,[style*="m-shimmer"]){animation:l-late .2s ease-out .4s both!important;}
+        @keyframes l-late{from{opacity:0;}to{opacity:1;}}
+        @media (min-width:1024px){html{scrollbar-gutter:stable;}}
         .m-fit .l-side{height:100%!important;min-height:0!important;}
         .l-side{width:${pinned ? 200 : 64}px;flex-shrink:0;position:sticky;top:0;height:100vh;z-index:96;transition:width .18s ease;}
         .l-rail{position:absolute;inset:0 auto 0 0;width:64px;display:flex;flex-direction:column;background:${C.rail};overflow:hidden auto;scrollbar-width:none;transition:width .18s ease,box-shadow .18s ease;}
@@ -281,9 +288,10 @@ function Shell({ children, openMaintenance = 0, unreadMessages = 0 }) {
         .l-bottom{display:none;}
         .l-content{flex:1;min-width:0;display:flex;flex-direction:column;}
         /* Big monitors: the menu and top bar grow with the Overview. */
-        @media (min-width:2400px){ .l-side,.l-header{zoom:1.3;} .l-side{height:calc(100vh / 1.3);} }
+        @media (min-width:2400px){ .l-shell{--l-x:41.6px;} .l-side,.l-header{zoom:1.3;} .l-side{height:calc(100vh / 1.3);} }
         @media (pointer:coarse){ .l-nav{min-height:44px;} .l-search,.l-quick,.l-scope{min-height:44px;} .l-scope select{min-height:42px;} }
         @media (max-width:1023px){
+          .l-shell{--l-x:16px;--l-top:12px;}
           .l-shell{flex-direction:column;position:fixed;inset:0;min-height:0;overflow:hidden;padding-bottom:var(--m-bar-space);}
           .l-content{min-height:0;}
           .l-side{display:none!important;}

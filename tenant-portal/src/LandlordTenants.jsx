@@ -504,7 +504,7 @@ export default function LandlordTenants() {
         <div style={{ display:"flex",alignItems:"flex-start",justifyContent:"space-between",marginBottom:18,flexWrap:"wrap",gap:12 }}>
           <div>
             <h1 style={{ fontFamily:"var(--m-font)",fontSize:"clamp(22px, 4vw, 28px)",fontWeight:600,margin:0 }}>Tenants</h1>
-            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{loading?"Loading…":`${activeGroups.length} active lease${activeGroups.length===1?"":"s"} · ${selectedName}`}</div>
+            <div style={{ fontSize:13,color:C.textSub,marginTop:3 }}>{loading?<span className="m-late">Loading…</span>:`${activeGroups.length} active lease${activeGroups.length===1?"":"s"} · ${selectedName}`}</div>
           </div>
           <PrimaryBtn onClick={()=>setShowAdd(true)}>+ Add tenant</PrimaryBtn>
         </div>

@@ -93,9 +93,22 @@ let cacheEpoch = 0;   // bumped when the caches are emptied, so a late response 
 // Fill a screen's cache ahead of its first visit (lib/preload.js).
 export async function preloadScoped(baseKey, loader, propertyId) {
   const key = scopeKey(baseKey, propertyId), born = cacheEpoch;
-  if (cache.has(key)) return;
-  const data = await loader(propertyId);
+  if (cache.has(key)) return cache.get(key);
+  const data = await firstLoad(key, () => loader(propertyId));
   if (born === cacheEpoch && !cache.has(key)) cache.set(key, data);
+  return data;
+}
+// A screen opened while its background load is still running (or the other way round) waits for that one instead of
+// asking for everything twice. Only for a first load: a reload always asks again.
+const pending = new Map();
+function firstLoad(key, start) {
+  if (!pending.has(key)) {
+    const p = start();
+    const done = () => { if (pending.get(key) === p) pending.delete(key); };
+    pending.set(key, p);
+    p.then(done, done);
+  }
+  return pending.get(key);
 }
 export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
   const { selectedPropertyId } = usePropertyScope();
@@ -106,11 +119,11 @@ export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
   const loaderRef = useRef(loader);
   useEffect(() => { loaderRef.current = loader; });
 
-  const run = useCallback(async (k, pid) => {
+  const run = useCallback(async (k, pid, first = false) => {
     const mine = gate.current.take();
     setState((s) => ({ key: k, data: cache.has(k) ? cache.get(k) : (s.key === k ? s.data : initial), loading: true, error: null }));
     try {
-      const data = await loaderRef.current(pid);
+      const data = await (first && !cache.has(k) ? firstLoad(k, () => loaderRef.current(pid)) : loaderRef.current(pid));
       if (!gate.current.isCurrent(mine)) return;                 // a newer scope/request superseded this one
       cache.set(k, data);
       setState({ key: k, data, loading: false, error: null });
@@ -120,7 +133,7 @@ export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
     }
   }, [initial]);
 
-  useEffect(() => { run(key, selectedPropertyId); }, [key, selectedPropertyId, run]);
+  useEffect(() => { run(key, selectedPropertyId, true); }, [key, selectedPropertyId, run]);
 
   // Never hand back another scope's data while the new scope loads (no flash of the wrong property).
   const data = state.key === key ? state.data : (cache.has(key) ? cache.get(key) : initial);
@@ -128,4 +141,4 @@ export function useScopedLoad(baseKey, loader, { initial = null } = {}) {
            reload: () => run(key, selectedPropertyId), propertyId: selectedPropertyId, key };
 }
 
-export function clearScopedCache() { cache.clear(); cacheEpoch += 1; }
+export function clearScopedCache() { cache.clear(); pending.clear(); cacheEpoch += 1; }

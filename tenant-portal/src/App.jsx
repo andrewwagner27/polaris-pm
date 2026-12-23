@@ -103,7 +103,7 @@ function LandlordPreload() {
   const { selectedPropertyId, loading } = usePropertyScope();
   useEffect(() => {
     if (loading) return undefined;
-    const p = runPreloads("landlord", { propertyId: selectedPropertyId });
+    const p = runPreloads("landlord", { propertyId: selectedPropertyId }, { delay: 200, lanes: 5 });
     return p.stop;
   }, [selectedPropertyId, loading]);
   return null;

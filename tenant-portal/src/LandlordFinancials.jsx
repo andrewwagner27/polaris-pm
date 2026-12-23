@@ -4,7 +4,7 @@ import { supabase } from "./supabase";
 import LandlordLayout from "./LandlordLayout";
 import { EXPENSE_CATEGORIES, paidAtFromDate, paymentCents, paymentAmountConflict, expenseRowFromForm, expenseStatus, fmtCents, todayNY, paymentChannel, isCollected, netPaymentCents, refundsByPayment, receiptLinesFromForm, centsToDecimal } from "./lib/accounting";
 import Receivables from "./Receivables";
-import RentRequests from "./RentRequests";
+import RentRequests, { preloadRequests } from "./RentRequests";
 import { scheduleEnded, shortMonth } from "./lib/rentRequests";
 import Collections from "./Collections";
 import OwnerCash from "./OwnerCash";
@@ -884,7 +884,7 @@ function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, o
 // Everything on Financials for one scope (ALL or a property id), passed explicitly; RLS decides what is readable.
 // Payments and tenants are scoped through their unit's property; expenses carry their own property id; recurring charges
 // follow their tenant.
-registerPreload("landlord", ({ propertyId }) => preloadScoped("financials", loadFinancials, propertyId));
+registerPreload("landlord", async ({ propertyId }) => preloadRequests(propertyId, await preloadScoped("financials", loadFinancials, propertyId)), { first: true });   // the longest one, so it starts early
 async function loadFinancials(propertyId) {
   const scoped = propertyId !== ALL;
   let tq   = supabase.from("tenants").select(`*, units${scoped ? "!inner" : ""}(property_id)`);
@@ -916,7 +916,7 @@ export default function LandlordFinancials() {
   const { tenantId: paramTenantId } = useParams();
   const navigate = useNavigate();
   const { selectedName, isAll } = usePropertyScope();
-  const { data, loading: loadingAny, error, reload: fetchAll } = useScopedLoad("financials", loadFinancials);
+  const { data, loading: loadingAny, error, reload: fetchAll, propertyId } = useScopedLoad("financials", loadFinancials);
   const loading = loadingAny && !data;
   const tenants = data?.tenants || [], units = data?.units || [], properties = data?.properties || [];
   const payments = data?.payments || [], recurringCharges = data?.recurringCharges || [], expenses = data?.expenses || [], refunds = data?.refunds || [];
@@ -1135,10 +1135,10 @@ export default function LandlordFinancials() {
         )}
 
         {loading?(
-          <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
+          <div className="m-late" style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>Loading…</div>
         ):activeTab==="requests"?(
           ledger ? (
-            <RentRequests tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} schedules={data.recurringCharges} tenantId={tenantFilter}
+            <RentRequests key={propertyId} scope={propertyId} tenants={data.tenants} units={data.units} payments={data.payments} leaseByTenant={data.balances.leaseByTenant} schedules={data.recurringCharges} tenantId={tenantFilter}
               onRecordPayment={r=>setRecordFor({ tenantId:r.members.length===1?r.members[0].id:"", tenants:r.members, lines:[{ category:r.category, amount:centsToDecimal(r.openCents-r.processingCents) }] })}/>
           ) : (
             <div style={{ padding:40,textAlign:"center",color:C.textSub,fontSize:13 }}>{balances.mode==="inactive"?"Receivables aren't active, so there are no requests yet.":"Requests couldn't load. Refresh the page to try again."}</div>
