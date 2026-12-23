@@ -74,6 +74,31 @@ describe("settling an unconfirmed payment from Stripe's records", () => {
   const settle = (s, o = {}) => settleSubmission(s, { db, stripeGet, now: NOW, log: quiet, ...o });
   beforeEach(() => { slots = [slot()]; payments = []; stripeList = []; listError = false; });
 
+  // Found with Stripe's test mode on 2026-12-23: while Stripe is still creating a payment it briefly lists it as waiting.
+  // A roommate pressing Pay in that second cancelled it, and the first tenant had already been told it was submitted.
+  test("a payment Stripe is still creating is never cancelled by someone else's request", async () => {
+    const made = (secondsAgo) => Math.floor(NOW / 1000) - secondsAgo;
+    for (const status of ["requires_confirmation", "requires_action", "requires_payment_method"]) {
+      slots = [slot()]; let cancelled = 0; const stripeCancel = async (id) => { cancelled++; return { ...pi({ id }), status: "canceled" }; };
+      stripeList = [pi({ status, created: made(2), metadata: { tenant_id: "t1", payment_token: slots[0].id } })];
+      assert.equal((await settle(slots[0], { stripeCancel })).state, "unresolved", status); assert.equal(cancelled, 0); assert.equal(slots[0].status, "pending");
+      stripeList[0].created = made(16 * 60);   // nobody can still be working on it: free the home
+      assert.equal((await settle(slots[0], { stripeCancel })).state, "no_debit", status); assert.equal(cancelled, 1);
+    }
+  });
+  test("a second attempt sent moments ago also protects an older payment", async () => {
+    slots = [slot({ sent_at: new Date(NOW - 3000).toISOString() })]; let cancelled = 0;
+    stripeList = [pi({ status: "requires_confirmation", metadata: { tenant_id: "t1", payment_token: slots[0].id } })];
+    assert.equal((await settle(slots[0], { stripeCancel: async () => { cancelled++; return pi({ status: "canceled" }); } })).state, "unresolved"); assert.equal(cancelled, 0);
+  });
+  test("a payment cancelled at Stripe stops counting as on its way; one Modus never recorded is ignored", async () => {
+    const ev = { type: "payment_intent.canceled", created: Math.floor(NOW / 1000), data: { object: pi({ status: "canceled" }) } };
+    payments = [{ id: "p1", status: "pending", stripe_payment_intent_id: "pi_1" }];
+    assert.equal((await applyStripePaymentEvent(ev, { db, stripeGet, log: quiet })).action, "failed"); assert.equal(payments[0].status, "failed");
+    payments = []; assert.equal((await applyStripePaymentEvent(ev, { db, stripeGet, log: quiet })).action, "ignored");
+    payments = [{ id: "p1", status: "paid", stripe_payment_intent_id: "pi_1" }]; await applyStripePaymentEvent(ev, { db, stripeGet, log: quiet }); assert.equal(payments[0].status, "paid");
+  });
+
   test("found: recorded once with the fee, home and owner account Stripe has, and the slot closes", async () => {
     stripeList = [pi()]; assert.equal((await settle(slots[0])).state, "recorded"); await settle(slots[0]);
     assert.equal(payments.length, 1); assert.deepEqual([payments[0].amount_cents, payments[0].platform_fee_cents, payments[0].lease_id, payments[0].owner_stripe_account, payments[0].status], [50000, 2500, "l1", "acct_1", "pending"]);

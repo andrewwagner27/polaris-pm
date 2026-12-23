@@ -78,7 +78,13 @@ export async function settleSubmission(slot, { db, stripeGet, stripeCancel = nul
     let { pi, ambiguous } = await findIntent(slot, { db, stripeGet });
     if (ambiguous) return unresolved(ambiguous);
 
-    if (pi && WAITING.has(pi.status) && stripeCancel) pi = await stripeCancel(pi.id);
+    if (pi && WAITING.has(pi.status)) {
+      // Stripe lists a payment as waiting for a moment while it is still creating it. Cancelling then would undo a
+      // payment its tenant is being told went through, so one is only cancelled when no request can still be running.
+      const lastTouched = Math.max((pi.created || 0) * 1000, new Date(slot.sent_at || slot.created_at).getTime());
+      if (now - lastTouched < NEVER_SENT_MS) return { ...unresolved("Stripe is still working on it"), payment_intent_id: pi.id };
+      if (stripeCancel) pi = await stripeCancel(pi.id);
+    }
     if (pi && ["processing", "succeeded"].includes(pi.status)) {
       await recordIntent(pi, { db, leaseId: slot.lease_id });
       await close(slot, { status: "committed", stripe_payment_intent_id: pi.id, resolution: "found_in_stripe" }, db);

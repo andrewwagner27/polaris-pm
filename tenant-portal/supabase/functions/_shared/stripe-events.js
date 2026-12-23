@@ -18,6 +18,7 @@
 export const STRIPE_PAYMENT_EVENTS = [
   "payment_intent.succeeded",
   "payment_intent.payment_failed",
+  "payment_intent.canceled",
   "charge.refunded",
   "refund.created",
   "refund.updated",
@@ -138,6 +139,8 @@ async function markFailed(event, { db, log }) {
   // Only a payment still in progress can fail. A failed attempt delivered after a later success must not undo it.
   const { data: current, error: readError } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
   if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
+  // Modus cancels payments it never recorded (the bank needed verification), so there is nothing to wait for.
+  if (!current && event.type === "payment_intent.canceled") return { action: "ignored", reason: "canceled before it was recorded", paymentIntentId: pi.id };
   if (!current) return unrecorded(pi, "payment_failed", db);
   if (String(current.status).toLowerCase() !== "pending") {
     log.error(`[stripe-events] ignored payment_failed for ${pi.id}: payment is ${current.status}`);
@@ -349,6 +352,7 @@ export async function applyStripePaymentEvent(event, deps) {
   switch (event?.type) {
     case "payment_intent.succeeded":      return markSucceeded(event, ctx);
     case "payment_intent.payment_failed": return markFailed(event, ctx);
+    case "payment_intent.canceled":       return markFailed(event, ctx);   // no debit will happen
     case "charge.refunded":
     case "refund.created":
     case "refund.updated":

@@ -39,10 +39,13 @@ async function postJson(url, body, headers = {}) {
   return { res, data };
 }
 
-// Pre-PIN check: is this link valid, and what job is it for? Returns { valid, title }.
+// Pre-PIN check: is this link valid, and what job is it for? Returns { valid, title }. Throws when Modus couldn't
+// check, so a server or connection problem is never shown as an expired link.
 export async function vendorPreview(token) {
   const { res, data } = await postJson("/api/vendor-ticket", { action: "preview", token });
-  return res.ok ? data : { valid: false };
+  if (res.ok) return data;
+  if ([400, 404, 410].includes(res.status)) return { valid: false };
+  throw new Error(`Link check failed (${res.status})`);
 }
 
 // Verifies the PIN server-side and stores the returned session.

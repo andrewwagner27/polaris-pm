@@ -24,6 +24,7 @@ import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { assessLateFees } from "./_lib/lateFees.js";
 import { reconcileOpenPayments } from "./_lib/paymentReconcile.js";
+import { morningChecks } from "./_lib/morningChecks.js";
 import { sendRentReminders, missedReminderEmail } from "./_lib/rentReminder.js";
 import { recordRun, jobProblems } from "./_lib/jobRuns.js";
 import { compareWithStripe } from "./_lib/stripeCompare.js";
@@ -62,6 +63,7 @@ async function handleDailyRecap(req, res) {
     await sendPropertyBillReminders({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
     problems.push(...await jobProblems(supabaseAdmin, "daily-recap"));
     problems.push(...(await compareWithStripe({ db: supabaseAdmin, secretKey: process.env.STRIPE_SECRET_KEY })).lines);
+    problems.push(...await morningChecks({ db: supabaseAdmin }));
   }
 
   try {

@@ -51,6 +51,8 @@ export default function MoveInInspection() {
   const [done, setDone]               = useState(false);
   const fileRef = useRef();
 
+  const [loadError, setLoadError]     = useState(false);
+
   useEffect(() => { loadInspection(); }, []);
 
   async function loadInspection() {
@@ -59,13 +61,14 @@ export default function MoveInInspection() {
     if (!user) { navigate("/login"); return; }
     const { data: tenantData } = await supabase.from("tenants").select("id").eq("user_id", user.id).single();
     if (!tenantData) { setLoading(false); return; }
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("inspections")
       .select("*")
       .eq("tenant_id", tenantData.id)
       .order("created_at", { ascending: false })
       .limit(1)
-      .single();
+      .maybeSingle();
+    setLoadError(!!error);
     setInspection(data || null);
     setLoading(false);
   }
@@ -169,7 +172,14 @@ export default function MoveInInspection() {
           <div style={{ color:C.textMuted, fontSize:13, padding:40, textAlign:"center" }}>Loading…</div>
         )}
 
-        {!done && !loading && !inspection && (
+        {!done && !loading && loadError && (
+          <div role="alert" style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"32px 24px", textAlign:"center", color:C.text, fontSize:14 }}>
+            <p style={{ margin:"0 0 14px" }}>Your inspection couldn't load.</p>
+            <button type="button" onClick={loadInspection} style={{ minHeight:44, padding:"0 20px", borderRadius:8, border:`1px solid ${C.border}`, background:"transparent", color:C.text, font:"inherit", fontWeight:600, cursor:"pointer" }}>Try again</button>
+          </div>
+        )}
+
+        {!done && !loading && !loadError && !inspection && (
           <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:8, padding:"40px 24px", textAlign:"center" }}>
             <div style={{ fontSize:32, marginBottom:12 }}>📋</div>
             <div style={{ fontSize:15, fontWeight:600, color:C.text, marginBottom:8 }}>No Inspection Ready</div>

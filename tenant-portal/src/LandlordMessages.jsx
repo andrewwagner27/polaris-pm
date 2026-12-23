@@ -322,8 +322,6 @@ export default function LandlordMessages() {
 
   const [exporting, setExporting]             = useState(false);
   const [holdToggles, setHoldToggles]         = useState({});
-  // true only after a successful probe confirms the messages.legal_hold column exists in production.
-  const [integrityColumnsReady, setIntegrityColumnsReady] = useState(false);
 
   async function handleExportPDF() {
     if (!activeTenant || exporting) return;
@@ -367,13 +365,6 @@ export default function LandlordMessages() {
     setMessages(prev => prev.map(m => m.id === msgId ? { ...m, legal_hold: next } : m));
     setHoldToggles(prev => { const n = { ...prev }; delete n[msgId]; return n; });
   }
-
-  // Probe for integrity columns once at mount — hides legal-hold UI until migration 0003 is applied.
-  useEffect(() => {
-    supabase.from("messages").select("legal_hold").limit(1).then(({ error }) => {
-      if (!error) setIntegrityColumnsReady(true);
-    });
-  }, []);
 
   useEffect(() => { fetchAll(); }, []);
 
@@ -741,10 +732,10 @@ export default function LandlordMessages() {
                       </span>}
                       {privateEarlier && <span title="Not shared with the household: a private chat with the assistant, or sent before shared conversations. Only this tenant and management can see it." style={{ color: C.textMuted }}>Not shared with the household · {(tenantById.get(item.tenant_id)?.name || "this tenant").split(" ")[0]} only</span>}
                       {new Date(item.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-                      {integrityColumnsReady && item.legal_hold && (
+                      {item.legal_hold && (
                         <span title="Legal hold — deletion blocked" style={{ fontSize: 11, fontWeight: 600, color: C.red, background: "rgba(240,112,112,0.12)", border: "1px solid rgba(240,112,112,0.3)", borderRadius: 3, padding: "1px 4px" }}>HOLD</span>
                       )}
-                      {integrityColumnsReady && (
+                      {"legal_hold" in item && (   // only once the database has that column
                         <button
                           type="button"
                           title={item.legal_hold ? "Release legal hold" : "Place legal hold"}

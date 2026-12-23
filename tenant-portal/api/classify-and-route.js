@@ -29,6 +29,7 @@ import { sendEmail } from "./_lib/email.js";
 import { notifyEscalation } from "./_lib/escalationNotify.js";
 import { claimMessage, completeClaim } from "./_lib/messageClaim.js";
 import { isAiPaused } from "./_lib/aiPause.js";
+import { limitReached } from "./_lib/aiLimit.js";
 import { requiresEscalation, ESCALATION_NOTICE } from "../src/lib/aiAuthorityGuard.js";
 
 // Bounded so a slow model fails into the fallback escalation below instead of outliving the function
@@ -213,6 +214,14 @@ export default async function handler(req, res) {
   };
   try {
     if (await isAiPaused(supabase, tenant_id)) return await leaveToManagement();
+
+    // Too many answers in a short time (aiLimit.js). An emergency is always answered.
+    if (!detectEmergency(message)) {
+      if (await limitReached(supabase, { tenantId: tenant_id, userId: owner.user_id, leaseId: sourceLeaseId })) {
+        if (claim === "claimed") await completeClaim(supabase, message_id);
+        return res.status(200).json({ limited: true });
+      }
+    }
 
     // ── 1. Load tenant info ──────────────────────────────────
     const { data: tenant, error: tenantErr } = await supabase
