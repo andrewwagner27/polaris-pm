@@ -8,7 +8,7 @@
 // Same list: is_platform_payment_code() in STAGED_20261230000000_payment_problems.sql.
 export const PLATFORM_CODES = new Set(["charge_exceeds_source_limit", "charge_exceeds_transaction_limit", "charge_exceeds_weekly_limit", "account_invalid",
   "action_blocked", "anomalous_money_movement_request", "inactive_api_operation_confirmation_required", "api_key_expired", "platform_api_key_expired",
-  "secret_key_required", "capability_not_active", "idempotency_key_in_use", "livemode_mismatch", "lock_timeout", "payment_method_not_available",
+  "secret_key_required", "capability_not_active", "livemode_mismatch", "payment_method_not_available",
   "payment_method_unactivated", "platform_account_required", "rate_limit", "testmode_charges_only"]);
 export const TENANT_CODES = new Set(["insufficient_funds", "account_closed", "bank_account_closed", "bank_account_frozen", "bank_account_invalid_details", "no_account", "debit_not_authorized",
   "refer_to_customer", "account_number_invalid", "routing_number_invalid", "incorrect_account_details", "incorrect_account_holder_name", "tokenized_account_number_deactivated", "bank_ownership_changed",

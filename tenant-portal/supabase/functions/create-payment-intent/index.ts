@@ -407,7 +407,9 @@ serve(async (req) => {
         const paymentRes = await submitCharge();
         paymentStatus = paymentRes.status;
         const body = await paymentRes.json();
-        if (paymentRes.status < 500 && paymentRes.status !== 409 && body?.error?.type !== "idempotency_error") paymentIntent = body;
+        // Another copy of this request is still running at Stripe: its outcome is unknown, never a refusal.
+        const stillRunning = paymentRes.status === 409 || body?.error?.type === "idempotency_error" || ["idempotency_key_in_use", "lock_timeout"].includes(body?.error?.code);
+        if (paymentRes.status < 500 && !stillRunning) paymentIntent = body;
       } catch (err) {
         console.error("[create-payment-intent] no usable Stripe answer", paymentStatus, (err as Error).message);
       }

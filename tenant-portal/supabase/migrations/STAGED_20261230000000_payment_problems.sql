@@ -38,7 +38,7 @@ grant select on public.payment_problems to service_role;
 create or replace function public.is_platform_payment_code(p_code text) returns boolean language sql immutable set search_path to 'public' as $$
   select coalesce(p_code in ('charge_exceeds_source_limit', 'charge_exceeds_transaction_limit', 'charge_exceeds_weekly_limit', 'account_invalid',
     'action_blocked', 'anomalous_money_movement_request', 'inactive_api_operation_confirmation_required', 'api_key_expired', 'platform_api_key_expired',
-    'secret_key_required', 'capability_not_active', 'idempotency_key_in_use', 'livemode_mismatch', 'lock_timeout', 'payment_method_not_available',
+    'secret_key_required', 'capability_not_active', 'livemode_mismatch', 'payment_method_not_available',
     'payment_method_unactivated', 'platform_account_required', 'rate_limit', 'testmode_charges_only'), false);
 $$;
 

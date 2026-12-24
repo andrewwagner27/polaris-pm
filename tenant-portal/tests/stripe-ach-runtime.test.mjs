@@ -84,6 +84,7 @@ function harness(options = {}) {
         if (tries <= (options.lostAnswers || 0)) throw new Error('connection reset');
         if (tries <= (options.serverErrors || 0)) return Response.json({ error: { message: 'try again' } }, { status: 500 });
         if (options.keyMismatch) return Response.json({ error: { type: 'idempotency_error', message: 'Keys must match' } }, { status: 400 });
+        if (tries <= (options.stillRunning || 0)) return Response.json({ error: { type: 'invalid_request_error', code: options.busyCode || 'idempotency_key_in_use', message: 'in progress' } }, { status: options.busyStatus || 400 });
         if (options.stripeError) return Response.json({ error: { message: 'Bank debit was declined' } }, { status: 402 });
         return Response.json({ id: 'pi_sandbox_fixture', status: options.status || 'processing' });
       }
@@ -166,7 +167,11 @@ for (const options of [{ lostAnswers: 1 }, { lostAnswers: 2 }, { serverErrors: 2
     assert.equal(h.tokenUpdates.some(u => u.status === 'failed'), false);
   });
 }
-for (const options of [{ networkError: true }, { serverErrors: 9 }, { keyMismatch: true }]) {
+test('another copy of the same request still running at Stripe is not a refusal: ask again, one payment', async () => {
+  const h = harness({ stillRunning: 2 }); const r = await h.run();
+  assert.equal(r.status, 200); assert.equal(h.records.length, 1); assert.ok(!h.tokenUpdates.some((u) => u.status === 'failed'));
+});
+for (const options of [{ networkError: true }, { serverErrors: 9 }, { keyMismatch: true }, { stillRunning: 9 }, { stillRunning: 9, busyCode: 'lock_timeout', busyStatus: 429 }]) {
   test(`Stripe outcome still unknown ${JSON.stringify(options)}: the payment slot is kept, so a retry cannot charge twice`, async () => {
     const h = harness(options); const r = await h.run();
     assert.equal(r.status, 503); assert.match(r.body.error, /won't be charged twice/); assert.equal(h.records.length, 0);
