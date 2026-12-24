@@ -1,5 +1,7 @@
 // Tenant e-mails about an online rent payment, shared by both Stripe webhook handlers (Supabase and Vercel) so the
 // tenant gets the same message whichever one Stripe calls. Plain JS, no dependencies.
+import { PLATFORM_CODES } from "./payment-problems.js";
+
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const usd = (cents) => `$${((Number(cents) || 0) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -10,6 +12,9 @@ const COPY = {
     body: (a) => [`Your bank did not complete your payment of ${a}, so it is still due.`,
       "This can happen when the account has too little money, is closed, or can't accept bank debits. Check the account, then pay again in Modus or message your property manager."] },
 };
+
+COPY.notUs = { ...COPY.failed, body: (a) => [`Your payment of ${a} was not completed because of a problem on our side, not with your bank. The money was not collected, so the rent is still due.`,
+  "Your property manager can see this. Please message them in Modus before you pay again."] };
 
 export function paymentEmail(kind, { name, amountCents }) {
   const c = COPY[kind], amount = usd(amountCents), first = String(name || "").trim().split(/\s+/)[0] || "there";
@@ -25,10 +30,10 @@ export function paymentEmail(kind, { name, amountCents }) {
 export async function paymentNotice(result, db) {
   const kind = result?.action === "paid" ? "paid" : result?.action === "failed" ? "failed" : null;
   if (!kind || !result.paymentIntentId) return null;
-  const { data: p, error } = await db.from("payments").select("amount_cents, tenants(name, email)").eq("stripe_payment_intent_id", result.paymentIntentId).maybeSingle();
+  const { data: p, error } = await db.from("payments").select("amount_cents, failure_reason, tenants(name, email)").eq("stripe_payment_intent_id", result.paymentIntentId).maybeSingle();
   if (error) throw new Error(`payment lookup failed: ${error.message}`);
   if (!p?.tenants?.email) return null;
-  return { to: p.tenants.email, idempotencyKey: `payment-${kind}/${result.paymentIntentId}`, ...paymentEmail(kind, { name: p.tenants.name, amountCents: p.amount_cents }) };
+  return { to: p.tenants.email, idempotencyKey: `payment-${kind}/${result.paymentIntentId}`, ...paymentEmail(kind === "failed" && PLATFORM_CODES.has(p.failure_reason) ? "notUs" : kind, { name: p.tenants.name, amountCents: p.amount_cents }) };
 }
 
 // For the Supabase handler (the Vercel one uses api/_lib/email.js). Up to 3 tries with one Idempotency-Key, so a

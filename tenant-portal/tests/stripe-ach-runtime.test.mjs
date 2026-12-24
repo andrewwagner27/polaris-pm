@@ -8,6 +8,7 @@ import vm from 'node:vm';
 import { stripePublishableKey } from '../src/lib/stripeConfig.js';
 import { settleSubmission, slotAmount, unconfirmedNotice } from '../supabase/functions/_shared/payment-reconcile.js';
 import { stripeGetter } from '../supabase/functions/_shared/stripe-events.js';
+import { classifyRefusal, problemNotice, tenantWords } from '../supabase/functions/_shared/payment-problems.js';
 
 const source = readFileSync(new URL('../supabase/functions/create-payment-intent/index.ts', import.meta.url), 'utf8');
 const executable = stripTypeScriptTypes(source.replace(/^import .*;\r?\n/gm, ''));
@@ -61,7 +62,7 @@ function harness(options = {}) {
   let handler;
   const quiet = { error() {} };
   vm.runInNewContext(executable, {
-    settleSubmission: (slot, deps) => settleSubmission(slot, { ...deps, log: quiet }), slotAmount, unconfirmedNotice,
+    settleSubmission: (slot, deps) => settleSubmission(slot, { ...deps, log: quiet }), slotAmount, unconfirmedNotice, classifyRefusal, problemNotice, tenantWords,
     stripeGetter: (key) => stripeGetter(key, (url, init) => fakeFetch(url, init)),
     serve: fn => { handler = fn; }, adminClient: () => db,
     getCaller: async () => options.unauthenticated ? null : { user: { id: 'user-test' } },

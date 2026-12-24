@@ -1,6 +1,7 @@
 -- Undo STAGED_20261229000000_january_controls. Put the previous website and payment functions back first.
 -- Refuses while payments are paused: undoing it would switch online payments back on without anyone deciding to.
 begin;
+do $$ begin if to_regprocedure('public.payment_problem_history()') is not null then raise exception 'undo STAGED_20261230000000_payment_problems first'; end if; end $$;
 set local lock_timeout = '5s';
 do $$ begin if online_payments_paused() then raise exception 'Online payments are paused. Resume them first, or leave this in place.'; end if; end $$;
 drop function public.begin_payment_submission(uuid, uuid, uuid, bigint, text, text, text);

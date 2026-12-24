@@ -48,7 +48,7 @@ export async function sendRentReminders({ db, send, now = new Date(), waitMs = 5
   const month = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" }).slice(0, 7);
   const { data: tenants, error } = await twice(() => db.from("tenants").select("id, name, email, units(unit_number)").eq("status", "active").eq("archived", false), waitMs);
   if (error) throw new Error(`tenants could not be read: ${error.message}`);
-  const out = { month, sent: [], alreadySent: 0, skipped: 0, confirming: 0, missed: [] };
+  const out = { month, sent: [], alreadySent: 0, skipped: 0, confirming: 0, missed: [], held: [] };
 
   const { data: rows, error: logError } = await db.from("rent_reminder_log").select("tenant_id, status, attempts").eq("month", month);
   if (logError) console.error("[late-rent-reminder] record not available:", logError.message);   // the reminder still goes out
@@ -72,6 +72,10 @@ export async function sendRentReminders({ db, send, now = new Date(), waitMs = 5
       if (!due.ledger_active || !due.online_available || owed <= 0) { out.skipped++; continue; }
       const rentCents = owed - (Number(due.unconfirmed_cents) || 0);
       if (rentCents <= 0) { out.confirming++; continue; }
+      // Their payment was refused for a reason that may be ours, or online payments are paused: management speaks to them instead.
+      const { data: hold, error: holdError } = await db.rpc("rent_reminder_hold", { p_tenant: tenant.id });
+      if (holdError) console.error("[late-rent-reminder] hold not checked:", holdError.message);
+      else if (typeof hold === "string") { out.held.push({ name: tenant.name || "Tenant", unit: tenant.units?.unit_number || "?", why: hold }); continue; }
       if (!isValidEmail(tenant.email)) { await miss("no_email", { amount_cents: rentCents }); continue; }
       const m = reminderEmail({ name: tenant.name, rentCents, otherCents: Number(due.other_payable_cents) || 0, shared: await isShared(db, tenant.id) });
       const r = await send({ to: tenant.email, ...m, idempotencyKey: `late-rent-reminder/${month}/${tenant.id}` });
@@ -91,5 +95,14 @@ export function missedReminderEmail(missed, month) {
   const lines = missed.map((m) => `Unit ${m.unit}, ${m.name}: ${m.why}.`);
   const intro = "These tenants may still owe rent and did not get today's reminder. Please contact them today: the $50 late fee is added tomorrow, the 6th.";
   return { subject, key: `reminder-missed/${month}`, text: [intro, "", ...lines, "", APP_URL + "/landlord/financials"].join("\n"),
+    html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;font-size:15px;line-height:1.6;color:#18181B"><p>${intro}</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul><p><a href="${APP_URL}/landlord/financials">Open Money</a></p></div>` };
+}
+
+// To the owner: who was left out on purpose. Nobody is waived: the rent is still owed.
+export function heldReminderEmail(held, month) {
+  const subject = `Action needed: ${held.length} rent ${held.length === 1 ? "reminder was" : "reminders were"} held back`;
+  const lines = held.map((m) => `Unit ${m.unit}, ${m.name}: ${m.why}.`);
+  const intro = "These tenants still owe rent. They were not sent today's reminder, which says to pay online or get a late fee, because that may not be possible or fair. No late fee is added while this is open. Please message them yourself, then decide under Money.";
+  return { subject, key: `reminder-held/${month}`, text: [intro, "", ...lines, "", APP_URL + "/landlord/financials"].join("\n"),
     html: `<div style="font-family:Helvetica,Arial,sans-serif;max-width:560px;font-size:15px;line-height:1.6;color:#18181B"><p>${intro}</p><ul>${lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul><p><a href="${APP_URL}/landlord/financials">Open Money</a></p></div>` };
 }

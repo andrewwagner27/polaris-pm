@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "./supabase";
 import { C } from "./lib/landlordTheme";
-import { describeItem, itemKey } from "./lib/moneyItems";
+import { describeItem, itemKey, reasonText } from "./lib/moneyItems";
 
+const field = { display: "block", width: "100%", boxSizing: "border-box", minHeight: 44, marginTop: 6, padding: "0 12px", fontSize: 16, borderRadius: 8, border: `1px solid ${C.borderStrong}`, background: C.raised, color: C.text, fontFamily: "inherit" };
+const nyDay = (plus = 0) => new Date(Date.now() + plus * 864e5).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+const longDay = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const usd = (cents) => ((Number(cents) || 0) / 100).toLocaleString("en-US", { style: "currency", currency: "USD" });
 const when = (d) => new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const box = { background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, padding: "16px 18px", marginBottom: 20 };
@@ -21,6 +24,57 @@ function useReview() {
     .then(([i, c]) => setS({ items: i.data || [], check: c.data || null, failed: !!(i.error || c.error) })), []);
   useEffect(() => { load(); }, [load]);
   return { ...s, load, differences: s.check?.lines || [] };
+}
+
+// A refused payment: whose problem was it? Moves no money and tells nobody; it only decides when the late-fee rules apply.
+function Decide({ id, title, label = "Decide", onDone }) {
+  const [open, setOpen] = useState(false), [whose, setWhose] = useState(""), [payBy, setPayBy] = useState(nyDay(5)), [note, setNote] = useState(""), [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const save = async () => {
+    setBusy(true); setErr("");
+    const { error } = await supabase.rpc("review_payment_problem", { p_problem: id, p_decision: whose, p_pay_by: whose === "platform" ? payBy : null, p_note: note });
+    setBusy(false);
+    if (error) return setErr(error.code === "P0001" ? error.message : "That wasn't saved. Please try again.");
+    setOpen(false); setWhose(""); setNote(""); onDone();
+  };
+  const pick = (v, text) => <label style={{ display: "flex", gap: 10, alignItems: "center", minHeight: 44, fontSize: 14, color: C.text }}><input type="radio" name={`whose-${id}`} checked={whose === v} onChange={() => setWhose(v)} style={{ width: 20, height: 20, flex: "none" }}/>{text}</label>;
+  const ready = whose && note.trim().length >= 5 && (whose === "tenant" || payBy);
+  return (
+    <div style={{ marginTop: 8 }}>
+      <button type="button" aria-expanded={open} aria-label={`${label}: ${title}`} onClick={() => setOpen((o) => !o)} style={{ ...btn, background: "transparent", color: C.primary, border: `1px solid ${C.primary}` }}>{open ? "Close" : label}</button>
+      {open && (
+        <fieldset style={{ border: 0, padding: 0, margin: "10px 0 0" }}>
+          <legend style={{ fontSize: 14, fontWeight: 600, color: C.text, padding: 0 }}>Whose problem was it?</legend>
+          {pick("platform", "Ours (Modus or Stripe): give them more time")}
+          {pick("tenant", "The tenant's bank: the usual late-fee rules apply")}
+          {whose === "platform" && <label style={{ display: "block", fontSize: 13, color: C.textSub, margin: "8px 0" }}>New last day to pay<input type="date" value={payBy} min={nyDay()} max={nyDay(31)} onChange={(e) => setPayBy(e.target.value)} style={field}/></label>}
+          <label style={{ display: "block", fontSize: 13, color: C.textSub, margin: "8px 0" }}>What happened?<input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} style={field}/></label>
+          {whose === "platform" && payBy && <p style={small}>The rent is still owed. If it isn't paid by {longDay(payBy)}, the usual late fee is added the next morning. The tenant isn't told automatically.</p>}
+          {err && <p role="alert" style={{ ...small, color: C.red }}>{err}</p>}
+          <button type="button" disabled={busy || !ready} onClick={save} style={{ ...btn, marginTop: 8, border: "none", background: C.primary, color: "#fff", opacity: ready ? 1 : 0.5 }}>{busy ? "Saving…" : "Save decision"}</button>
+        </fieldset>
+      )}
+    </div>
+  );
+}
+
+const STATE = { open: "Waiting for you", decided: "Decided", paid_since: "Paid since", nothing_owed: "Nothing owed now" };
+function ProblemHistory({ version, onDone }) {
+  const [got, setGot] = useState({ rows: null, failed: false });
+  useEffect(() => { let live = true; supabase.rpc("payment_problem_history").then(({ data, error }) => { if (live) setGot({ rows: data || [], failed: !!error }); }); return () => { live = false; }; }, [version]);
+  if (got.failed) return <p role="alert" style={{ ...small, color: C.red, marginBottom: 20 }}>The record of refused payments couldn't be loaded.</p>;
+  if (!got.rows?.length) return null;
+  return (
+    <details style={box}>
+      <summary style={{ ...h2, cursor: "pointer", minHeight: 28 }}>Refused payments, last 90 days</summary>
+      {got.rows.map((r) => { const last = r.decisions?.at(-1), name = `Unit ${r.unit_number || "?"}, ${usd(r.amount_cents)}`; return (
+        <div key={r.id} style={{ borderTop: `1px solid ${C.border}`, padding: "12px 0", marginTop: 8 }}>
+          <div style={{ fontSize: 14, fontWeight: 600, color: C.text }}>{name} · {r.state === "open" && r.category === "tenant" ? "Not paid yet" : STATE[r.state]}</div>
+          <p style={{ ...small, overflowWrap: "anywhere" }}>{when(r.attempted_at)}{r.tenant_name ? `, ${r.tenant_name}` : ""}: {reasonText(r.code)}.</p>
+          {last && <p style={{ ...small, overflowWrap: "anywhere" }}>{last.decision === "platform" ? `Our problem, more time until ${longDay(last.pay_by)}` : "The tenant's bank, usual rules"}. {last.note} ({when(last.at)})</p>}
+          {r.state === "decided" && <Decide id={r.id} title={name} label="Change decision" onDone={onDone}/>}
+        </div>); })}
+    </details>
+  );
 }
 
 // Home: one line that stays until the items are dealt with.
@@ -100,8 +154,8 @@ function PauseSwitch() {
 }
 
 export default function MoneyReview() {
-  const { items, differences, check, failed, load } = useReview();
-  const n = (items?.length || 0) + differences.length;
+  const { items, differences, check, failed, load } = useReview(), [version, setVersion] = useState(0);
+  const n = (items?.length || 0) + differences.length, decided = () => { load(); setVersion((v) => v + 1); };
   return (
     <>
       {failed && <section role="alert" style={{ ...box, borderColor: `${C.red}55` }}><p style={{ ...small, color: C.red }}>The list of payments to review couldn't be loaded.</p><button type="button" onClick={load} style={{ ...btn, marginTop: 8, background: "transparent", color: C.text, border: `1px solid ${C.borderStrong}` }}>Try again</button></section>}
@@ -115,10 +169,12 @@ export default function MoneyReview() {
               <p style={small}>{d.text}{r.property_name ? ` ${r.property_name}.` : ""}</p>
               <p style={{ ...small, color: C.text }}><strong>What to do:</strong> {d.action}</p>
               {r.stripe_payment_intent_id && <a href={`https://dashboard.stripe.com/payments/${encodeURIComponent(r.stripe_payment_intent_id)}`} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", minHeight: 44, fontSize: 13, fontWeight: 600, color: C.primary }}>Open in Stripe</a>}
+              {r.problem_id && r.item !== "problem_tenant" && <Decide id={r.problem_id} title={d.title} onDone={decided}/>}
             </div>); })}
           {differences.map((l) => <p key={l} style={{ ...small, borderTop: `1px solid ${C.border}`, padding: "12px 0", overflowWrap: "anywhere" }}>{l} <span>Checked {when(check.checked_at)}.</span></p>)}
         </section>
       )}
+      <ProblemHistory version={version} onDone={decided}/>
       <Position/>
       <PauseSwitch/>
     </>

@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { adminClient, corsHeaders, getCaller, json } from "../_shared/security.ts";
 import { settleSubmission, slotAmount, unconfirmedNotice } from "../_shared/payment-reconcile.js";
 import { stripeGetter } from "../_shared/stripe-events.js";
+import { classifyRefusal, problemNotice, tenantWords } from "../_shared/payment-problems.js";
 
 const MAX_AMOUNT_CENTS = 10_000_000; // $100,000 sanity cap
 // Stripe remembers an Idempotency-Key for at least 24 hours. Past that, resending it could create a second charge.
@@ -27,6 +28,32 @@ serve(async (req) => {
   const supabase = adminClient();
   // Who hears about a payment that can't be confirmed. Known once the property has been read.
   let managementEmail: string | null = null;
+  // The payment being tried, once the caller is known to be this tenant. Used to record a refusal.
+  let trying: { tenant: string; amount: number; ref: string } | null = null;
+  // Keeps one record of a refused payment, tells the owner once, and returns what the tenant should read. Never throws.
+  const refused = async (cause: string, code: string, intentId: string | null = null): Promise<string> => {
+    let told = false;
+    try {
+      if (trying) {
+        const { data, error } = await supabase.rpc("record_payment_problem", {
+          p_ref: idempotencyKey || trying.ref, p_tenant: trying.tenant, p_amount: trying.amount, p_cause: cause, p_code: code, p_payment_intent: intentId,
+        });
+        if (error) throw new Error(error.message);
+        told = data?.recorded === true;
+        const resendKey = Deno.env.get("RESEND_API_KEY");
+        if (data?.notify && data.owner_email && resendKey) {
+          await fetch("https://api.resend.com/emails", {
+            method: "POST", signal: AbortSignal.timeout(8000),
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${resendKey}`, "Idempotency-Key": `payment-problem/${idempotencyKey || trying.ref}` },
+            body: JSON.stringify({ from: "Modus Property Management <notifications@getmodusam.com>", to: data.owner_email, ...problemNotice({ unit: data.unit, amountCents: trying.amount, cause, code }) }),
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[create-payment-intent] refusal not reported:", (err as Error).message);
+    }
+    return tenantWords(cause, code, told);
+  };
 
   try {
     const body = await req.json();
@@ -71,6 +98,8 @@ serve(async (req) => {
     if (!tenant || tenant.user_id !== caller.user.id) {
       return json(req, { error: "Not authorized for this tenant" }, 403);
     }
+
+    if (!checkOnly) trying = { tenant: tenant_id, amount: amount_cents, ref: submission_id || `${tenant_id}:${amount_cents}:${new Date().toISOString().slice(0, 13)}` };
 
     // ── What Stripe and Modus know about a payment whose answer was lost ──
     const stripeGet = stripeGetter(stripeSecretKey);
@@ -126,7 +155,8 @@ serve(async (req) => {
     // The ledger sets the amount. The client's figure must match it, so a stale screen or an edited request can't overcharge.
     if (!isPayRent) return json(req, { error: "Only rent can be paid here" }, 400);
     const { data: due, error: dueError } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant_id });
-    if (dueError || !due?.ledger_active) {
+    if (dueError) return json(req, { error: await refused("platform", "modus_error"), code: "not_submitted" }, 409);
+    if (!due?.ledger_active) {
       return json(req, { error: "Online rent payment isn't available yet. Please contact your property manager." }, 409);
     }
     // Everything due: rent plus late fees and other charges. payable_cents is rent alone (the database splits the
@@ -174,6 +204,8 @@ serve(async (req) => {
     if (!savedMethodResult.data) {
       return json(req, { error: "Payment method does not belong to this tenant" }, 403);
     }
+    // Stripe is down or refuses our key: that says nothing about the tenant's bank account.
+    if (!methodRes.ok && ![400, 402, 404].includes(methodRes.status)) return json(req, { error: await refused("platform", "stripe_unavailable"), code: "not_submitted" }, 503);
     const method = await methodRes.json();
 
     // Verify the bank account is active on Stripe: type, customer attachment,
@@ -224,6 +256,7 @@ serve(async (req) => {
     const ownerStripeAccountId = landlord?.stripe_onboarded ? landlord?.stripe_account_id : null;
     // Never collect rent that has no route to the owner.
     if (!ownerStripeAccountId) {
+      await refused("platform", "owner_account_not_ready");
       return json(req, { error: "Online rent payment isn't set up for your property yet, so nothing was charged. Please pay your property manager directly for now." }, 409);
     }
 
@@ -235,7 +268,7 @@ serve(async (req) => {
     const owner = await ownerRes.json();
     if (!ownerRes.ok || owner.id !== ownerStripeAccountId || owner.details_submitted !== true
         || owner.charges_enabled !== true || owner.payouts_enabled !== true || owner.capabilities?.transfers !== "active") {
-      return json(req, { error: "Your property manager's payment account isn't ready. Nothing was charged. Please contact them." }, 409);
+      return json(req, { error: await refused("platform", ownerRes.ok ? "owner_account_not_ready" : "stripe_unavailable"), code: "not_submitted" }, 409);
     }
 
     // 5% platform fee
@@ -256,6 +289,7 @@ serve(async (req) => {
       });
       tokenErr = beginError;
       // The owner has stopped new payments. Earlier ones are still checked and settled above and below this point.
+      if (begun?.outcome === "paused") await refused("platform", "paused");
       if (begun?.outcome === "paused") return json(req, { error: "Online payments are paused for a short time, so nothing was charged. Please try again later. If rent is due, send a message to your property manager.", code: "not_submitted" }, 503);
       const slot = begun?.slot;
       if (slot && begun.outcome === "repeat") {
@@ -294,7 +328,8 @@ serve(async (req) => {
         ...(lease_id ? { p_lease_id: lease_id } : {}),
       }));
     }
-    if (tokenErr || !tokenRows?.length) {
+    if (tokenErr) return json(req, { error: await refused("platform", "modus_error"), code: "not_submitted" }, 409);
+    if (!tokenRows?.length) {
       return json(req, { error: "Could not secure a payment slot. Please try again." }, 409);
     }
     idempotencyKey = tokenRows[0].token;
@@ -386,7 +421,8 @@ serve(async (req) => {
     }
     if (paymentStatus >= 400 || paymentIntent.error) {
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
-      return json(req, { error: paymentIntent.error?.message || "Payment could not be submitted" }, 400);
+      const why = classifyRefusal(paymentIntent.error, paymentStatus);
+      return json(req, { error: await refused(why.cause, why.code, paymentIntent.error?.payment_intent?.id || null), code: "not_submitted" }, 400);
     }
     if (!paymentIntent.id || !["processing", "succeeded"].includes(paymentIntent.status)) {
       // Waiting for the bank to be verified. Left open it could still be completed later, on top of the next attempt (F-16).
@@ -401,7 +437,8 @@ serve(async (req) => {
         }
       }
       await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
-      return json(req, { error: "Payment wasn't submitted. Your bank may need verification. Please check your saved bank account." }, 409);
+      const last = paymentIntent.last_payment_error, why = last ? classifyRefusal(last) : { cause: "tenant", code: "bank_not_verified" };
+      return json(req, { error: await refused(why.cause, why.code, paymentIntent.id || null), code: "not_submitted" }, 409);
     }
 
     // Record pending payment, once: Stripe replays the same payment intent for a repeated request, and the index enforces one row.
@@ -504,6 +541,8 @@ serve(async (req) => {
         await supabase.from("payment_idempotency_tokens").update({ status: "failed" }).eq("id", idempotencyKey);
       } catch { /* best-effort release */ }
     }
-    return json(req, { error: err.message }, 400);
+    if (!trying) return json(req, { error: err.message }, 400);
+    console.error("[create-payment-intent] failed before submitting", (err as Error).message);
+    return json(req, { error: await refused("platform", "modus_error"), code: "not_submitted" }, 503);
   }
 });

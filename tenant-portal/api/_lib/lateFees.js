@@ -13,6 +13,11 @@ const usd = (cents) => `$${(cents / 100).toLocaleString("en-US", { minimumFracti
 const day = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
 const wrap = (lines, link, label) => `<div style="font-family:Helvetica,Arial,sans-serif;max-width:540px;font-size:15px;line-height:1.6;color:#18181B">${lines.map((l) => `<p>${escapeHtml(l)}</p>`).join("")}<p><a href="${link}">${label}</a></p><p style="font-size:12px;color:#52525B">Modus Property Management</p></div>`;
 
+const REVIEW = "deferred: a refused payment needs your decision";
+const WAITING = { [REVIEW]: "Their payment was refused and may not be their fault. Decide under Money: more time, or the usual rules.",
+  "deferred: more time was given after a payment problem": "You gave them more time to pay.",
+  "deferred: online payments are paused": "Online payments are paused. The fee is looked at again the morning after you resume them." };
+
 export function lateFeesDue(now = new Date()) {
   const today = now.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   return { today, due: today >= LATE_FEES_START && Number(today.slice(8)) >= 6 };
@@ -77,9 +82,9 @@ export async function assessLateFees({ db, send, to, now = new Date() }) {
     lines.push(`${unit}${r.tenant_name || "Tenant"}: ${usd(feeCents)} added. Rent still owed: ${usd(Number(r.rent_open_cents))}.`);
   }
   if (charged.length || waiting.length) {
-    await tell(charged.length ? `Late fees added: ${charged.length}` : "Late rent: waiting on a bank payment", [
+    await tell(charged.length ? `Late fees added: ${charged.length}` : waiting.some((r) => r.outcome === REVIEW) ? "Action needed: a late fee is waiting for your decision" : "Late rent: no fees added yet", [
       ...lines,
-      ...waiting.map((r) => `${r.tenant_name || "Tenant"}: no fee yet. A bank payment for this rent is still processing.`),
+      ...waiting.map((r) => `${r.tenant_name || "Tenant"}: no fee yet. ${WAITING[r.outcome] || "A bank payment for this rent is still processing."}`),
       ...(notTold.length ? [`Not e-mailed, please tell them yourself: ${notTold.join("; ")}.`] : []),
       ...(charged.length ? ["To waive a fee, open the tenant's ledger in Modus and void it. It will not be added again. A payment made outside Modus counts only once you record it."] : []),
     ], `late-fees/${today}`);

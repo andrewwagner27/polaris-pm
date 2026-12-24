@@ -25,7 +25,7 @@ import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { assessLateFees } from "./_lib/lateFees.js";
 import { reconcileOpenPayments } from "./_lib/paymentReconcile.js";
 import { morningChecks } from "./_lib/morningChecks.js";
-import { sendRentReminders, missedReminderEmail } from "./_lib/rentReminder.js";
+import { sendRentReminders, missedReminderEmail, heldReminderEmail } from "./_lib/rentReminder.js";
 import { recordRun, jobProblems } from "./_lib/jobRuns.js";
 import { compareWithStripe, saveComparison } from "./_lib/stripeCompare.js";
 import { finishOpenBankSetups } from "../supabase/functions/_shared/bank-setup.js";
@@ -166,10 +166,10 @@ async function handleLateRentReminder(req, res) {
       console.error("[late-rent-reminder] SMS failed:", smsResult.reason, smsResult.error || "");
     }
   }
-  if (r.missed.length) {
-    const to = managementRecipients(), { key, ...mail } = missedReminderEmail(r.missed, r.month);
+  for (const m of [r.missed.length && missedReminderEmail(r.missed, r.month), r.held.length && heldReminderEmail(r.held, r.month)].filter(Boolean)) {
+    const to = managementRecipients(), { key, ...mail } = m;
     const told = to.ok ? await sendEmailReliably({ to: to.recipients, ...mail, idempotencyKey: payloadKey(key, { to: to.recipients, ...mail }) }) : { ok: false, error: to.error };
-    if (!told.ok) console.error("[late-rent-reminder] owner not told about missed reminders:", told.error || told.result);
+    if (!told.ok) console.error("[late-rent-reminder] owner not told about reminders that were not sent:", told.error || told.result);
   }
 
   // The owner and the property manager are told who is still unpaid.
