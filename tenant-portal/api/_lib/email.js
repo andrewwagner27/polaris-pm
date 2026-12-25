@@ -47,6 +47,14 @@ export function payloadKey(base, args) {
   return `${base}:${h}`;
 }
 
+// A header only carries plain characters, up to 256 of them; fetch refuses to send anything else ("8am–12pm" has a long
+// dash). Such a key is cleaned and ends with a hash of the original, so it stays the same on a retry and unique.
+function headerKey(key) {
+  const k = String(key);
+  if (/^[\x20-\x7e]{1,256}$/.test(k)) return k;
+  return `${k.replace(/[^\x21-\x7e]/g, "-").slice(0, 200)}:${crypto.createHash("sha256").update(k).digest("hex").slice(0, 32)}`;
+}
+
 // One attempt. Returns { ok, outcome, status, data, error }. Never throws.
 export async function sendEmail({ to, subject, html, text, replyTo, idempotencyKey, timeoutMs = DEFAULT_TIMEOUT_MS }) {
   if (!process.env.RESEND_API_KEY) return { ok: false, outcome: "rejected", status: 0, data: null, error: "RESEND_API_KEY is not configured" };
@@ -66,7 +74,7 @@ export async function sendEmail({ to, subject, html, text, replyTo, idempotencyK
       headers: {
         "Authorization": `Bearer ${process.env.RESEND_API_KEY}`,
         "Content-Type": "application/json",
-        ...(idempotencyKey ? { "Idempotency-Key": String(idempotencyKey).slice(0, 256) } : {}),
+        ...(idempotencyKey ? { "Idempotency-Key": headerKey(idempotencyKey) } : {}),
       },
       body: JSON.stringify(body),
       signal: controller.signal,
