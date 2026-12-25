@@ -12,7 +12,7 @@
 //   3. PDF rendering library or a downstream PDF-generation step.
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { adminClient, corsHeaders, getCaller, json } from "../_shared/security.ts";
+import { adminClient, corsHeaders, getCaller, isLandlord, json } from "../_shared/security.ts";
 
 serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders(req) });
@@ -23,6 +23,8 @@ serve(async (req) => {
     const supabase = adminClient();
     const caller = await getCaller(req, supabase);
     if (!caller?.user) return json(req, { error: "Authentication required" }, 401);
+    // This reads with full database access, so the database's own rules don't protect it (F-44).
+    if (!isLandlord(caller)) return json(req, { error: "Only the owner can export a conversation" }, 403);
     if (!tenant_id) return json(req, { error: "tenant_id required" }, 400);
 
     // Authorization: verify caller is a landlord with access to this tenant's property.
@@ -33,9 +35,6 @@ serve(async (req) => {
       .maybeSingle();
 
     if (!tenant) return json(req, { error: "Tenant not found" }, 404);
-
-    // TODO: add landlord → property ownership check once landlord table is finalized.
-    // For now this is gated by Supabase RLS on the messages table (landlord-role only).
 
     // Fetch full message history in chronological order.
     const { data: messages, error: msgErr } = await supabase

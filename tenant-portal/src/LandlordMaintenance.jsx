@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { ArrowRight, Check, ChevronDown, Download, MessageSquare, Phone, Search, X } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { supabase } from "./supabase";
-import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivate } from "./lib/maintenanceColumns";
 import LandlordLayout from "./LandlordLayout";
 import AssignVendorModal from "./AssignVendorModal";
 import { notifyTicketStatusUpdate, notifyTenantNewComment, notifyVendorApproved, notifyVendorMoreWork } from "./notifications";
@@ -22,12 +22,12 @@ registerPreload("landlord", ({ propertyId }) => preloadScoped("maintenance", loa
 async function loadTickets(propertyId) {
   const scoped = propertyId !== ALL;
   let q = supabase.from("maintenance_requests")
-    .select(`${TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name, address, city, state)), tenants(name, phone)`)
+    .select(`${STAFF_TICKET_COLUMNS}, units${scoped ? "!inner" : ""}(unit_number, property_id, properties(name, address, city, state)), tenants(name, phone)`)
     .order("created_at", { ascending: false });
   if (scoped) q = q.eq("units.property_id", propertyId);
   const [{ data, error }, { data: vendors }] = await Promise.all([q, supabase.from("vendors").select("name, phone, property_id, active")]);
   if (error) throw new Error(error.message);
-  return { tickets: data || [], vendors: vendors || [] };
+  return { tickets: (data || []).map(withPrivate), vendors: vendors || [] };
 }
 
 
@@ -87,7 +87,7 @@ function SignedMaintenancePhoto({ urlOrPath, onClick, style }) {
     getSignedStorageUrl("maintenance-photos", urlOrPath).then(s => setSrc(s));
   }, [urlOrPath]);
   if (!src) return <div style={{ ...style, background:`rgba(${C.veil},0.04)`, display:"flex", alignItems:"center", justifyContent:"center" }}>
-    <span style={{ fontSize:10, color:C.textMuted }}>…</span></div>;
+    <span style={{ fontSize:11, color:C.textMuted }}>…</span></div>;
   return <img src={src} alt="" style={style} onClick={() => onClick?.(src)} />;
 }
 
@@ -137,7 +137,7 @@ function useWindowWidth() {
 function Badge({ type, value }) {
   const cfg = type === "priority" ? PRIORITY[value] : STATUS[value];
   if (!cfg) return null;
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: cfg.bg, color: cfg.color, whiteSpace: "nowrap" }}>{cfg.label}</span>;
+  return <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: cfg.bg, color: cfg.color, whiteSpace: "nowrap" }}>{cfg.label}</span>;
 }
 
 
@@ -527,11 +527,13 @@ export default function LandlordMaintenance() {
     if (selected?.id === ticket.id) setSelected(prev => ({ ...prev, status: "resolved" }));
 
     // Re-fetch ticket fresh to get latest vendor_email and invoice data
-    const { data: freshTicket } = await supabase
+    const { data: freshRow } = await supabase
       .from("maintenance_requests")
-      .select(`${TICKET_COLUMNS}, units(property_id, properties(name))`)
+      .select(`${STAFF_TICKET_COLUMNS}, units(property_id, properties(name))`)
       .eq("id", ticket.id)
       .single();
+
+    const freshTicket = withPrivate(freshRow);
 
     // Auto-log expense
     const invoiceAmount = freshTicket?.invoice_notes ? parseFloat(freshTicket.invoice_notes) : (freshTicket?.invoice_amount || freshTicket?.quote_amount || null);
@@ -587,7 +589,7 @@ export default function LandlordMaintenance() {
 
   // The ticket's own cost. updated_at is left alone: it stands in for the resolved date on older tickets.
   async function saveCost(id, cost) {
-    const { data, error } = await supabase.from("maintenance_requests").update({ cost }).eq("id", id).select("id");
+    const { data, error } = await supabase.from("maintenance_private").upsert([{ request_id: id, cost, updated_at: new Date().toISOString() }], { onConflict: "request_id" }).select("request_id");
     if (error || !data?.length) return true;
     setTickets(prev => prev.map(t => t.id === id ? { ...t, cost } : t));
     return false;
@@ -844,7 +846,7 @@ export default function LandlordMaintenance() {
               <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                 <Badge type="priority" value={field(selected, "priority")} />
                 <Badge type="status" value={field(selected, "status")} />
-                {field(selected, "vendor") && <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.blue}18`, color: C.blue }}>{field(selected, "vendor")}</span>}
+                {field(selected, "vendor") && <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.blue}18`, color: C.blue }}>{field(selected, "vendor")}</span>}
               </div>
               {vendorAccess?.ticketId === selected.id && vendorAccess.vendor_token && (
                 <div style={{ marginTop: 12, padding: "10px 14px", background: C.raised, border: `1px solid ${C.border}`, borderRadius: 8, display: "flex", alignItems: "center", gap: 10 }}>
@@ -1022,11 +1024,11 @@ export default function LandlordMaintenance() {
                     return (
                       <div key={c.id} style={{ marginBottom: 14, display: "flex", flexDirection: "column", alignItems: isMe ? "flex-end" : "flex-start" }}>
                         <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5, flexDirection: isMe ? "row-reverse" : "row" }}>
-                          <div style={{ width: 26, height: 26, borderRadius: "50%", background: isMe ? "rgba(201,169,110,0.18)" : C.raised, border: `1px solid ${isMe ? C.gold : C.border}`, color: isMe ? C.gold : C.textSub, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, fontWeight:600, flexShrink: 0 }}>{initials}</div>
+                          <div style={{ width: 26, height: 26, borderRadius: "50%", background: isMe ? "rgba(201,169,110,0.18)" : C.raised, border: `1px solid ${isMe ? C.gold : C.border}`, color: isMe ? C.gold : C.textSub, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight:600, flexShrink: 0 }}>{initials}</div>
                           <span style={{ fontSize: 11, fontWeight: 600, color: C.textSub }}>{displayName}</span>
-                          {!c.visible_to_tenant && <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 5, background: "rgba(240,164,48,0.13)", color: C.amber, fontWeight: 600 }}>🔒 Internal</span>}
-                          {c.visible_to_tenant  && <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 5, background: "rgba(114,176,42,0.13)", color: C.green, fontWeight: 600 }}>👁 Visible</span>}
-                          <span style={{ fontSize: 10, color: C.textMuted }}>{date}</span>
+                          {!c.visible_to_tenant && <span style={{ fontSize: 11, padding: "1px 6px", borderRadius: 5, background: "rgba(240,164,48,0.13)", color: C.amber, fontWeight: 600 }}>🔒 Internal</span>}
+                          {c.visible_to_tenant  && <span style={{ fontSize: 11, padding: "1px 6px", borderRadius: 5, background: "rgba(114,176,42,0.13)", color: C.green, fontWeight: 600 }}>👁 Visible</span>}
+                          <span style={{ fontSize: 11, color: C.textMuted }}>{date}</span>
                         </div>
                         <div style={{ maxWidth: "82%", background: isMe ? "rgba(201,169,110,0.15)" : C.raised, border: `1px solid ${isMe ? C.gold : C.border}`, borderRadius: isMe ? "14px 4px 14px 14px" : "4px 14px 14px 14px", padding: "10px 14px" }}>
                           <p style={{ fontSize: 13, color: isMe ? C.text : C.textSub, lineHeight: 1.5, margin: 0 }}>{c.body}</p>
@@ -1035,14 +1037,14 @@ export default function LandlordMaintenance() {
                     );
                   })}
                 </div>
-                <textarea value={newComment} onChange={e => setNewComment(e.target.value)} placeholder="Add a comment…" rows={3}
+                <textarea value={newComment} onChange={e => setNewComment(e.target.value)} aria-label="Add a comment" placeholder="Add a comment…" rows={3}
                   style={{ width: "100%", padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, resize: "none", fontFamily: "var(--m-font)", outline: "none", boxSizing: "border-box", color: C.text, background: C.raised, lineHeight: 1.5, marginBottom: 8 }} />
                 <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                  <select value={visibility} onChange={e => setVisibility(e.target.value)} style={{ flex: 1, padding: "8px 10px", fontSize: 12, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, fontFamily: "var(--m-font)", outline: "none", color: C.textSub }}>
+                  <select aria-label="Who can see this comment" value={visibility} onChange={e => setVisibility(e.target.value)} style={{ flex: 1, minHeight: 44, padding: "8px 10px", fontSize: 12, border: `1px solid ${C.border}`, borderRadius: 7, background: C.raised, fontFamily: "var(--m-font)", outline: "none", color: C.textSub }}>
                     <option value="hidden">🔒 Internal only</option>
                     <option value="visible">👁 Visible to tenant</option>
                   </select>
-                  <button onClick={handlePostComment} disabled={posting || !newComment.trim()} style={{ padding: "8px 16px", background: newComment.trim() ? "rgba(201,169,110,0.12)" : C.raised, color: newComment.trim() ? C.gold : C.textMuted, border: `1px solid ${newComment.trim() ? C.gold : C.border}`, borderRadius: 7, fontSize: 12, fontWeight: 600, cursor: newComment.trim() ? "pointer" : "default", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
+                  <button onClick={handlePostComment} disabled={posting || !newComment.trim()} style={{ minHeight: 44, padding: "8px 18px", background: newComment.trim() ? "rgba(201,169,110,0.12)" : C.raised, color: newComment.trim() ? C.gold : C.textMuted, border: `1px solid ${newComment.trim() ? C.gold : C.border}`, borderRadius: 7, fontSize: 12, fontWeight: 600, cursor: newComment.trim() ? "pointer" : "default", fontFamily: "var(--m-font)", whiteSpace: "nowrap" }}>
                     {posting ? "Posting…" : "Post"}
                   </button>
                 </div>
@@ -1060,7 +1062,7 @@ export default function LandlordMaintenance() {
                     <div style={{ width: 8, height: 8, borderRadius: "50%", background: item.color, flexShrink: 0, marginTop: 5 }} />
                     <div>
                       <div style={{ fontSize: 12, color: C.textSub, lineHeight: 1.5 }}>{item.text}</div>
-                      <div style={{ fontSize: 10, color: C.textMuted, marginTop: 2 }}>{item.time}</div>
+                      <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>{item.time}</div>
                     </div>
                   </div>
                 ))}

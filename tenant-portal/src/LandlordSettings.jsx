@@ -8,6 +8,7 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import LandlordLayout from "./LandlordLayout";
 import { functionErrorMessage } from "./lib/functionError";
 import { PrimaryBtn } from "./ui/Button";
+import { BANK_PAYMENT_TIME } from "./lib/paymentTiming";
 import { C, themeMode, setLandlordTheme } from "./lib/landlordTheme";
 
 
@@ -23,7 +24,6 @@ const TRADE_CATEGORIES = [
 
 const SETTING_SECTIONS = [
   { id: "profile",       label: "Profile" },
-  { id: "company",       label: "Company" },
   { id: "vendors",       label: "Vendors" },
   { id: "messaging",     label: "Texts & alerts" },
   { id: "team",          label: "Team & Access" },
@@ -36,10 +36,10 @@ function FieldLabel({ children }) {
   return <label style={{ fontSize:12, fontWeight: 600, color: C.textSub, display: "block", marginBottom: 5 }}>{children}</label>;
 }
 
-function Input({ value, onChange, placeholder, type = "text" }) {
+function Input({ value, onChange, placeholder, type = "text", label, readOnly = false, autoComplete }) {
   const [focused, setFocused] = useState(false);
   return (
-    <input type={type} value={value} onChange={onChange} placeholder={placeholder}
+    <input type={type} value={value} onChange={onChange} placeholder={placeholder} aria-label={label} readOnly={readOnly} autoComplete={autoComplete}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={{ width: "100%", padding: "10px 12px", fontSize: 13, border: `1px solid ${focused ? C.gold : C.border}`, borderRadius: 7, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", boxShadow: focused ? "0 0 0 3px rgba(201,169,110,0.08)" : "none", transition: "border-color 0.15s" }}
     />
@@ -124,10 +124,10 @@ function VendorModal({ vendor, properties, onClose, onSaved }) {
         <div style={{ padding: "20px 22px" }}>
           {error && <div style={{ background: "rgba(224,85,85,0.1)", color: C.red, fontSize: 12, padding: "10px 12px", borderRadius: 7, marginBottom: 16, border: `1px solid rgba(224,85,85,0.2)` }}>{error}</div>}
 
-          <div style={{ marginBottom: 14 }}><FieldLabel>Vendor / company name *</FieldLabel><Input value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Mike's Plumbing" /></div>
+          <div style={{ marginBottom: 14 }}><FieldLabel>Vendor / company name *</FieldLabel><Input label="Vendor / company name *" value={form.name} onChange={e => update("name", e.target.value)} placeholder="e.g. Mike's Plumbing" /></div>
           <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
-            <div><FieldLabel>Phone</FieldLabel><Input value={form.phone} onChange={e => update("phone", e.target.value)} placeholder="(614) 555-0101" /></div>
-            <div><FieldLabel>Email</FieldLabel><Input type="email" value={form.email} onChange={e => update("email", e.target.value)} placeholder="mike@plumbing.com" /></div>
+            <div><FieldLabel>Phone</FieldLabel><Input label="Phone" value={form.phone} onChange={e => update("phone", e.target.value)} placeholder="(614) 555-0101" /></div>
+            <div><FieldLabel>Email</FieldLabel><Input label="Email" type="email" value={form.email} onChange={e => update("email", e.target.value)} placeholder="mike@plumbing.com" /></div>
           </div>
           <div style={{ marginBottom: 14 }}>
             <FieldLabel>Property *</FieldLabel>
@@ -259,7 +259,7 @@ function VendorsSection() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 2 }}>
                     <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>{v.name}</div>
-                    {!v.active && <span style={{ fontSize: 9, fontWeight: 600, padding: "2px 6px", borderRadius: 4, background: "rgba(92,98,112,0.2)", color: C.textMuted }}>Inactive</span>}
+                    {!v.active && <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 6px", borderRadius: 4, background: "rgba(92,98,112,0.2)", color: C.textMuted }}>Inactive</span>}
                   </div>
                   <div style={{ fontSize: 11, color: C.textSub, display: "flex", gap: 12, flexWrap: "wrap" }}>
                     <span>{cat?.label || v.category}</span>
@@ -393,7 +393,7 @@ function TeamAccessPanel() {
             <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Andrew Wagner</div>
             <div style={{ fontSize: 11, color: C.textSub }}>andrewwagner27@gmail.com</div>
           </div>
-          <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.gold}18`, color: C.gold }}>Owner</span>
+          <span style={{ fontSize: 11, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: `${C.gold}18`, color: C.gold }}>Owner</span>
         </div>
       </Card>
 
@@ -431,7 +431,7 @@ function TeamAccessPanel() {
               <div style={{ fontSize: 13, color: C.text }}>{inv.email}</div>
               <div style={{ fontSize: 11, color: C.textSub }}>Sent {new Date(inv.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })} · Expires {new Date(inv.expires_at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}</div>
             </div>
-            <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${statusColor[inv.status] || C.textMuted}18`, color: statusColor[inv.status] || C.textMuted }}>
+            <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${statusColor[inv.status] || C.textMuted}18`, color: statusColor[inv.status] || C.textMuted }}>
               {inv.status}
             </span>
             {inv.status === "pending" && (
@@ -580,7 +580,7 @@ function OwnerApprovalsPanel() {
               {item.resolution_note && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px" }}>Resolution note: {item.resolution_note}</div>}
               {item.manager_response && <div style={{ marginTop: 6, fontSize: 12, color: C.textSub, background: C.raised, borderRadius: 6, padding: "6px 10px", borderLeft: `3px solid ${C.action}` }}><span style={{ fontWeight: 600 }}>Manager response:</span> {item.manager_response}</div>}
             </div>
-            <span style={{ fontSize: 10, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${STATUS_COLORS[item.status] || C.textMuted}18`, color: STATUS_COLORS[item.status] || C.textMuted, flexShrink: 0 }}>
+            <span style={{ fontSize: 11, fontWeight: 600, padding: "2px 8px", borderRadius: 10, background: `${STATUS_COLORS[item.status] || C.textMuted}18`, color: STATUS_COLORS[item.status] || C.textMuted, flexShrink: 0 }}>
               {item.status.replace(/_/g, " ")}
             </span>
           </div>
@@ -644,9 +644,9 @@ export default function LandlordSettings() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [activeSection, setActiveSection] = useState(searchParams.get("section")==="messaging"?"messaging":"profile");
-  const [saved, setSaved]                 = useState(false);
-  const [profile, setProfile]             = useState({ firstName: "Andrew", lastName: "Wagner", email: "andrewwagner27@gmail.com", phone: "(614) 555-0100" });
-  const [company, setCompany]             = useState({ name: "Modus Property Management", address: "Columbus, OH", ein: "**-*******", website: "moduspm.com" });
+  const [profile, setProfile]             = useState(null);   // null until the saved details have been read
+  const [profileMsg, setProfileMsg]       = useState({ text: "", ok: false });
+  const [savingProfile, setSavingProfile] = useState(false);
   const [pwForm,  setPwForm]              = useState({ current: "", newPw: "", confirm: "" });
   const [pwMsg,   setPwMsg]               = useState({ text: "", ok: false });
 
@@ -712,10 +712,12 @@ export default function LandlordSettings() {
       if (!user) return;
       const { data } = await supabase
         .from("landlords")
-        .select("id, stripe_account_id, stripe_onboarded")
+        .select("id, name, email, phone, stripe_account_id, stripe_onboarded")
         .eq("auth_user_id", user.id)
         .single();
+      if (!data) setProfileMsg({ text: "Your details couldn't be loaded. Refresh the page to try again.", ok: false });
       if (data) {
+        setProfile({ name: data.name || "", email: data.email || user.email || "", phone: data.phone || "" });
         setLandlordId(data.id);
         setStripeAccountId(data.stripe_account_id);
         setStripeOnboarded(data.stripe_onboarded || false);
@@ -794,13 +796,25 @@ export default function LandlordSettings() {
     }
   }
 
-  function save() { setSaved(true); setTimeout(() => setSaved(false), 2500); }
+  async function saveProfile() {
+    setSavingProfile(true); setProfileMsg({ text: "", ok: false });
+    const { data, error } = await supabase.rpc("save_my_owner_profile", { p_name: profile.name, p_phone: profile.phone });
+    setSavingProfile(false);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) { setProfileMsg({ text: error?.code === "22023" ? error.message : "Your details weren't saved. Please try again.", ok: false }); return; }
+    setProfile({ name: row.name || "", email: row.email || "", phone: row.phone || "" });
+    setProfileMsg({ text: "✓ Saved", ok: true });
+  }
 
   async function updatePassword() {
     setPwMsg({ text: "", ok: false });
     if (!pwForm.current) { setPwMsg({ text: "Enter your current password.", ok: false }); return; }
     if (pwForm.newPw.length < 8) { setPwMsg({ text: "New password must be at least 8 characters.", ok: false }); return; }
     if (pwForm.newPw !== pwForm.confirm) { setPwMsg({ text: "New passwords do not match.", ok: false }); return; }
+    // An unlocked phone or computer must not be enough to take over the account (F-23).
+    const { data: { user } } = await supabase.auth.getUser();
+    const { error: wrong } = user?.email ? await supabase.auth.signInWithPassword({ email: user.email, password: pwForm.current }) : { error: { status: 0 } };
+    if (wrong) { setPwMsg({ text: wrong.status === 400 ? "Your current password isn't right." : "Your current password couldn't be checked. Please try again.", ok: false }); return; }
     const { error } = await supabase.auth.updateUser({ password: pwForm.newPw });
     if (error) { setPwMsg({ text: error.message, ok: false }); return; }
     setPwMsg({ text: "\u2713 Password updated successfully.", ok: true });
@@ -844,13 +858,13 @@ export default function LandlordSettings() {
           {/* Nav */}
           <div className="set-nav">
             {SETTING_SECTIONS.map(section => (
-              <div key={section.id} className="m-setting-nav-item"
-                style={{ padding: "9px 14px", borderRadius: 7, fontSize: 13, fontWeight: activeSection === section.id ? 500 : 400, color: activeSection === section.id ? C.gold : C.textSub, background: activeSection === section.id ? `rgba(201,169,110,0.07)` : "transparent", borderLeft: `2px solid ${activeSection === section.id ? C.gold : "transparent"}`, cursor: "pointer", transition: "all 0.12s" }}
+              <button type="button" key={section.id} className="m-setting-nav-item" aria-current={activeSection === section.id ? "true" : undefined}
+                style={{ border: "none", textAlign: "left", fontFamily: "var(--m-font)", padding: "9px 14px", borderRadius: 7, fontSize: 13, fontWeight: activeSection === section.id ? 500 : 400, color: activeSection === section.id ? C.gold : C.textSub, background: activeSection === section.id ? `rgba(201,169,110,0.07)` : "transparent", borderLeft: `2px solid ${activeSection === section.id ? C.gold : "transparent"}`, cursor: "pointer", transition: "all 0.12s" }}
                 onClick={() => setActiveSection(section.id)}
-              >{section.label}</div>
+              >{section.label}</button>
             ))}
-            <div className="set-out" style={{ padding: "9px 14px", borderRadius: 7, fontSize: 13, color: C.red, cursor: "pointer", borderLeft: "2px solid transparent" }}
-              onClick={async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/login"); }}>Sign out</div>
+            <button type="button" className="set-out" style={{ border: "none", background: "none", textAlign: "left", fontFamily: "var(--m-font)", padding: "9px 14px", borderRadius: 7, fontSize: 13, color: C.red, cursor: "pointer", borderLeft: "2px solid transparent" }}
+              onClick={async () => { clearScopedCache(); await supabase.auth.signOut(); navigate("/login"); }}>Sign out</button>
           </div>
 
           {/* Content */}
@@ -859,17 +873,18 @@ export default function LandlordSettings() {
             {activeSection === "profile" && (
               <>
                 <Card>
-                  <CardHeader title="Personal information" sub="Your name and contact details" action={saved && <span style={{ fontSize: 12, color: C.green, fontWeight: 600 }}>✓ Saved!</span>} />
+                  <CardHeader title="Personal information" sub="Your name and contact details" />
                   <div style={{ padding: "20px" }}>
+                    {profileMsg.text && <div role="status" style={{ fontSize: 13, fontWeight: 500, color: profileMsg.ok ? C.green : C.red, marginBottom: 14 }}>{profileMsg.text}</div>}
                     <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
-                      <div><FieldLabel>First name</FieldLabel><Input value={profile.firstName} onChange={e => setProfile(p => ({...p, firstName: e.target.value}))} /></div>
-                      <div><FieldLabel>Last name</FieldLabel><Input value={profile.lastName} onChange={e => setProfile(p => ({...p, lastName: e.target.value}))} /></div>
+                      <div><FieldLabel>Name</FieldLabel><Input label="Name" autoComplete="name" value={profile?.name || ""} onChange={e => setProfile(p => ({...p, name: e.target.value}))} /></div>
+                      <div><FieldLabel>Phone</FieldLabel><Input label="Phone" type="tel" autoComplete="tel" value={profile?.phone || ""} onChange={e => setProfile(p => ({...p, phone: e.target.value}))} /></div>
                     </div>
-                    <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 20 }}>
-                      <div><FieldLabel>Email</FieldLabel><Input type="email" value={profile.email} onChange={e => setProfile(p => ({...p, email: e.target.value}))} /></div>
-                      <div><FieldLabel>Phone</FieldLabel><Input value={profile.phone} onChange={e => setProfile(p => ({...p, phone: e.target.value}))} /></div>
+                    <div style={{ marginBottom: 20 }}>
+                      <FieldLabel>Email</FieldLabel><Input label="Email" type="email" readOnly value={profile?.email || ""} />
+                      <div style={{ fontSize: 12, color: C.textSub, marginTop: 6 }}>Rent payouts are matched to this e-mail, so it can't be changed here.</div>
                     </div>
-                    <PrimaryBtn onClick={save}>Save changes</PrimaryBtn>
+                    <PrimaryBtn onClick={saveProfile} disabled={!profile || savingProfile}>{savingProfile ? "Saving…" : "Save changes"}</PrimaryBtn>
                   </div>
                 </Card>
                 <Card>
@@ -892,29 +907,14 @@ export default function LandlordSettings() {
                       </div>
                     )}
                     <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 14, marginBottom: 20 }}>
-                      <div><FieldLabel>Current password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.current} onChange={e => setPwForm(f => ({...f, current: e.target.value}))} /></div>
-                      <div><FieldLabel>New password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.newPw} onChange={e => setPwForm(f => ({...f, newPw: e.target.value}))} /></div>
-                      <div><FieldLabel>Confirm new password</FieldLabel><Input type="password" placeholder="••••••••" value={pwForm.confirm} onChange={e => setPwForm(f => ({...f, confirm: e.target.value}))} /></div>
+                      <div><FieldLabel>Current password</FieldLabel><Input label="Current password" autoComplete="current-password" type="password" placeholder="••••••••" value={pwForm.current} onChange={e => setPwForm(f => ({...f, current: e.target.value}))} /></div>
+                      <div><FieldLabel>New password</FieldLabel><Input label="New password" autoComplete="new-password" type="password" placeholder="••••••••" value={pwForm.newPw} onChange={e => setPwForm(f => ({...f, newPw: e.target.value}))} /></div>
+                      <div><FieldLabel>Confirm new password</FieldLabel><Input label="Confirm new password" autoComplete="new-password" type="password" placeholder="••••••••" value={pwForm.confirm} onChange={e => setPwForm(f => ({...f, confirm: e.target.value}))} /></div>
                     </div>
                     <PrimaryBtn onClick={updatePassword}>Update password</PrimaryBtn>
                   </div>
                 </Card>
               </>
-            )}
-
-            {activeSection === "company" && (
-              <Card>
-                <CardHeader title="Company information" sub="Shown on leases, receipts, and PDF reports" action={saved && <span style={{ fontSize: 12, color: C.green, fontWeight: 600 }}>✓ Saved!</span>} />
-                <div style={{ padding: "20px" }}>
-                  <div style={{ marginBottom: 14 }}><FieldLabel>Company name</FieldLabel><Input value={company.name} onChange={e => setCompany(p => ({...p, name: e.target.value}))} /></div>
-                  <div className="set-fields" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14, marginBottom: 14 }}>
-                    <div><FieldLabel>Business address</FieldLabel><Input value={company.address} onChange={e => setCompany(p => ({...p, address: e.target.value}))} /></div>
-                    <div><FieldLabel>EIN</FieldLabel><Input value={company.ein} onChange={e => setCompany(p => ({...p, ein: e.target.value}))} placeholder="XX-XXXXXXX" /></div>
-                  </div>
-                  <div style={{ marginBottom: 20 }}><FieldLabel>Website</FieldLabel><Input value={company.website} onChange={e => setCompany(p => ({...p, website: e.target.value}))} placeholder="moduspm.com" /></div>
-                  <PrimaryBtn onClick={save}>Save changes</PrimaryBtn>
-                </div>
-              </Card>
             )}
 
             {activeSection === "vendors" && <VendorsSection />}
@@ -980,7 +980,7 @@ export default function LandlordSettings() {
 
                     <div style={{ marginTop: 16, padding: "12px 14px", background: C.raised, borderRadius: 8, border: `1px solid ${C.border}` }}>
                       <div style={{ fontSize: 11, color: C.textMuted, lineHeight: 1.6 }}>
-                        <strong style={{ color: C.textSub }}>How it works:</strong> Tenants pay rent through Modus → Stripe collects the funds → 95% deposits to your bank account within 3–5 business days → Modus retains the 5% platform fee automatically. No manual transfers needed.
+                        <strong style={{ color: C.textSub }}>How it works:</strong> Tenants pay rent through Modus → Stripe collects the funds (usually {BANK_PAYMENT_TIME}) → 95% goes to your Stripe balance and then to your bank account → Modus retains the 5% platform fee automatically. No manual transfers needed.
                       </div>
                     </div>
                   </div>

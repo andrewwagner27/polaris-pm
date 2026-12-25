@@ -71,7 +71,7 @@ const read = (p) => fs.readFileSync(path.resolve(import.meta.dirname, "..", p), 
 test("maintenance list never selects contractor credentials and reads the vendor phone from the landlord-only directory", () => {
   const s = read("src/LandlordMaintenance.jsx");
   const loader = s.slice(s.indexOf("async function loadTickets"), s.indexOf("\n}\n", s.indexOf("async function loadTickets")));
-  assert.match(loader, /\$\{TICKET_COLUMNS\}/);
+  assert.match(loader, /\$\{STAFF_TICKET_COLUMNS\}/);
   assert.doesNotMatch(loader, /vendor_token|vendor_pin|vendor_phone|vendor_email|select\("\*"\)/);
   assert.match(loader, /from\("vendors"\)\.select\("name, phone/);
 });

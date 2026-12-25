@@ -30,6 +30,7 @@ import { isValidEmail, APP_URL } from "../../src/lib/emailSafety.js";
 import { contractorContacts } from "../../src/lib/vendorRouting.js";
 import { isAiPaused } from "./aiPause.js";
 import * as T from "./notificationTemplates.js";
+import { TICKET_PRIVATE, withPrivate } from "../../src/lib/maintenanceColumns.js";
 
 export const REMINDER_AFTER_MS = 24 * 60 * 60 * 1000;
 export const FLAG_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -112,7 +113,7 @@ export function nextStep(state, now, dueAt = 0) {
 }
 
 // ── Data access ──────────────────────────────────────────────────────────────────────────────────────────────
-const TICKET_COLS = "id, tenant_id, title, description, status, is_emergency, scheduled_date, scheduled_time, vendor_name, vendor_email, vendor_token, quote_amount, quote_approved_at, invoice_url, invoice_amount, created_at, updated_at, tenants(id, name, email, user_id, archived), units(unit_number, property_id, properties(name))";
+const TICKET_COLS = `id, tenant_id, title, description, status, is_emergency, scheduled_date, scheduled_time, vendor_name, vendor_email, vendor_token, quote_approved_at, created_at, updated_at, ${TICKET_PRIVATE}, tenants(id, name, email, user_id, archived), units(unit_number, property_id, properties(name))`;
 
 async function loadComments(db, ticketId) {
   const { data, error } = await db.from("maintenance_comments").select("id, body, author_type, author_name, author_id, created_at").eq("request_id", ticketId);
@@ -177,7 +178,8 @@ export async function sweepCompletionFollowups({ db, send, env, now = () => Date
   let q = db.from("maintenance_requests").select(TICKET_COLS).in("status", ["pending_review", "in_progress"]).not("tenant_id", "is", null);
   if (tenantId) q = q.eq("tenant_id", tenantId);
   if (ticketId) q = q.eq("id", ticketId);
-  const { data: tickets, error } = await q.order("updated_at", { ascending: true }).limit(SWEEP_MAX_TICKETS);
+  const { data: rows, error } = await q.order("updated_at", { ascending: true }).limit(SWEEP_MAX_TICKETS);
+  const tickets = (rows || []).map(withPrivate);
   if (error) return { status: "failed", error: String(error.message || error) };
   const out = { status: "ok", asked: 0, reminded: 0, flagged: 0, failed: 0 };
   for (const t of tickets || []) {
@@ -217,8 +219,9 @@ export async function sweepCompletionFollowups({ db, send, env, now = () => Date
 export async function handleCompletionReply({ db, send, env, tenantId, message, now = () => Date.now(), retryDelayMs }) {
   if (!tenantId) return null;
   const at = now();
-  const { data: tickets, error } = await db.from("maintenance_requests").select(TICKET_COLS)
+  const { data: rows, error } = await db.from("maintenance_requests").select(TICKET_COLS)
     .eq("tenant_id", tenantId).in("status", ["pending_review", "in_progress"]);
+  const tickets = (rows || []).map(withPrivate);
   if (error || !tickets?.length) return null;
 
   // Open checks: asked, not answered, still the ticket's CURRENT cycle (a reopened/rescheduled ticket has a new one).

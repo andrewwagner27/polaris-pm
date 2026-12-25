@@ -10,7 +10,12 @@ import { useTenant } from "./useTenant";
 import { registerPreload } from "./lib/preload";
 import { peekPageState, writePageState, pageEpoch } from "./lib/pageState";
 import { A3_ENABLED } from "./lib/release";
-import { totalPayableCents } from "./lib/tenantFinancials";
+import { totalPayableCents, dueDateNote } from "./lib/tenantFinancials";
+import { todayNY } from "./lib/accounting";
+import { useDialog } from "./ui/useDialog";
+import { BANK_PAYMENT_TIME } from "./lib/paymentTiming";
+import { startingMethodId, addedLabel } from "./lib/savedBanks";
+import { openConfirmation, rememberSubmission, forgetSubmission, openSubmission, ask, readAnswer, findOutcome } from "./lib/paymentSubmission";
 import { getCachedRentDue, setCachedRentDue, getRentDueVersion, invalidateTenantFinancials } from "./lib/tenantFinancialCache";
 
 
@@ -39,6 +44,7 @@ const money = (cents) => {
   const n = Number(cents) || 0;
   return `$${(n / 100).toLocaleString("en-US", { minimumFractionDigits: n % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 };
+const clock = (d) => new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const monthOf = (d) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { month: "long", year: "numeric" });
 
 function displayBank(pm) {
@@ -68,41 +74,54 @@ function AutopayUnavailable() {
   );
 }
 
-function ConfirmModal({ pm, amountCents, onConfirm, onCancel }) {
+// Shows one frozen confirmation (openConfirmation): a refresh behind the window can't change what is being approved.
+function ConfirmModal({ confirmation, onConfirm, onCancel }) {
+  const { method: pm, amountCents, payableCents, repeatOf } = confirmation;
   const { name, last } = displayBank(pm);
+  const box = useDialog(onCancel);
   return (
-    <div role="dialog" aria-modal="true" aria-label="Confirm payment"
-      style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:300,display:"flex",alignItems:"center",justifyContent:"center",padding:16 }}
+    <div style={{ position:"fixed",inset:0,background:"rgba(0,0,0,0.45)",zIndex:300,display:"flex",alignItems:"center",justifyContent:"center",padding:16 }}
       onClick={onCancel}>
-      <div style={{ background:C.surface,borderRadius:16,boxShadow:"0 8px 32px rgba(24,24,27,0.18)",maxWidth:380,width:"100%",padding:"24px 24px 20px" }}
+      <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label="Confirm payment" aria-describedby="confirm-note" style={{ background:C.surface,borderRadius:16,boxShadow:"0 8px 32px rgba(24,24,27,0.18)",maxWidth:400,width:"100%",maxHeight:"100%",overflowY:"auto",padding:"24px 24px 20px",outline:"none" }}
         onClick={e=>e.stopPropagation()}>
         <div style={{ fontSize:16,fontWeight:600,color:C.text,marginBottom:4 }}>Confirm payment</div>
         <div style={{ fontSize:13,color:C.textSub,marginBottom:16,lineHeight:1.5 }}>
           Review the details below before submitting.
         </div>
+        {repeatOf && (
+          <div role="alert" style={{ fontSize:13,color:C.amber,background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"12px 14px",marginBottom:14,lineHeight:1.5 }}>
+            You already sent {money(amountCents)} on {clock(repeatOf)}. Continue only if you want to send <strong>another</strong> {money(amountCents)}.
+          </div>
+        )}
         <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:9,padding:"14px 16px",marginBottom:14 }}>
           <div style={{ display:"flex",justifyContent:"space-between",marginBottom:6 }}>
-            <span style={{ fontSize:12,color:C.textSub }}>Amount</span>
-            <span style={{ fontSize:14,fontWeight:600,color:C.text }}>{money(amountCents)}</span>
+            <span style={{ fontSize:13,color:C.textSub }}>Amount</span>
+            <span style={{ fontSize:16,fontWeight:600,color:C.text,fontVariantNumeric:"tabular-nums" }}>{money(amountCents)}</span>
           </div>
+          {amountCents < payableCents && (
+            <div style={{ display:"flex",justifyContent:"space-between",marginBottom:6 }}>
+              <span style={{ fontSize:13,color:C.textSub }}>Left to pay after this</span>
+              <span style={{ fontSize:13,color:C.text }}>{money(payableCents - amountCents)}</span>
+            </div>
+          )}
           <div style={{ display:"flex",justifyContent:"space-between",marginBottom:6 }}>
-            <span style={{ fontSize:12,color:C.textSub }}>From account</span>
+            <span style={{ fontSize:13,color:C.textSub }}>From account</span>
             <span style={{ fontSize:13,color:C.text }}>{name}{last ? ` ···· ${last}` : ""}</span>
           </div>
           <div style={{ display:"flex",justifyContent:"space-between" }}>
-            <span style={{ fontSize:12,color:C.textSub }}>Method</span>
+            <span style={{ fontSize:13,color:C.textSub }}>Method</span>
             <span style={{ fontSize:13,color:C.text }}>ACH bank transfer</span>
           </div>
         </div>
-        <div style={{ fontSize:12,color:C.textMuted,marginBottom:16,lineHeight:1.5 }}>
-          ACH payments take 2–3 business days to settle and cannot be cancelled after submission.
+        <div id="confirm-note" style={{ fontSize:13,color:C.textSub,marginBottom:16,lineHeight:1.5 }}>
+          Bank payments usually take {BANK_PAYMENT_TIME}. This one can't be cancelled after you confirm.
         </div>
         <div style={{ display:"flex",gap:10 }}>
-          <button onClick={onCancel} style={{ flex:1,padding:"11px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+          <button onClick={onCancel} style={{ flex:1,minHeight:48,padding:"11px",background:"transparent",border:"1px solid #CFC9BD",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Cancel
           </button>
-          <button onClick={onConfirm} style={{ flex:1,padding:"11px",background:C.gold,border:"none",borderRadius:8,fontSize:13,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)" }}>
-            Confirm payment
+          <button onClick={onConfirm} style={{ flex:1,minHeight:48,padding:"11px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:600,color:"#FFFFFF",cursor:"pointer",fontFamily:"var(--m-font)" }}>
+            {repeatOf ? `Send another ${money(amountCents)}` : "Confirm payment"}
           </button>
         </div>
       </div>
@@ -110,33 +129,53 @@ function ConfirmModal({ pm, amountCents, onConfirm, onCancel }) {
   );
 }
 
-function AmountInput({ amountInput, setAmountInput, amountCents, amountValid, payableCents }) {
+// Why the typed amount can't be paid, or "" when it can. The 50 cents is the payment processor's own lower limit (F-46).
+const STRIPE_MINIMUM_CENTS = 50;
+function amountProblem(typed, amountCents, payableCents) {
+  const left = payableCents - amountCents;
+  if (!typed.trim()) return "Enter the amount you want to pay.";
+  if (!/^\d+(\.\d{1,2})?$/.test(typed.trim())) return "Enter a valid dollar amount (e.g. 500.00).";
+  if (amountCents <= 0) return "Enter an amount greater than $0.";
+  if (left < 0) return `Amount cannot exceed ${money(payableCents)}.`;
+  if (amountCents < STRIPE_MINIMUM_CENTS) return "Bank payments must be at least $0.50.";
+  if (left > 0 && left < STRIPE_MINIMUM_CENTS) return "Pay the full amount, or leave at least $0.50 to pay later.";
+  return "";
+}
+
+function AmountInput({ amountInput, setAmountInput, amountCents, payableCents }) {
+  const problem = amountProblem(amountInput, amountCents, payableCents);
   return (
-    <div style={{ marginBottom:12 }}>
-      <label style={{ fontSize:12,color:C.textSub,display:"block",marginBottom:4 }}>Amount to pay</label>
+    <div style={{ marginBottom:14 }}>
+      <label htmlFor="pay-amount" style={{ fontSize:13,fontWeight:500,color:C.textSub,display:"block",marginBottom:6 }}>Amount to pay</label>
       <div style={{ position:"relative" }}>
-        <span style={{ position:"absolute",left:12,top:"50%",transform:"translateY(-50%)",fontSize:14,color:C.textSub,pointerEvents:"none" }}>$</span>
+        <span aria-hidden="true" style={{ position:"absolute",left:13,top:"50%",transform:"translateY(-50%)",fontSize:16,color:C.textSub,pointerEvents:"none" }}>$</span>
         <input
-          type="number"
-          min="0.01"
-          max={(payableCents / 100).toFixed(2)}
-          step="0.01"
+          id="pay-amount"
+          type="text"
+          inputMode="decimal"
+          autoComplete="off"
+          enterKeyHint="done"
           value={amountInput}
           onChange={e => setAmountInput(e.target.value)}
-          style={{ width:"100%",padding:"10px 10px 10px 24px",background:C.raised,border:`1px solid ${amountInput && !amountValid ? C.red : C.border}`,borderRadius:8,fontSize:14,color:C.text,fontFamily:"var(--m-font)",outline:"none" }}
+          onKeyDown={e => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          aria-invalid={!!problem}
+          aria-describedby="pay-amount-note"
+          style={{ width:"100%",minHeight:48,padding:"10px 12px 10px 28px",background:C.raised,border:`1px solid ${problem ? C.red : "#CFC9BD"}`,borderRadius:8,fontSize:16,fontVariantNumeric:"tabular-nums",color:C.text,fontFamily:"var(--m-font)" }}
         />
       </div>
-      {amountInput && !amountValid && (
-        <div style={{ fontSize:11,color:C.red,marginTop:3 }}>
-          {amountCents <= 0 ? (!/^\d+(\.\d{1,2})?$/.test(amountInput.trim()) ? "Enter a valid dollar amount (e.g. 500.00)." : "Enter an amount greater than $0.") : `Amount cannot exceed ${money(payableCents)}.`}
-        </div>
-      )}
-      {amountValid && amountCents < payableCents && (
-        <div style={{ fontSize:11,color:C.amber,marginTop:3 }}>
-          Partial payment — {money(payableCents - amountCents)} will remain. You, or someone else on your lease, can pay the rest separately.
-        </div>
-      )}
+      <div id="pay-amount-note" aria-live="polite" style={{ fontSize:13,lineHeight:1.5,color:problem ? C.red : C.amber,marginTop:problem || amountCents < payableCents ? 5 : 0 }}>
+        {problem || (amountCents < payableCents ? `Partial payment — ${money(payableCents - amountCents)} will remain. You, or someone else on your lease, can pay the rest separately.` : "")}
+      </div>
     </div>
+  );
+}
+
+function PayButton({ enabled, problem, cents, onClick }) {
+  return (
+    <button onClick={onClick} disabled={!enabled}
+      style={{ opacity:enabled ? 1 : 0.55,width:"100%",minHeight:50,padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:16,fontWeight:600,color:"#FFFFFF",cursor:enabled ? "pointer" : "default",fontFamily:"var(--m-font)",marginBottom:10 }}>
+      {problem ? "Enter an amount to pay" : `Pay ${money(cents)} →`}
+    </button>
   );
 }
 
@@ -154,13 +193,34 @@ async function loadMethods(tenantId) {
   return data || [];
 }
 registerPreload("tenant", ({ tenantId }) => loadMethods(tenantId));
-const onlyMethodId = (methods) => (methods.length === 1 ? methods[0].stripe_payment_method_id : null);
+const onlyMethodId = startingMethodId;   // one account, or the newest of identical entries
 
-function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) {
+// Shown while nobody can say yet whether a debit was made. Paying again is not offered here on purpose.
+function StillConfirming({ amountCents, mine, checking, unreachable, onCheck }) {
+  return (
+    <div role="alert" style={{ background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"16px",fontSize:13,color:C.textSub,lineHeight:1.6 }}>
+      <div style={{ fontSize:14,fontWeight:600,color:C.amber,marginBottom:4 }}>
+        {mine ? `We're still confirming your ${money(amountCents)} payment` : "A payment for your home is still being confirmed"}
+      </div>
+      <div>
+        {mine ? "It may have gone through, so please don't pay again. " : "Please don't pay again until it is settled. "}
+        {unreachable
+          ? "We couldn't reach Modus just now. Check your connection, then press the button below."
+          : "We keep checking with our payment processor, and your property manager is told if it can't be confirmed."}
+      </div>
+      <button onClick={onCheck} disabled={checking} style={{ marginTop:12,minHeight:44,width:"100%",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:checking?"default":"pointer",fontFamily:"var(--m-font)" }}>
+        {checking ? "Checking…" : "Check again"}
+      </button>
+    </div>
+  );
+}
+
+function ACHForm({ tenant, user, payableCents, pendingCents, unconfirmed, onAmountChanged }) {
 
   const navigate = useNavigate();
 
-  const [step,             setStep]             = useState("idle");
+  // A payment sent from this device whose answer never arrived. Its outcome is settled before anything else is offered.
+  const [step,             setStep]             = useState(() => (openSubmission(tenant?.id) ? "checking" : "idle"));
   const [error,            setError]            = useState("");
   const [newBankName,      setNewBankName]      = useState("");
   const [newLast4,         setNewLast4]         = useState("");
@@ -168,14 +228,17 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   const [savedMethods,     setSavedMethods]     = useState(() => peekPageState(METHODS) || []);
   const [selectedMethodId, setSelectedMethodId] = useState(() => onlyMethodId(savedMethods));
   const [loadingMethod,    setLoadingMethod]    = useState(() => !peekPageState(METHODS));
+  const [methodsFailed,    setMethodsFailed]    = useState(false);   // the lookup failed: not the same as having no bank
+  const [lookup,           setLookup]           = useState(0);       // raised by "Try again"
   // Set once the tenant starts choosing another bank, so a late answer doesn't undo what they are doing.
   const choosingRef = useRef(false);
-  const [showConfirm,      setShowConfirm]      = useState(false);
+  const [confirmation,     setConfirmation]     = useState(null);   // openConfirmation(): what the tenant is approving
+  const [unreachable,      setUnreachable]      = useState(false);
   const [amountInput,      setAmountInput]      = useState((payableCents / 100).toFixed(2));
   const [submittedAmountCents, setSubmittedAmountCents] = useState(0);
+  const [amountEdited,     setAmountEdited]     = useState(false);
+  const [seenPayable,      setSeenPayable]      = useState(payableCents);
   const submittingRef = useRef(false);
-
-  useEffect(() => { setAmountInput((payableCents / 100).toFixed(2)); }, [payableCents]);
 
   // Strict whole-string validator: digits, optional decimal point, 1-2 decimal digits.
   // Rejects scientific notation (1e3), mixed chars (12abc), and extra decimals (1.234).
@@ -183,13 +246,27 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
   const trimmed      = amountInput.trim();
   const parsedAmount = DOLLARS_RE.test(trimmed) ? parseFloat(trimmed) : NaN;
   const amountCents  = Number.isFinite(parsedAmount) && parsedAmount > 0 ? Math.round(parsedAmount * 100) : 0;
-  const amountValid  = amountCents > 0 && payableCents > 0 && amountCents <= payableCents;
+  const amountIssue  = amountProblem(amountInput, amountCents, payableCents);
+  const amountValid  = !amountIssue && payableCents > 0;
+  const typeAmount   = (v) => { setAmountEdited(true); setAmountInput(v); };
+
+  // The balance moved (a refresh, a roommate's payment, a new charge). Keep an amount the tenant typed while it still
+  // fits. An open confirmation was for the old balance, so it closes and has to be made again.
+  if (payableCents !== seenPayable) {
+    setSeenPayable(payableCents);
+    if (!(amountEdited && amountValid)) { setAmountEdited(false); setAmountInput((payableCents / 100).toFixed(2)); }
+    if (confirmation) {
+      setConfirmation(null);
+      setError(`The amount due changed to ${money(payableCents)} while you were reviewing. Nothing was sent. Please check the amount and confirm again.`);
+    }
+  }
 
   useEffect(() => {
     async function checkSaved() {
       if (!tenant?.id) { setLoadingMethod(false); return; }
       const methods = await loadMethods(tenant.id);
       setLoadingMethod(false);
+      setMethodsFailed(!methods);
       if (!methods || choosingRef.current) return;
       setSavedMethods(methods);
       // Auto-select only when there is exactly one method so the user never has to pick.
@@ -197,7 +274,41 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       setSelectedMethodId(prev => (methods.some(m => m.stripe_payment_method_id === prev) ? prev : onlyMethodId(methods)));
     }
     checkSaved();
-  }, [tenant?.id]);
+  }, [tenant?.id, lookup]);
+
+  // Works out what happened to a payment whose answer was lost. Only reads; never sends the payment again.
+  async function settleOpen() {
+    const open = openSubmission(tenant?.id);
+    if (!open) { setStep("idle"); onAmountChanged(); return; }
+    setStep("checking"); setError("");
+    const found = await findOutcome(supabase, tenant.id, open.reference);
+    if (found.state === "submitted" || found.state === "not_submitted") {
+      forgetSubmission(tenant.id);
+      invalidateTenantFinancials(tenant.id);
+      if (found.state === "submitted") { setSubmittedAmountCents(found.amountCents || open.amountCents); setStep("success"); return; }
+      setError("Your payment didn't go through and nothing was charged. Please try again.");
+      setStep("idle");
+    } else {
+      setSubmittedAmountCents(open.amountCents);
+      setUnreachable(found.state === "unreachable");
+      setStep("unconfirmed");
+    }
+    onAmountChanged();
+  }
+  const settleRef = useRef(settleOpen);
+  useEffect(() => { settleRef.current = settleOpen; });
+  useEffect(() => { if (openSubmission(tenant?.id)) settleRef.current(); }, [tenant?.id]);
+  useEffect(() => {
+    if (step !== "unconfirmed") return;
+    const back = () => settleRef.current();
+    window.addEventListener("online", back);
+    return () => window.removeEventListener("online", back);
+  }, [step]);
+
+  function review(method, extra) {
+    setError("");
+    setConfirmation(openConfirmation({ method, amountCents, payableCents, ...extra }));
+  }
 
   function handleBankLinked(method) {
     choosingRef.current = true;
@@ -212,69 +323,57 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
   async function payNow() {
     // Prevent double-submit: a second click before the first resolves is a no-op.
-    if (submittingRef.current) return;
+    if (submittingRef.current || !confirmation) return;
     submittingRef.current = true;
 
-    setShowConfirm(false);
+    const confirmed = confirmation, { amountCents } = confirmed, pm = confirmed.method;
+    setConfirmation(null);
     setStep("paying"); setError("");
+    const again = savedMethods.length > 0 ? "idle" : "linked";
 
-    // Resolve only from active saved methods — never fall back to unverified newPmId
-    // or stale selectedMethodId that no longer matches an active record.
-    const pmId = selectedMethodId;
-    const pm   = pmId ? savedMethods.find(m => m.stripe_payment_method_id === pmId) : null;
-
-    if (!pmId || !pm) {
+    // Only an account that is still one of the tenant's active saved ones may be debited.
+    if (!savedMethods.some(m => m.stripe_payment_method_id === pm.stripe_payment_method_id)) {
       setError("No bank account selected. Please select an account before paying.");
-      setStep(savedMethods.length > 0 ? "idle" : "linked");
+      setStep(again);
       submittingRef.current = false;
       return;
     }
 
     if (!isTrustedPm(pm)) {
       setError("Cannot process payment: account details could not be verified. Re-link your bank account or contact support.");
-      setStep(savedMethods.length > 0 ? "idle" : "linked");
+      setStep(again);
       submittingRef.current = false;
       return;
     }
 
-    const custId = pm.stripe_customer_id;
-
     try {
-      const { data, error: fnError } = await supabase.functions.invoke("create-payment-intent", {
-        body: {
-          tenant_id:         tenant.id,
-          unit_id:           tenant.unit_id,
-          amount_cents:      amountCents,
-          purpose:           "rent",
-          payment_method_id: pmId,
-          customer_id:       custId,
-        }
-      });
+      rememberSubmission(tenant.id, confirmed);   // before sending: survives a dropped connection, a reload or a closed tab
+      const answer = readAnswer(await ask(supabase, {
+        tenant_id:         tenant.id,
+        unit_id:           tenant.unit_id,
+        amount_cents:      amountCents,
+        purpose:           "rent",
+        payment_method_id: pm.stripe_payment_method_id,
+        customer_id:       pm.stripe_customer_id,
+        submission_id:          confirmed.reference,
+        expected_payable_cents: confirmed.payableCents,
+        ...(confirmed.repeatOf ? { confirm_repeat: true } : {}),
+      }));
 
-      if (fnError || data?.error) {
-        let details = data;
-        if (fnError?.context?.clone) {
-          try { details = await fnError.context.clone().json(); } catch { /* fall through */ }
-        }
-        if (details?.payment_intent_id) {
-          setError(details.error || "Your payment needs reconciliation. Do not pay again. Contact your property manager.");
-          setStep("reconcile");
-          return;
-        }
-        setError(details?.error || fnError?.message);
-        setStep(savedMethods.length > 0 ? "idle" : "linked");
+      if (answer.kind === "lost" || answer.kind === "unconfirmed") { await settleOpen(); return; }
+      forgetSubmission(tenant.id);
+      if (answer.kind === "submitted") {
+        invalidateTenantFinancials(tenant.id);
+        setSubmittedAmountCents(answer.amountCents || amountCents);
+        setStep("success");
         onAmountChanged();
         return;
       }
-
-      if (!["processing", "succeeded"].includes(data?.status)) {
-        setError("Payment wasn't submitted. Please check your bank account before trying again.");
-        setStep(savedMethods.length > 0 ? "idle" : "linked");
-        return;
-      }
-      invalidateTenantFinancials(tenant?.id);
-      setSubmittedAmountCents(amountCents);
-      setStep("success");
+      setStep(again);
+      if (answer.kind === "repeat") { setConfirmation(openConfirmation({ ...confirmed, repeatOf: answer.earlierAt })); return; }
+      setError(answer.message || "Nothing was charged. Please try again.");
+      if (answer.kind === "balance_changed") invalidateTenantFinancials(tenant.id);
+      onAmountChanged();
     } finally {
       submittingRef.current = false;
     }
@@ -284,12 +383,11 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
     <div style={{ textAlign:"center",padding:"40px 0",color:C.textSub,fontSize:13 }}>Loading…</div>
   );
 
-  if (step === "reconcile") return (
-    <div role="alert" style={{ fontSize:13,color:C.textSub,lineHeight:1.6 }}>
-      {error}
-      <div style={{ marginTop:12 }}><Link to="/home">Back to home</Link></div>
-    </div>
-  );
+  if (step === "checking" || step === "unconfirmed" || (unconfirmed && ["idle", "linked"].includes(step))) {
+    const open = openSubmission(tenant?.id);
+    return <StillConfirming amountCents={open?.amountCents || unconfirmed?.amount_cents || submittedAmountCents} mine={!!open || unconfirmed?.mine !== false}
+      checking={step === "checking"} unreachable={step === "unconfirmed" && unreachable} onCheck={settleOpen}/>;
+  }
 
   if (step === "success") return (
     <div style={{ textAlign:"center",padding:"32px 0" }}>
@@ -303,6 +401,15 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
     </div>
   );
 
+  // Connecting a bank is not offered here: the tenant may already have one, and would link it twice (F-08).
+  if (methodsFailed && !savedMethods.length && step === "idle") return (
+    <div role="alert" style={{ textAlign:"center",padding:"20px 8px" }}>
+      <div style={{ fontSize:15,fontWeight:600,color:C.text,marginBottom:6 }}>We couldn't load your bank account</div>
+      <div style={{ fontSize:14,color:C.textSub,lineHeight:1.6,marginBottom:16 }}>If you linked one, it is still saved. Nothing was charged.</div>
+      <button onClick={() => { setLoadingMethod(true); setLookup(n => n + 1); }} style={{ minHeight:44,padding:"0 24px",background:C.surface,border:`1px solid ${C.border}`,borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:"pointer",fontFamily:"var(--m-font)" }}>Try again</button>
+    </div>
+  );
+
   // Determine which PM to use in the confirmation modal.
   const confirmPm = savedMethods.find(m => m.stripe_payment_method_id === selectedMethodId)
     || (step === "linked" ? { bank_name: newBankName, last4: newLast4 } : null);
@@ -313,7 +420,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
       <div style={{ background:`${C.amber}10`,border:`1px solid ${C.amber}30`,borderRadius:9,padding:"14px 16px",marginBottom:12,fontSize:13,color:C.amber,lineHeight:1.6 }}>
         <div style={{ fontWeight:600,marginBottom:4 }}>ACH payment in progress</div>
         <div style={{ color:C.textSub }}>
-          Your {money(pendingCents)} payment is being processed by your bank. ACH transfers take 2–3 business days to settle.
+          Your {money(pendingCents)} payment is being processed by your bank. That usually takes {BANK_PAYMENT_TIME}.
           If this was sent to the wrong bank account, contact your property manager — ACH payments cannot be recalled after submission.
         </div>
       </div>
@@ -322,22 +429,18 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 
   return (
     <div>
-      {showConfirm && confirmPm && (
+      {confirmation && (
         <ConfirmModal
-          pm={confirmPm}
-          amountCents={amountCents}
+          confirmation={confirmation}
           onConfirm={payNow}
-          onCancel={()=>setShowConfirm(false)}
+          onCancel={()=>setConfirmation(null)}
         />
       )}
+      {/* The second tap of a double tap must not land on whatever is behind the closed window. */}
+      {step === "paying" && <div aria-hidden="true" style={{ position:"fixed",inset:0,zIndex:300 }}/>}
 
       {error&&(
-        <div style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C.red }}>{error}</div>
-      )}
-
-      {step !== "paying" && (
-        <BankAccountSetup key={tenant.id} tenantId={tenant.id} name={tenant.name} email={user.email}
-          onLinked={handleBankLinked} buttonLabel={savedMethods.length ? "Add another bank account" : "Connect bank account"}/>
+        <div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:16,fontSize:13,color:C.red }}>{error}</div>
       )}
 
       {/* Multiple saved methods — require explicit selection */}
@@ -363,10 +466,10 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
                 <div style={{ width:36,height:36,borderRadius:8,background:`${C.blue}18`,border:`1px solid ${C.blue}33`,display:"flex",alignItems:"center",justifyContent:"center",fontSize:16,flexShrink:0 }}>🏦</div>
                 <div style={{ flex:1,minWidth:0 }}>
                   <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
-                  <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+                  <div style={{ fontSize:12,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}{addedLabel(pm, savedMethods) && ` · ${addedLabel(pm, savedMethods)}`}</div>
                 </div>
                 {isSelected && (
-                  <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Selected</span>
+                  <span style={{ fontSize:12,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Selected</span>
                 )}
               </button>
             );
@@ -376,14 +479,9 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
               The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
             </div>
           )}
-          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
-          <button
-            onClick={()=>setShowConfirm(true)}
-            disabled={!payEnabled}
-            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled ? "pointer" : "default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
-          >
-            Pay {money(amountCents || payableCents)} →
-          </button>
+          <AmountInput amountInput={amountInput} setAmountInput={typeAmount} amountCents={amountCents} payableCents={payableCents} />
+          <PayButton enabled={payEnabled} problem={amountIssue} cents={amountCents} onClick={()=>review(confirmPm)}/>
+          {!selectedMethodId && <div role="status" style={{ fontSize:13,color:C.textSub,textAlign:"center" }}>Choose a bank account above to continue.</div>}
         </>
         );
       })()}
@@ -400,24 +498,18 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
             <div style={{ flex:1,minWidth:0 }}>
               <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{name}</div>
-              <div style={{ fontSize:11,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
+              <div style={{ fontSize:12,color:C.textSub }}>{last ? `Account ending ···· ${last}` : "Account details not available"}</div>
             </div>
-            <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
+            <span style={{ fontSize:12,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
           </div>
           {!pmTrusted && (
             <div style={{ background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.red,lineHeight:1.5 }}>
               The account details for this bank account couldn't be verified. Remove it and re-link to pay, or contact your property manager.
             </div>
           )}
-          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
-          <button
-            onClick={()=>setShowConfirm(true)}
-            disabled={!payEnabled}
-            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
-          >
-            Pay {money(amountCents || payableCents)} →
-          </button>
-          <button onClick={()=>{ choosingRef.current = true; setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+          <AmountInput amountInput={amountInput} setAmountInput={typeAmount} amountCents={amountCents} payableCents={payableCents} />
+          <PayButton enabled={payEnabled} problem={amountIssue} cents={amountCents} onClick={()=>review(confirmPm)}/>
+          <button onClick={()=>{ choosingRef.current = true; setSavedMethods([]); setSelectedMethodId(null); setStep("idle"); }} style={{ width:"100%",minHeight:44,padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Use a different bank account
           </button>
         </>
@@ -434,29 +526,29 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
             <div style={{ width:38,height:38,borderRadius:8,background:`${C.green}18`,border:`1px solid ${C.green}33`,display:"flex",alignItems:"center",justifyContent:"center",color:C.green,fontSize:16 }}>🏦</div>
             <div style={{ flex:1,minWidth:0 }}>
               <div style={{ fontSize:13,fontWeight:500,color:C.text }}>{newBankName || "Bank account"}</div>
-              <div style={{ fontSize:11,color:C.textSub }}>{newLast4 && newLast4 !== "****" ? `Account ending ···· ${newLast4}` : "Account details not available"}</div>
+              <div style={{ fontSize:12,color:C.textSub }}>{newLast4 && newLast4 !== "****" ? `Account ending ···· ${newLast4}` : "Account details not available"}</div>
             </div>
-            <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
+            <span style={{ fontSize:12,fontWeight:600,padding:"3px 8px",background:`${C.green}15`,color:C.green,borderRadius:5,flexShrink:0 }}>Linked</span>
           </div>
           {!newPmTrusted && (
             <div style={{ background:"rgba(220,38,38,0.08)",border:"1px solid rgba(220,38,38,0.2)",borderRadius:8,padding:"10px 14px",marginBottom:12,fontSize:12,color:C.red,lineHeight:1.5 }}>
               Your bank account was linked but we couldn't retrieve the account details. Try linking again, or contact your property manager.
             </div>
           )}
-          <AmountInput amountInput={amountInput} setAmountInput={setAmountInput} amountCents={amountCents} amountValid={amountValid} payableCents={payableCents} />
-          <button
-            onClick={()=>setShowConfirm(true)}
-            disabled={!payEnabled}
-            style={{ opacity:payEnabled ? 1 : 0.5,width:"100%",padding:"13px",background:C.gold,border:"none",borderRadius:8,fontSize:14,fontWeight:500,color:C.text,cursor:payEnabled?"pointer":"default",fontFamily:"var(--m-font)",letterSpacing:"0.02em",marginBottom:10 }}
-          >
-            Pay {money(amountCents || payableCents)} →
-          </button>
-          <button onClick={()=>{ setStep("idle"); }} style={{ width:"100%",padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:12,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
+          <AmountInput amountInput={amountInput} setAmountInput={typeAmount} amountCents={amountCents} payableCents={payableCents} />
+          <PayButton enabled={payEnabled} problem={amountIssue} cents={amountCents} onClick={()=>review(confirmPm)}/>
+          <button onClick={()=>{ setStep("idle"); }} style={{ width:"100%",minHeight:44,padding:"10px",background:"transparent",border:`1px solid ${C.border}`,borderRadius:8,fontSize:13,color:C.textSub,cursor:"pointer",fontFamily:"var(--m-font)" }}>
             Use a different bank account
           </button>
         </>
         );
       })()}
+
+      {/* After the Pay button: with a bank saved, paying comes first. */}
+      {step !== "paying" && (<div style={{ marginTop:savedMethods.length ? 14 : 0 }}>
+        <BankAccountSetup key={tenant.id} tenantId={tenant.id} name={tenant.name} email={user.email}
+          onLinked={handleBankLinked} buttonLabel={savedMethods.length ? "Add another bank account" : "Connect bank account"}/>
+      </div>)}
 
       {step === "paying" && (
         <div style={{ textAlign:"center",padding:"32px 0",color:C.textSub,fontSize:13,display:"flex",flexDirection:"column",alignItems:"center",gap:12 }}>
@@ -464,7 +556,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
         </div>
       )}
 
-      <div style={{ fontSize:11,color:C.textMuted,textAlign:"center",marginTop:16 }}>
+      <div style={{ fontSize:12,color:C.textMuted,textAlign:"center",marginTop:16 }}>
         ACH payments are free · Secured by Stripe · PCI DSS compliant
       </div>
     </div>
@@ -474,6 +566,7 @@ function ACHForm({ tenant, user, payableCents, pendingCents, onAmountChanged }) 
 export default function RentPaymentScreen() {
   const { tenant, user } = useTenant();
   const [read, setDue] = useState(null);
+  const [unconfirmed, setUnconfirmed] = useState(null);   // a payment for this home whose outcome isn't known yet
   const due = read ?? (tenant?.id ? getCachedRentDue(tenant.id) : null);   // last known amount until the check answers
 
   async function loadDue(background = false) {
@@ -483,9 +576,11 @@ export default function RentPaymentScreen() {
       else setDue(null);
     }
     const version = getRentDueVersion();
-    const { data, error } = A3_ENABLED
-      ? await supabase.rpc("a3_pay_rent_due", { p_tenant: tenant.id })
-      : await supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id });
+    const [{ data, error }, open] = await Promise.all([
+      A3_ENABLED ? supabase.rpc("a3_pay_rent_due", { p_tenant: tenant.id }) : supabase.rpc("a2_pay_rent_due", { p_tenant: tenant.id }),
+      supabase.rpc("my_unconfirmed_payment", { p_tenant: tenant.id }),
+    ]);
+    if (!open?.error) setUnconfirmed(open?.data || null);   // a failed read keeps what is known; the server refuses a second debit anyway
     const resolved = error || !data ? { ledger_active: false, unavailable: true } : data;
     if (!error && data && tenant?.id) setCachedRentDue(tenant.id, data, version);
     setDue(resolved);
@@ -506,8 +601,10 @@ export default function RentPaymentScreen() {
   const pendingCents = Number(due?.pending_cents) || 0;
   const creditApplied = Number(due?.credit_applied_cents) || 0;
   const creditWaiting = Number(due?.credit_waiting_cents) || 0;
-  const pastDueCents = Number(due?.past_due_cents) || 0;
+  const pastDueCents = Math.max(0, (Number(due?.past_due_cents) || 0) - pendingCents);   // a payment on its way covers the oldest rent first
   const rentLines = due?.rent_lines || [];
+  const firstDue = rentLines.map((l) => l.due_date).filter(Boolean).sort()[0];
+  const dueLabel = firstDue ? `Due ${new Date(`${firstDue}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : "Due now";
   // Late fees and other charges this payment covers. Until the database reports them, they are listed as not included.
   const otherCharges = due?.other_charges || [];
   const notIncluded = due?.other_charges ? [] : due?.other_lines || [];
@@ -525,7 +622,7 @@ export default function RentPaymentScreen() {
 
         <div style={{ fontFamily:"var(--m-font)",fontSize:"var(--m-fs-title)",fontWeight:600,color:C.text,marginBottom:4 }}>Pay rent</div>
         <div style={{ fontSize:14,color:C.textSub,marginBottom:24 }}>
-          {new Date().toLocaleDateString("en-US",{month:"long",year:"numeric"})}
+          {dueDateNote(due, todayNY())?.text || new Date().toLocaleDateString("en-US",{month:"long",year:"numeric"})}
         </div>
 
         {due && (!due.ledger_active || due.online_available === false) && (
@@ -561,7 +658,7 @@ export default function RentPaymentScreen() {
                 Unit {tenant?.unit||"—"} · {tenant?.property||"—"}
               </div>
             </div>
-            {payableCents>0&&<span style={{ fontSize:10,fontWeight:600,padding:"4px 10px",background:pastDueCents>0?"rgba(220,38,38,0.1)":"rgba(240,164,48,0.13)",color:pastDueCents>0?C.red:C.amber,borderRadius:20 }}>{pastDueCents>0?"Past due":"Due 1st"}</span>}
+            {payableCents>0&&<span style={{ fontSize:12,fontWeight:600,padding:"4px 10px",background:pastDueCents>0?"rgba(220,38,38,0.1)":"rgba(240,164,48,0.13)",color:pastDueCents>0?C.red:C.amber,borderRadius:20 }}>{pastDueCents>0?"Past due":dueLabel}</span>}
           </div>
           {due?.ledger_active && (rentLines.length>0 || pendingCents>0 || creditApplied>0 || creditWaiting>0 || otherCharges.length>0 || notIncluded.length>0) && (
             <div style={{ marginTop:16,paddingTop:14,borderTop:`1px solid ${C.border}`,fontSize:12,color:C.textSub,lineHeight:1.7 }}>
@@ -588,7 +685,7 @@ export default function RentPaymentScreen() {
                   {notIncluded.map(l=>(
                     <div key={l.category} style={{ display:"flex",justifyContent:"space-between",gap:12 }}><span>{l.category}{l.past_due?" (past due)":""}</span><span style={{ color:C.text }}>{money(l.open_cents)}</span></div>
                   ))}
-                  <div style={{ color:C.textMuted,fontSize:11 }}>Please pay these to your property manager.</div>
+                  <div style={{ color:C.textMuted,fontSize:12 }}>Please pay these to your property manager.</div>
                 </div>
               )}
             </div>
@@ -611,7 +708,7 @@ export default function RentPaymentScreen() {
             <div role="status" style={{ fontSize:13,color:C.textSub }}>Online payments are unavailable in this environment. Please contact your property manager.</div>
           ) : (
             <Elements stripe={stripePromise}>
-              <ACHForm tenant={tenant} user={user} payableCents={payableCents} pendingCents={pendingCents} onAmountChanged={loadDue}/>
+              <ACHForm tenant={tenant} user={user} payableCents={payableCents} pendingCents={pendingCents} unconfirmed={unconfirmed} onAmountChanged={() => loadDue(true)}/>
             </Elements>
           )}
         </div>

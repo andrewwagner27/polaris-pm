@@ -179,28 +179,28 @@ export default function AcceptManagerInvite() {
               <form onSubmit={handleAuth} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
                 <div>
                   <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Email</label>
-                  <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus
+                  <input type="email" aria-label="Email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} required autoFocus
                     placeholder="you@example.com"
                     style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)", boxSizing: "border-box" }}/>
                 </div>
                 <div>
                   <label style={{ display: "block", fontSize: 12, color: C.textSub, marginBottom: 4 }}>Password</label>
-                  <input type="password" value={password} onChange={e => setPassword(e.target.value)} required
+                  <input type="password" aria-label="Password" autoComplete={authMode === "signup" ? "new-password" : "current-password"} value={password} onChange={e => setPassword(e.target.value)} required
                     placeholder={authMode === "signup" ? "Create a password" : "Your password"}
                     style={{ width: "100%", background: C.raised, border: `1px solid ${C.borderStrong}`, borderRadius: 7, padding: "9px 12px", color: C.text, fontSize: 13, fontFamily: "var(--m-font)", boxSizing: "border-box" }}/>
                 </div>
                 {authError && <ErrorBox msg={authError}/>}
                 <button type="submit" disabled={authLoading}
-                  style={{ background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "11px 18px", fontSize: 14, fontWeight: 600, cursor: authLoading ? "default" : "pointer", opacity: authLoading ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
+                  style={{ minHeight: 44, background: C.action, color: C.onGold, border: "none", borderRadius: 8, padding: "11px 18px", fontSize: 14, fontWeight: 600, cursor: authLoading ? "default" : "pointer", opacity: authLoading ? 0.7 : 1, fontFamily: "var(--m-font)" }}>
                   {authLoading ? "Please wait…" : authMode === "signin" ? "Sign In & Accept" : "Create Account & Accept"}
                 </button>
               </form>
 
               <div style={{ marginTop: 14, textAlign: "center", fontSize: 12, color: C.textSub }}>
                 {authMode === "signin" ? (
-                  <>No account? <button onClick={() => { setAuthMode("signup"); setAuthError(""); }} style={{ background: "none", border: "none", color: C.action, cursor: "pointer", fontSize: 12, fontFamily: "var(--m-font)", padding: 0 }}>Create one</button></>
+                  <>No account? <button onClick={() => { setAuthMode("signup"); setAuthError(""); }} style={{ minHeight: 44, background: "none", border: "none", color: C.action, cursor: "pointer", fontSize: 13, fontFamily: "var(--m-font)", padding: "0 6px" }}>Create one</button></>
                 ) : (
-                  <>Already have an account? <button onClick={() => { setAuthMode("signin"); setAuthError(""); }} style={{ background: "none", border: "none", color: C.action, cursor: "pointer", fontSize: 12, fontFamily: "var(--m-font)", padding: 0 }}>Sign in</button></>
+                  <>Already have an account? <button onClick={() => { setAuthMode("signin"); setAuthError(""); }} style={{ minHeight: 44, background: "none", border: "none", color: C.action, cursor: "pointer", fontSize: 13, fontFamily: "var(--m-font)", padding: "0 6px" }}>Sign in</button></>
                 )}
               </div>
             </>

@@ -93,16 +93,16 @@ function CommentThread({ post, tenant }) {
         <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
           {comments.map(c => (
             <div key={c.id} style={{ display:"flex", gap:10 }}>
-              <div style={{ width:28, height:28, borderRadius:"50%", background:C.raised, border:`1px solid ${C.border}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:11, fontWeight:600, color:C.gold, flexShrink:0 }}>
+              <div style={{ width:28, height:28, borderRadius:"50%", background:C.raised, border:`1px solid ${C.border}`, display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, fontWeight:600, color:C.gold, flexShrink:0 }}>
                 {(c.author||"?")[0].toUpperCase()}
               </div>
               <div style={{ flex:1 }}>
                 <div style={{ display:"flex", alignItems:"center", gap:8, marginBottom:3 }}>
                   <span style={{ fontSize:12, fontWeight:600, color:C.text }}>{c.author}</span>
-                  <span style={{ fontSize:11, color:C.textMuted }}>{fmtDate(c.created_at)}</span>
+                  <span style={{ fontSize:12, color:C.textMuted }}>{fmtDate(c.created_at)}</span>
                   {c.tenant_id === tenant?.id && editId !== c.id && (
                     <button onClick={()=>{ setEditId(c.id); setEditText(c.body); }}
-                      style={{ fontSize:11, color:C.textMuted, background:"none", border:"none", cursor:"pointer", padding:0, fontFamily:"var(--m-font)" }}>Edit</button>
+                      style={{ fontSize:12, color:C.textMuted, background:"none", border:"none", cursor:"pointer", padding:0, fontFamily:"var(--m-font)" }}>Edit</button>
                   )}
                 </div>
                 {editId === c.id ? (
@@ -281,7 +281,7 @@ export default function BulletinBoard() {
             <div style={{ fontFamily:"var(--m-font)", fontSize:"var(--m-fs-title)", fontWeight:600, color:C.text, lineHeight:1 }}>Bulletin Board</div>
           </div>
           <button onClick={()=>{ setShowCompose(v=>!v); setPostErr(""); }}
-            style={{ marginTop:8, padding:"9px 18px", borderRadius:8, border:`1px solid ${C.gold}`, background:showCompose?`rgba(201,169,110,0.15)`:"transparent", color:C.gold, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)", flexShrink:0 }}>
+            style={{ marginTop:4, minHeight:44, padding:"9px 18px", borderRadius:8, border:`1px solid ${C.gold}`, background:showCompose?`rgba(201,169,110,0.15)`:"transparent", color:C.gold, fontSize:13, fontWeight:600, cursor:"pointer", fontFamily:"var(--m-font)", flexShrink:0 }}>
             {showCompose ? "Cancel" : "+ New Post"}
           </button>
         </div>
@@ -292,11 +292,11 @@ export default function BulletinBoard() {
             <div style={{ fontSize:13, fontWeight:600, color:C.text, marginBottom:16 }}>New Post</div>
             <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
               <div>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:5, fontWeight:500 }}>TITLE</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:5, fontWeight:500 }}>TITLE</div>
                 <input value={form.title} onChange={e=>setForm(f=>({...f,title:e.target.value}))} placeholder="What's this about?" style={inputStyle()}/>
               </div>
               <div>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:5, fontWeight:500 }}>CATEGORY</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:5, fontWeight:500 }}>CATEGORY</div>
                 <select value={form.category} onChange={e=>setForm(f=>({...f,category:e.target.value}))} style={inputStyle({cursor:"pointer"})}>
                   <option value="general">General</option>
                   <option value="question">Question</option>
@@ -304,7 +304,7 @@ export default function BulletinBoard() {
                 </select>
               </div>
               <div>
-                <div style={{ fontSize:11, color:C.textMuted, marginBottom:5, fontWeight:500 }}>MESSAGE</div>
+                <div style={{ fontSize:12, color:C.textMuted, marginBottom:5, fontWeight:500 }}>MESSAGE</div>
                 <textarea value={form.body} onChange={e=>setForm(f=>({...f,body:e.target.value}))} placeholder="Write your message…" rows={4} style={inputStyle({resize:"vertical",lineHeight:1.6})}/>
               </div>
               {postErr && <div style={{ fontSize:12, color:C.red, background:"rgba(224,85,85,0.1)", border:`1px solid ${C.red}`, borderRadius:6, padding:"8px 12px" }}>{postErr}</div>}
@@ -366,10 +366,10 @@ export default function BulletinBoard() {
                       )}
                     </div>
                     <div style={{ display:"flex", alignItems:"center", gap:10, flexShrink:0 }}>
-                      <span style={{ fontSize:11, color:C.textMuted }}>{fmtDate(post.created_at)}</span>
+                      <span style={{ fontSize:12, color:C.textMuted }}>{fmtDate(post.created_at)}</span>
                       {isOwner && !isEditing && (
                         <button onClick={()=>{ setEditPost(post); setEditForm({ title:post.title, body:post.body||"", category:post.category||"general" }); }}
-                          style={{ fontSize:11, color:C.textMuted, background:"none", border:"none", cursor:"pointer", padding:0, fontFamily:"var(--m-font)" }}>Edit</button>
+                          style={{ fontSize:12, color:C.textMuted, background:"none", border:"none", cursor:"pointer", padding:0, fontFamily:"var(--m-font)" }}>Edit</button>
                       )}
                     </div>
                   </div>
@@ -395,7 +395,7 @@ export default function BulletinBoard() {
                     <>
                       <div style={{ fontFamily:"var(--m-font)", fontSize:"var(--m-fs-section)", fontWeight:600, color:C.text, marginBottom:8, lineHeight:1.3 }}>{post.title}</div>
                       <div style={{ fontSize:13, color:C.textSub, lineHeight:1.6, whiteSpace:"pre-wrap", marginBottom:10 }}>{post.body || post.content}</div>
-                      {post.author && <div style={{ fontSize:11, color:C.textMuted }}>— {post.author}</div>}
+                      {post.author && <div style={{ fontSize:12, color:C.textMuted }}>— {post.author}</div>}
                     </>
                   )}
 

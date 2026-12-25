@@ -66,7 +66,7 @@ async function resolvePhotoUrl(urlOrPath) {
 
 function Badge({ config }) {
   if (!config) return null;
-  return <span style={{ fontSize: 10, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: config.bg, color: config.color, whiteSpace: "nowrap" }}>{config.label}</span>;
+  return <span style={{ fontSize: 12, fontWeight: 600, padding: "3px 8px", borderRadius: 5, background: config.bg, color: config.color, whiteSpace: "nowrap" }}>{config.label}</span>;
 }
 
 export default function TenantMaintenanceDetail() {
@@ -81,6 +81,7 @@ export default function TenantMaintenanceDetail() {
   const [comments, setComments]     = usePageState(`t.ticket.${id}.comments`, []);
   const [newComment, setNewComment] = useState("");
   const [posting, setPosting]       = useState(false);
+  const [commentError, setCommentError] = useState("");
   const [lightbox, setLightbox]     = useState(null);
   const [signedPhotos, setSignedPhotos] = useState({ ticket: null, urls: [] });
   const [adding, setAdding]         = useState("");   // "" | "busy" | a message
@@ -132,14 +133,19 @@ export default function TenantMaintenanceDetail() {
 
   async function postComment() {
     if (!newComment.trim() || !user) return;
-    setPosting(true);
-    const { data: saved } = await supabase.from("maintenance_comments").insert({
+    setPosting(true); setCommentError("");
+    const { data: saved, error } = await supabase.from("maintenance_comments").insert({
       request_id: id, author_id: user.id,
       author_name: tenant?.name || user.email,
       body: newComment.trim(), visible_to_tenant: true,
     }).select("id").single();
+    if (error || !saved?.id) {   // keep what they wrote (F-28)
+      setCommentError("Your comment wasn't sent. Check your connection and try again.");
+      setPosting(false);
+      return;
+    }
     // The server reads the saved comment and emails management; nothing is sent if it didn't save.
-    if (saved?.id) notifyLandlordTenantComment({ ticketId: id, commentId: saved.id });
+    notifyLandlordTenantComment({ ticketId: id, commentId: saved.id });
     setNewComment("");
     await fetchComments();
     setPosting(false);
@@ -175,9 +181,9 @@ export default function TenantMaintenanceDetail() {
       <div style={{ background: C.bg, minHeight: "100vh", color: C.text, fontFamily: "var(--m-font)", padding: isDesktop ? "28px 32px" : "16px" }}>
 
         {/* Back */}
-        <button onClick={() => navigate("/maintenance")} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: C.gold, background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", padding: 0, marginBottom: 20, transition: "color 0.15s" }}
+        <button onClick={() => navigate("/maintenance")} style={{ display: "flex", alignItems: "center", gap: 6, minHeight: 44, fontSize: 13, color: C.gold, background: "none", border: "none", cursor: "pointer", fontFamily: "var(--m-font)", padding: 0, marginBottom: 8, transition: "color 0.15s" }}
           onMouseOver={e => e.currentTarget.style.color = C.gold}
-          onMouseOut={e => e.currentTarget.style.color = C.goldDim}
+          onMouseOut={e => e.currentTarget.style.color = C.gold}
         >← Back to requests</button>
 
         <div style={{ display: "flex", gap: 16, flexDirection: isDesktop ? "row" : "column", alignItems: isDesktop ? "flex-start" : "stretch" }}>
@@ -235,7 +241,7 @@ export default function TenantMaintenanceDetail() {
                       onClick={() => setLightbox({ urls: photoUrls, index: i })}
                       style={{ width: 80, height: 80, objectFit: "cover", borderRadius: 7, border: `1px solid ${C.border}`, cursor: "pointer" }} />
                   ) : (
-                    <div key={i} style={{ width: 80, height: 80, borderRadius: 7, border: `1px solid ${C.border}`, background: C.raised, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 10, color: C.textMuted, textAlign: "center" }}>
+                    <div key={i} style={{ width: 80, height: 80, borderRadius: 7, border: `1px solid ${C.border}`, background: C.raised, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, color: C.textMuted, textAlign: "center" }}>
                       {photoUrls[i] === null ? "Unavailable" : "…"}
                     </div>
                   ))}
@@ -267,7 +273,7 @@ export default function TenantMaintenanceDetail() {
                   <div style={{ width: 8, height: 8, borderRadius: "50%", background: item.color, flexShrink: 0, marginTop: 5 }} />
                   <div>
                     <div style={{ fontSize: 13, color: C.text }}>{item.text}</div>
-                    <div style={{ fontSize: 11, color: C.textMuted, marginTop: 2 }}>{item.time}</div>
+                    <div style={{ fontSize: 12, color: C.textMuted, marginTop: 2 }}>{item.time}</div>
                   </div>
                 </div>
               ))}
@@ -289,7 +295,7 @@ export default function TenantMaintenanceDetail() {
             <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: 12, overflow: "hidden" }}>
               <div style={{ padding: "14px 16px", borderBottom: `1px solid ${C.border}` }}>
                 <div style={{ fontSize: 13, fontWeight: 600, color: C.text }}>Comments</div>
-                <div style={{ fontSize: 11, color: C.textSub, marginTop: 2 }}>Everyone on your lease and your property manager can see these</div>
+                <div style={{ fontSize: 12, color: C.textSub, marginTop: 2 }}>Everyone on your lease and your property manager can see these</div>
               </div>
 
               <div style={{ padding: "12px 16px", maxHeight: isDesktop ? 360 : "none", overflowY: isDesktop ? "auto" : "visible" }}>
@@ -304,9 +310,9 @@ export default function TenantMaintenanceDetail() {
                   return (
                     <div key={c.id} style={{ marginBottom: 16, display: "flex", flexDirection: "column", alignItems: isMe ? "flex-end" : "flex-start" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 5, flexDirection: isMe ? "row-reverse" : "row" }}>
-                        <div style={{ width: 24, height: 24, borderRadius: "50%", background: isMe ? C.goldDim : C.raised, border: `1px solid ${isMe ? C.goldDim : C.border}`, color: isMe ? C.gold : C.textSub, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 9, fontWeight:600, flexShrink: 0 }}>{initials}</div>
-                        <span style={{ fontSize: 11, fontWeight: 600, color: C.textSub }}>{displayName}</span>
-                        <span style={{ fontSize: 10, color: C.textMuted }}>{date}</span>
+                        <div style={{ width: 24, height: 24, borderRadius: "50%", background: isMe ? C.goldDim : C.raised, border: `1px solid ${isMe ? C.goldDim : C.border}`, color: isMe ? C.gold : C.textSub, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 12, fontWeight:600, flexShrink: 0 }}>{initials}</div>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: C.textSub }}>{displayName}</span>
+                        <span style={{ fontSize: 12, color: C.textMuted }}>{date}</span>
                       </div>
                       <div style={{ maxWidth: "82%", background: isMe ? C.goldDim : C.raised, border: `1px solid ${isMe ? C.goldDim : C.border}`, borderRadius: isMe ? "14px 4px 14px 14px" : "4px 14px 14px 14px", padding: "10px 14px" }}>
                         <p style={{ fontSize: 13, color: C.text, lineHeight: 1.5, margin: 0 }}>{c.body}</p>
@@ -317,18 +323,19 @@ export default function TenantMaintenanceDetail() {
               </div>
 
               <div style={{ padding: "12px 16px", borderTop: `1px solid ${C.border}` }}>
+                {commentError && <div role="alert" style={{ fontSize:13,color:C.red,marginBottom:8 }}>{commentError}</div>}
                 <textarea value={newComment} onChange={e => setNewComment(e.target.value)}
                   onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); postComment(); } }}
-                  placeholder="Add a comment or question…" rows={3}
+                  aria-label="Add a comment or question" placeholder="Add a comment or question…" rows={3}
                   style={{ width: "100%", padding: "10px 12px", fontSize: 13, border: `1px solid ${C.border}`, borderRadius: 7, resize: "none", fontFamily: "var(--m-font)", outline: "none", boxSizing: "border-box", color: C.text, background: C.raised, lineHeight: 1.5 }}
                 />
                 <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 8 }}>
                   <button onClick={postComment} disabled={posting || !newComment.trim()} style={{
-                    padding: "8px 16px",
+                    minHeight: 44, padding: "8px 18px",
                     background: newComment.trim() ? C.goldDim : "transparent",
                     color: newComment.trim() ? C.text : C.textMuted,
                     border: `1px solid ${newComment.trim() ? C.goldDim : C.border}`,
-                    borderRadius: 7, fontSize: 12, fontWeight: 500,
+                    borderRadius: 7, fontSize: 13, fontWeight: 600,
                     cursor: newComment.trim() ? "pointer" : "default",
                     fontFamily: "var(--m-font)", transition: "all 0.15s",
                   }}>{posting ? "Posting…" : "Post comment"}</button>

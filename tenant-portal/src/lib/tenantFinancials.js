@@ -23,6 +23,7 @@ import { getLedgerVersion, getRentDueVersion } from "./tenantFinancialCache.js";
 // Legacy payments rows are shown only as records with their own status; they never produce a balance.
 
 import { paymentCents } from "./accounting.js";
+import { GRACE_DAY } from "./paymentTiming.js";
 
 // ── Recurring charges ──────────────────────────────────────────────────────
 
@@ -188,6 +189,21 @@ export function rentCardState(balance, due) {
   return due?.ledger_active && Number(due.payable_cents) > 0 ? "open_early" : "paid_up";
 }
 
+// The due date under an unpaid balance on Home: the oldest unpaid rent, not the next month's (F-10).
+// today: "YYYY-MM-DD" in New York. → null when no rent is open.
+export function dueDateNote(due, today) {
+  const line = [...(due?.rent_lines || [])].filter((l) => l?.due_date).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
+  if (!due?.ledger_active || !line) return null;
+  const on = (d) => new Date(`${d}T12:00:00Z`), long = (d) => on(d).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+  const month = on(line.due_date).toLocaleDateString("en-US", { month: "long", timeZone: "UTC" });
+  const early = Number(line.due_date.slice(8)) <= GRACE_DAY;
+  const last = early ? `${line.due_date.slice(0, 8)}0${GRACE_DAY}` : new Date(on(line.due_date).getTime() + (GRACE_DAY - 1) * 864e5).toISOString().slice(0, 10);
+  if (today < line.due_date) return { text: `${month} rent is due ${long(line.due_date)}.`, state: "upcoming" };
+  if (today > last || line.past_due) return { text: `${month} rent is past due. It was due ${long(line.due_date)}.`, state: "past_due" };
+  const fee = early ? ` Pay by ${long(last)} to avoid a $50 late fee.` : "";
+  return { text: `${month} rent ${today === line.due_date ? "is due today" : `was due ${long(line.due_date)}`}.${fee}`, state: "due" };
+}
+
 // What the Activity balance card adds while a payment is in flight. `due` is the a2_pay_rent_due result
 // (the figures Home and Pay Rent use). The posted balance doesn't drop until the payment settles, so without
 // this the same tenant sees "Processing — nothing more due" on Home and "$1,500 Amount due" on Activity.
@@ -202,29 +218,6 @@ export function processingNote(due) {
   return payable === 0
     ? { text: `${formatCents(pending)} payment processing — nothing more due right now. Your balance updates when it settles.`, covered: true }
     : { text: `${formatCents(pending)} payment processing · ${formatCents(payable)} still due.`, covered: false };
-}
-
-// ── Per-lease authoritative summary (get_lease_financial_summary RPC) ────────
-// Wraps the SECURITY DEFINER RPC that returns a complete financial snapshot for one lease.
-// Falls back to null gracefully if the RPC doesn't exist yet (migration not yet applied).
-// leaseId: uuid string. asOf: ISO date string or null.
-// Returns the jsonb object from the RPC, or null on any error.
-export async function fetchLeaseFinancialSummary(client, leaseId, asOf = null) {
-  if (!leaseId) return null;
-  try {
-    const r = await client.rpc("get_lease_financial_summary", { p_lease_id: leaseId, p_as_of: asOf ?? null });
-    if (r?.error) {
-      if (r.error.code === "PGRST202" || r.error.message?.includes("function") || r.error.message?.includes("does not exist")) {
-        // Migration not yet applied — silent fallback
-        return null;
-      }
-      console.warn("[fetchLeaseFinancialSummary] RPC error:", r.error.message);
-      return null;
-    }
-    return r?.data ?? null;
-  } catch {
-    return null;
-  }
 }
 
 // ── Landlord views: each tenant's standing ─────────────────────────────────

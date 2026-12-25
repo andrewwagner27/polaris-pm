@@ -10,12 +10,14 @@ import Collections from "./Collections";
 import OwnerCash from "./OwnerCash";
 import { A3_ENABLED } from "./lib/release";
 import PaymentRouteWarning from "./PaymentRouteWarning";
+import UnconfirmedPayments from "./UnconfirmedPayments";
+import MoneyReview from "./MoneyReview";
 import PaymentLinesField from "./PaymentLinesField";
 import PaymentActions from "./PaymentActions";
 import { PrimaryBtn } from "./ui/Button";
 import { usePropertyScope, useScopedLoad, ALL, preloadScoped } from "./lib/propertyScope";
 import { registerPreload } from "./lib/preload";
-import { fetchLandlordBalances, fetchLeaseMembers, fetchLeaseFinancialSummary, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
+import { fetchLandlordBalances, fetchLeaseMembers, effectiveStanding, pendingByObligation } from "./lib/tenantFinancials";
 import { C } from "./lib/landlordTheme";
 import { useOpenRequest } from "./lib/useOpenRequest";
 import { Check } from "lucide-react";
@@ -625,13 +627,13 @@ function PaymentsTab({ payments, refunds, tenantMap, onRefresh, tenants, startRe
                     <TD label="For">{p.category||"—"}</TD>
                     <TD bold label="Gross">
                       {fmtCents(paymentCents(p))}{paymentAmountConflict(p)&&<span title="amount and amount_cents disagree — see Reports → Income Statement → reconciliation" style={{ marginLeft:6,color:C.amber }}>⚠</span>}
-                      {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
+                      {refunded[p.id]>0&&<div style={{ fontSize:11,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
                     </TD>
                     <TD label="Date">{fmtDate(p.paid_at||p.created_at)}</TD>
                     <TD label="Channel">{paymentChannel(p)}</TD>
                     <TD label="Status"><Badge status={p.voided_at?"void":p.status}/></TD>
                     <TD muted label="Modus fee">
-                      {feeCents != null ? <span>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span> : <span style={{ color:C.textMuted }}>—</span>}
+                      {feeCents != null ? <span>{fmtCents(feeCents)} <span style={{ fontSize:11,color:C.textMuted }}>(5%)</span></span> : <span style={{ color:C.textMuted }}>—</span>}
                     </TD>
                     <TD bold label="Your proceeds">
                       {proceeds != null ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span> : <span style={{ color:C.textMuted }}>—</span>}
@@ -831,7 +833,7 @@ function ExpensesTab({ expenses, properties, units, onRefresh, startRecording, o
                     <TD right bold label="Amount">{fmt(e.amount)}</TD>
                     <TD label="Status">
                       <Badge status={status}/>
-                      {status==="paid"&&<div style={{ fontSize:10,color:C.textMuted,marginTop:3 }}>{fmtDay(e.paid_at)}</div>}
+                      {status==="paid"&&<div style={{ fontSize:11,color:C.textMuted,marginTop:3 }}>{fmtDay(e.paid_at)}</div>}
                     </TD>
                     <TD label="">
                       {status==="unpaid"&&(payingId===e.id?(
@@ -933,21 +935,12 @@ export default function LandlordFinancials() {
 
   // Derive the lease context for the selected tenant so payment history is scoped correctly.
   const selectedLeaseId = tenantFilter !== "all" ? (balances.leaseByTenant?.get(tenantFilter) ?? null) : null;
-  // leaseCoTenants + leaseSummary: authoritative membership and pending_cents from the RPC
-  // when available (migration applied), falling back to fetchLeaseMembers + client-computed pending.
   const [leaseMembers, setLeaseMembers] = useState([]);
-  const [leaseSummary, setLeaseSummary] = useState(null);
   useEffect(() => {
-    if (!selectedLeaseId) { setLeaseMembers([]); setLeaseSummary(null); return; }
-    fetchLeaseFinancialSummary(supabase, selectedLeaseId).then((summary) => {
-      if (summary?.members?.length) {
-        setLeaseMembers(summary.members.map((m) => ({ id: m.tenant_id, name: displayName(m.name) })));
-        setLeaseSummary(summary);
-      } else {
-        setLeaseSummary(null);
-        fetchLeaseMembers(supabase, selectedLeaseId).then(setLeaseMembers);
-      }
-    });
+    let current = true;   // a slow answer for the previous tenant must not replace this one
+    if (!selectedLeaseId) setLeaseMembers([]);
+    else fetchLeaseMembers(supabase, selectedLeaseId).then((m) => { if (current) setLeaseMembers(m.map((x) => ({ ...x, name: displayName(x.name) }))); });
+    return () => { current = false; };
   }, [selectedLeaseId]);
   const leaseCoTenants = leaseMembers.length > 0
     ? leaseMembers
@@ -977,12 +970,7 @@ export default function LandlordFinancials() {
   // Balances come only from the receivables ledger. Without it Modus doesn't know who owes what, so nothing is inferred
   // from "no payment recorded this month".
   const ledger = balances.mode === "ledger";
-  // pendingByLeaseLocal: use authoritative RPC value when available for selected lease;
-  // fall back to client-side sum from payment rows for other leases.
   const pendingByLeaseLocal = pendingByObligation(payments);
-  if (selectedLeaseId && leaseSummary?.pending_cents != null) {
-    pendingByLeaseLocal.set(selectedLeaseId, Number(leaseSummary.pending_cents));
-  }
   const standingOf = (t) => effectiveStanding(t, balances, { pendingByLease: pendingByLeaseLocal, leaseByTenant: balances.leaseByTenant });
   const owing  = ledger ? tenants.filter(t => {
     if (balances.coTenantIds?.has(t.id)) return false;
@@ -1064,6 +1052,8 @@ export default function LandlordFinancials() {
         )}
 
         <PaymentRouteWarning/>
+        <UnconfirmedPayments/>
+        <MoneyReview/>
 
         {/* Exceptions first, only when there are any */}
         {!loading && exceptions.length > 0 && (
@@ -1133,7 +1123,6 @@ export default function LandlordFinancials() {
           <>
             {leaseCoTenants.length > 1 && (
               <div style={{ background:C.raised,border:`1px solid ${C.border}`,borderRadius:10,padding:"10px 14px",marginBottom:12,fontSize:13,color:C.textSub }}>
-                {leaseSummary?.unit_number && <span style={{ color:C.textSub }}>Unit {leaseSummary.unit_number} — </span>}
                 <strong style={{ color:C.text }}>{leaseCoTenants.map(t=>t.name).join(" & ")}</strong>
                 {" "}— showing all payments for this shared lease. Each payment lists its actual payer.
               </div>
@@ -1154,7 +1143,7 @@ export default function LandlordFinancials() {
         {recordFor&&(
           <RecordPaymentModal tenants={recordFor.tenants||tenants} initialTenant={recordFor.tenantId} initialLines={recordFor.lines} onClose={()=>setRecordFor(null)} onSaved={()=>{ setRecordFor(null); fetchAll(); }}/>
         )}
-        {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
+        {!isAll && <div style={{ fontSize:12,color:C.textMuted,marginTop:16 }}>Showing {selectedName} only. <button type="button" onClick={()=>navigate("/landlord/snapshot")} style={{ minHeight:44,background:"none",border:"none",color:C.gold,cursor:"pointer",font:"inherit",textDecoration:"underline",padding:0 }}>Financial overview</button> has portfolio reports.</div>}
       </div></div>
     </LandlordLayout>
   );

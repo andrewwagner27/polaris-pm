@@ -18,6 +18,7 @@
 export const STRIPE_PAYMENT_EVENTS = [
   "payment_intent.succeeded",
   "payment_intent.payment_failed",
+  "payment_intent.canceled",
   "charge.refunded",
   "refund.created",
   "refund.updated",
@@ -43,17 +44,51 @@ const idOf = (x) => (typeof x === "string" ? x : x?.id) || null;
 // seconds), or the row was never saved. For a payment Pay Rent created (metadata.tenant_id), fail so
 // Stripe redelivers later instead of the outcome being lost and the row staying "pending". Anything
 // else (a payment Modus didn't create) is acknowledged and ignored.
-function unrecorded(pi, what) {
+async function unrecorded(pi, what, db) {
+  // A payment that names its slot (payment_idempotency_tokens) can be recorded from Stripe's own copy (F-02).
+  if (pi?.metadata?.tenant_id && pi.metadata.payment_token) {
+    const { data: slot, error } = await db.from("payment_idempotency_tokens").select("id, tenant_id, lease_id, status").eq("id", pi.metadata.payment_token).maybeSingle();
+    if (error) throw new Error(`payment slot read failed: ${error.message}`);
+    if (slot && slot.tenant_id === pi.metadata.tenant_id) {
+      // Refused straight away, and the tenant was told so on the screen: there is no payment to show.
+      if (what === "payment_failed" && slot.status === "failed") return { action: "ignored", reason: "never submitted", paymentIntentId: pi.id };
+      if (what === "succeeded") {
+        await recordIntent(pi, { db, leaseId: slot.lease_id });
+        const { error: slotError } = await db.from("payment_idempotency_tokens")
+          .update({ status: "committed", stripe_payment_intent_id: pi.id, resolution: "recorded_by_webhook", resolved_at: new Date().toISOString() }).eq("id", slot.id);
+        if (slotError) throw new Error(`payment slot update failed: ${slotError.message}`);
+        return null;   // recorded: carry on
+      }
+    }
+  }
   if (pi?.metadata?.tenant_id) throw new Error(`no payments row yet for ${pi.id} (${what}); Stripe will retry`);
   return { action: "ignored", reason: "unknown payment intent", paymentIntentId: pi?.id };
+}
+
+// The payments row for a Pay Rent payment, built from Stripe's copy of it. One row per payment intent, whoever writes first.
+export async function recordIntent(pi, { db, leaseId = null }) {
+  const m = pi.metadata || {};
+  const { error } = await db.from("payments").upsert([{
+    tenant_id: m.tenant_id, unit_id: m.unit_id || null, lease_id: leaseId,
+    amount_cents: pi.amount, platform_fee_cents: Number(m.platform_fee_cents) || 0, owner_stripe_account: m.owner_stripe_account || null,
+    status: "pending", stripe_payment_intent_id: pi.id, source: "ach", category: "Rent", origin: "tenant_pay_rent",
+    ...(pi.created ? { created_at: iso(pi.created) } : {}),
+  }], { onConflict: "stripe_payment_intent_id", ignoreDuplicates: true });
+  if (error) throw new Error(`payment could not be recorded: ${error.message}`);
 }
 
 async function markSucceeded(event, { db, stripeGet, log }) {
   const pi = event.data.object;
   // A late or repeated success must not undo a refund status set since (it would post the income again).
-  const { data: current, error: readError } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  const read = () => db.from("payments").select("id, status, amount, amount_cents").eq("stripe_payment_intent_id", pi.id).maybeSingle();
+  let { data: current, error: readError } = await read();
   if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
-  if (!current) return unrecorded(pi, "succeeded");
+  if (!current) {
+    const answer = await unrecorded(pi, "succeeded", db);
+    if (answer) return answer;
+    ({ data: current } = await read());
+    if (!current) throw new Error(`no payments row yet for ${pi.id} (succeeded); Stripe will retry`);
+  }
   if (/refund|returned/i.test(current?.status || "")) return { action: "ignored", reason: `payment already ${current.status}`, paymentIntentId: pi.id };
   // A repeated delivery still refreshes the Stripe fee fields below, but reports "already paid" so the
   // handlers don't send the tenant a second receipt.
@@ -61,6 +96,10 @@ async function markSucceeded(event, { db, stripeGet, log }) {
 
   // Stripe's own success timestamp (the event's creation time), not the time this handler runs.
   const update = { status: "paid", paid_at: iso(event.created) };
+  // What Stripe collected is what counts toward the rent. A difference is corrected here and put on the owner's list.
+  const got = Number(pi.amount_received ?? pi.amount), expected = Number(current.amount_cents);
+  const differs = got > 0 && expected > 0 && got !== expected;
+  if (differs) { update.amount_cents = got; if (current.amount != null) update.amount = got / 100; }
   const chargeId = idOf(pi.latest_charge);
   if (chargeId) {
     update.stripe_charge_id = chargeId;
@@ -76,6 +115,7 @@ async function markSucceeded(event, { db, stripeGet, log }) {
       if (fee && typeof fee === "object") {
         update.stripe_application_fee_id = fee.id;
         update.stripe_application_fee_cents = fee.amount;
+        if (differs) update.platform_fee_cents = fee.amount;
       }
       // The arrangement a later refund is judged against: did this charge actually send funds to a connected account?
       const transfer = charge?.transfer;
@@ -94,6 +134,7 @@ async function markSucceeded(event, { db, stripeGet, log }) {
     ({ error } = await db.from("payments").update({ status: "paid", paid_at: update.paid_at }).eq("stripe_payment_intent_id", pi.id));
   }
   if (error) throw new Error(`payments update failed: ${error.message}`);
+  if (differs) await addFeeEvents(db, [{ payment_id: current.id, kind: "amount_differs", stripe_object_id: pi.id, amount_cents: got, occurred_at: iso(event.created), detail: String(expected) }]);
   const { data: payment } = await db.from("payments").select("id, tenant_id, amount_cents")
     .eq("stripe_payment_intent_id", pi.id).maybeSingle();
   return { action: alreadyPaid ? "already paid" : "paid", paymentIntentId: pi.id, paidAt: update.paid_at, feeCents: update.stripe_fee_cents ?? null, payment };
@@ -104,14 +145,18 @@ async function markFailed(event, { db, log }) {
   // Only a payment still in progress can fail. A failed attempt delivered after a later success must not undo it.
   const { data: current, error: readError } = await db.from("payments").select("status").eq("stripe_payment_intent_id", pi.id).maybeSingle();
   if (readError) throw new Error(`payments read failed: ${readError.message}`);   // Stripe retries
-  if (!current) return unrecorded(pi, "payment_failed");
+  // Modus cancels payments it never recorded (the bank needed verification), so there is nothing to wait for.
+  if (!current && event.type === "payment_intent.canceled") return { action: "ignored", reason: "canceled before it was recorded", paymentIntentId: pi.id };
+  if (!current) return unrecorded(pi, "payment_failed", db);
   if (String(current.status).toLowerCase() !== "pending") {
     log.error(`[stripe-events] ignored payment_failed for ${pi.id}: payment is ${current.status}`);
     return { action: "ignored", reason: `payment is ${current.status}`, paymentIntentId: pi.id };
   }
   // Conditional write: a success processed between the read above and this update (concurrent deliveries)
   // must win. Only a row that is STILL pending becomes failed.
-  const { data: changed, error } = await db.from("payments").update({ status: "failed" })
+  // Why the bank refused it (insufficient_funds, account_closed, …), so the owner can be told.
+  const why = event.type === "payment_intent.canceled" ? "canceled" : pi.last_payment_error?.decline_code || pi.last_payment_error?.code;
+  const { data: changed, error } = await db.from("payments").update({ status: "failed", ...(why ? { failure_reason: String(why).slice(0, 100) } : {}) })
     .eq("stripe_payment_intent_id", pi.id).eq("status", current.status).select("id");
   if (error) throw new Error(`payments update failed: ${error.message}`);
   if (Array.isArray(changed) && changed.length === 0) {
@@ -250,12 +295,18 @@ async function recordApplicationFeeRefund(event, { db, stripeGet, log }) {
 // This only records what happened: a person reverses the transfer in the Dashboard, and the database tracks what's outstanding.
 async function recordDispute(event, { db, log }) {
   const dp = event.data.object;
-  if (/^warning/.test(dp.status || "") || dp.status === "won") return { action: "ignored", reason: `dispute ${dp.status}`, disputeId: dp.id };
+  if (/^warning/.test(dp.status || "")) return { action: "ignored", reason: `dispute ${dp.status}`, disputeId: dp.id };
   const paymentIntentId = idOf(dp.payment_intent);
   let payment = null;
   if (paymentIntentId) ({ data: payment } = await db.from("payments").select("id").eq("stripe_payment_intent_id", paymentIntentId).maybeSingle());
   if (!payment && idOf(dp.charge)) ({ data: payment } = await db.from("payments").select("id").eq("stripe_charge_id", idOf(dp.charge)).maybeSingle());
   if (!payment) return { action: "ignored", reason: "unknown payment", disputeId: dp.id };
+  // Decided in our favor: the money is back, so the rent it paid is paid again (F-39). Repeats and old messages change nothing.
+  if (dp.status === "won") {
+    const { data: undone, error: undoError } = await db.rpc("undo_payment_return", { p_payment: payment.id, p_dispute: dp.id, p_at: iso(event.created) });
+    if (undoError) throw new Error(`return could not be undone: ${undoError.message}`);   // Stripe retries
+    return { action: "return undone", result: undone, disputeId: dp.id };
+  }
 
   const { error } = await db.from("payment_returns").upsert([{
     payment_id: payment.id,
@@ -267,6 +318,11 @@ async function recordDispute(event, { db, log }) {
   }], { onConflict: "stripe_dispute_id", ignoreDuplicates: true });
   if (error) {
     // A partial amount, or a payment not collected. Retrying can't fix it, so flag it for a person instead of failing forever.
+    if (/only a collected/.test(error.message)) {
+      // The bank's return arrived before Stripe's success message. Fail, so Stripe sends it again once the payment is paid (F-14).
+      const { data: row } = await db.from("payments").select("status").eq("id", payment.id).maybeSingle();
+      if (String(row?.status).toLowerCase() === "pending") throw new Error(`payment ${payment.id} isn't marked paid yet; Stripe will retry the return`);
+    }
     if (/must equal|only a collected/.test(error.message)) {
       log.error(`[stripe-events] dispute ${dp.id} rejected: ${error.message}`);
       await addFeeEvents(db, [{ payment_id: payment.id, kind: "return_rejected", stripe_object_id: dp.id, amount_cents: dp.amount, occurred_at: iso(event.created), detail: error.message }]);
@@ -310,6 +366,7 @@ export async function applyStripePaymentEvent(event, deps) {
   switch (event?.type) {
     case "payment_intent.succeeded":      return markSucceeded(event, ctx);
     case "payment_intent.payment_failed": return markFailed(event, ctx);
+    case "payment_intent.canceled":       return markFailed(event, ctx);   // no debit will happen
     case "charge.refunded":
     case "refund.created":
     case "refund.updated":

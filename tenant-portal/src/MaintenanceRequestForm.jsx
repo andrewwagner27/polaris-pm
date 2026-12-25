@@ -61,7 +61,7 @@ function SectionLabel({ children, optional, htmlFor, id }) {
   const Element = htmlFor ? "label" : "div";
   return (
     <Element id={id} htmlFor={htmlFor} style={{ display:"block", fontSize:12, fontWeight:600, color:C.textSub, marginBottom:10, marginTop:24 }}>
-      {children}{optional && <span style={{ fontWeight:400, textTransform:"none", letterSpacing:0, color:C.textMuted, fontSize:11, marginLeft:6 }}>(optional)</span>}
+      {children}{optional && <span style={{ fontWeight:400, textTransform:"none", letterSpacing:0, color:C.textMuted, fontSize:12, marginLeft:6 }}>(optional)</span>}
     </Element>
   );
 }
@@ -70,11 +70,11 @@ function Checkbox({ checked, onChange, label, sub }) {
   return (
     <div onClick={onChange} style={{ display:"flex", alignItems:"flex-start", gap:10, padding:"10px 12px", background:checked?`${C.gold}08`:C.raised, border:`1px solid ${checked?C.goldDim:C.border}`, borderRadius:8, cursor:"pointer", transition:"all 0.12s" }}>
       <div style={{ width:16, height:16, borderRadius:4, border:`2px solid ${checked?C.gold:C.border}`, background:checked?C.gold:"transparent", display:"flex", alignItems:"center", justifyContent:"center", flexShrink:0, marginTop:1, transition:"all 0.12s" }}>
-        {checked && <span style={{ fontSize:10, color:C.bg, fontWeight:600 }}>✓</span>}
+        {checked && <span style={{ fontSize:12, color:C.bg, fontWeight:600 }}>✓</span>}
       </div>
       <div>
         <div style={{ fontSize:13, color:checked?C.text:C.textSub, fontWeight:checked?500:400 }}>{label}</div>
-        {sub && <div style={{ fontSize:11, color:C.textMuted, marginTop:2 }}>{sub}</div>}
+        {sub && <div style={{ fontSize:12, color:C.textMuted, marginTop:2 }}>{sub}</div>}
       </div>
     </div>
   );
@@ -113,6 +113,9 @@ export default function MaintenanceRequestForm() {
   const [photoFailures, setPhotoFailures] = useState(0); // photos that didn't upload (ticket was still saved)
   const [dragging, setDragging]   = useState(false);
   const fileRef = useRef();
+  // One id per request, made here. If the answer to a send is lost, sending the same request again finds the first
+  // copy instead of creating a second ticket (F-43).
+  const requestRef = useRef({ id: null, content: "" });
 
   function toggleDay(day) {
     update("availDays", d => d.includes(day) ? d.filter(x => x !== day) : [...d, day]);
@@ -129,6 +132,8 @@ export default function MaintenanceRequestForm() {
     if (priority !== "urgent" && availTimes.length === 0) e.avail = (e.avail || "") + " and time";
     if (photosExpected({ priority, severity: assessSeverity(`${title}\n${description}`) }) && photos.length === 0 && !(noPhoto && noPhotoReason.trim())) e.photos = noPhoto ? "Please say why there’s no photo" : "Please add a photo, or tell us why you can’t";
     setErrors(e);
+    // The missing field is often far above the button on a phone.
+    if (Object.keys(e).length) requestAnimationFrame(() => { const at = document.querySelector("[data-field-error]"); at?.scrollIntoView({ block: "center" }); });
     return Object.keys(e).length === 0;
   }
 
@@ -169,15 +174,20 @@ export default function MaintenanceRequestForm() {
     const { data: tenantRecord } = await supabase.from("tenants").select("unit_id").eq("id", tenantId).single();
     const unitId = tenantRecord?.unit_id || null;
 
-    const { data, error } = await supabase.from("maintenance_requests").insert({
+    const content = JSON.stringify([category, title, description, priority, availability]);
+    if (requestRef.current.content !== content) requestRef.current = { id: crypto.randomUUID(), content };
+    const requestId = requestRef.current.id;
+    let { data, error } = await supabase.from("maintenance_requests").insert({
+      id: requestId,
       tenant_id: tenantId,
       unit_id:   unitId,
       category, title, description, priority, status: "open",
       availability,
     }).select("id").single();
 
+    if (error?.code === "23505") { data = { id: requestId }; error = null; }   // the first try did arrive
     if (error || !data) {
-      setSubmitError("We couldn't save your request. Check your connection and try again — nothing was sent yet. If anyone is in danger, call 911.");
+      setSubmitError("We couldn't save your request. Check your connection and send it again; it won't create a duplicate. If anyone is in danger, call 911.");
       return;
     }
 
@@ -282,14 +292,14 @@ export default function MaintenanceRequestForm() {
             </button>
           ))}
         </div>
-        {errors.category && <p style={{ fontSize:11, color:C.red, marginTop:6, marginBottom:0 }}>{errors.category}</p>}
+        {errors.category && <p data-field-error role="alert" style={{ fontSize:12, color:C.red, marginTop:6, marginBottom:0 }}>{errors.category}</p>}
 
         {/* Title */}
         <SectionLabel htmlFor="repair-title">Brief description</SectionLabel>
         <input id="repair-title" aria-invalid={Boolean(errors.title)} aria-describedby={errors.title ? "repair-title-error" : undefined} value={title} onChange={e=>{update("title", e.target.value);setErrors(p=>({...p,title:""}));}}
           placeholder="e.g. Kitchen faucet is dripping constantly" maxLength={80}
           style={{ width:"100%", padding:"11px 14px", fontSize:14, border:`1px solid ${errors.title?C.red:C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", boxSizing:"border-box", fontFamily:"var(--m-font)" }}/>
-        {errors.title && <p id="repair-title-error" role="alert" style={{ fontSize:11, color:C.red, marginTop:4, marginBottom:0 }}>{errors.title}</p>}
+        {errors.title && <p data-field-error id="repair-title-error" role="alert" style={{ fontSize:12, color:C.red, marginTop:4, marginBottom:0 }}>{errors.title}</p>}
 
         {/* Description */}
         <SectionLabel htmlFor="repair-description" optional>More details</SectionLabel>
@@ -297,7 +307,7 @@ export default function MaintenanceRequestForm() {
           <textarea id="repair-description" value={description} onChange={e=>update("description", e.target.value)} maxLength={500}
             placeholder="When did it start? How often does it happen? Anything else we should know?" rows={4}
             style={{ width:"100%", padding:"11px 14px", fontSize:14, border:`1px solid ${C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", boxSizing:"border-box", resize:"vertical", minHeight:90, fontFamily:"var(--m-font)", lineHeight:1.5 }}/>
-          <span style={{ position:"absolute", bottom:10, right:12, fontSize:10, color:C.textMuted }}>{description.length}/500</span>
+          <span style={{ position:"absolute", bottom:10, right:12, fontSize:12, color:C.textMuted }}>{description.length}/500</span>
         </div>
 
         {/* Priority */}
@@ -315,10 +325,10 @@ export default function MaintenanceRequestForm() {
                 <div style={{ width:8, height:8, borderRadius:"50%", background:p.color }}/>
                 <div style={{ textAlign:"left" }}>
                   <div style={{ fontSize:13, fontWeight:priority===p.id?600:400, color:priority===p.id?p.color:C.text }}>{p.label}</div>
-                  <div style={{ fontSize:11, color:C.textSub }}>{p.sub}</div>
+                  <div style={{ fontSize:12, color:C.textSub }}>{p.sub}</div>
                 </div>
               </div>
-              <div style={{ width:18, height:18, borderRadius:"50%", border:`2px solid ${priority===p.id?p.color:C.border}`, background:priority===p.id?p.color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", fontSize:10, color:"#fff", flexShrink:0 }}>
+              <div style={{ width:18, height:18, borderRadius:"50%", border:`2px solid ${priority===p.id?p.color:C.border}`, background:priority===p.id?p.color:"transparent", display:"flex", alignItems:"center", justifyContent:"center", fontSize:12, color:"#fff", flexShrink:0 }}>
                 {priority===p.id && "✓"}
               </div>
             </label>
@@ -335,18 +345,18 @@ export default function MaintenanceRequestForm() {
         )}
 
         <div style={{ marginBottom:12 }}>
-          <div style={{ fontSize:11, color:C.textSub, marginBottom:8, fontWeight:500 }}>Which days work for you?</div>
+          <div style={{ fontSize:12, color:C.textSub, marginBottom:8, fontWeight:500 }}>Which days work for you?</div>
           <div style={{ display:"grid", gridTemplateColumns:"repeat(2,1fr)", gap:6 }}>
             {DAYS.map(day => (
               <Checkbox key={day} checked={availDays.includes(day)} onChange={() => toggleDay(day)} label={day}
                 sub={day === "Saturday" || day === "Sunday" ? "Weekend — emergencies only" : null}/>
             ))}
           </div>
-          {errors.avail && <p style={{ fontSize:11, color:C.red, marginTop:6, marginBottom:0 }}>{errors.avail}</p>}
+          {errors.avail && <p data-field-error role="alert" style={{ fontSize:12, color:C.red, marginTop:6, marginBottom:0 }}>{errors.avail}</p>}
         </div>
 
         <div style={{ marginBottom:16 }}>
-          <div style={{ fontSize:11, color:C.textSub, marginBottom:8, fontWeight:500 }}>What times work?</div>
+          <div style={{ fontSize:12, color:C.textSub, marginBottom:8, fontWeight:500 }}>What times work?</div>
           <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
             {TIME_SLOTS.map(time => (
               <Checkbox key={time} checked={availTimes.includes(time)} onChange={() => toggleTime(time)} label={time}/>
@@ -373,15 +383,15 @@ export default function MaintenanceRequestForm() {
 
         {hasPets && (
           <div style={{ marginBottom:16 }}>
-            <input value={petDetails} onChange={e => update("petDetails", e.target.value)}
+            <input aria-label="About your pets" value={petDetails} onChange={e => update("petDetails", e.target.value)}
               placeholder="e.g. Large dog, friendly but will bark. Please keep door closed."
               style={{ width:"100%", padding:"11px 14px", fontSize:13, border:`1px solid ${C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", boxSizing:"border-box", fontFamily:"var(--m-font)" }}/>
           </div>
         )}
 
         <div style={{ marginBottom:24 }}>
-          <div style={{ fontSize:11, color:C.textSub, marginBottom:6, fontWeight:500 }}>Any other access notes?</div>
-          <textarea value={accessNotes} onChange={e => update("accessNotes", e.target.value)}
+          <div style={{ fontSize:12, color:C.textSub, marginBottom:6, fontWeight:500 }}>Any other access notes?</div>
+          <textarea aria-label="Any other access notes" value={accessNotes} onChange={e => update("accessNotes", e.target.value)}
             placeholder="e.g. Ring the doorbell first, park in the lot behind the building…" rows={2}
             style={{ width:"100%", padding:"11px 14px", fontSize:13, border:`1px solid ${C.border}`, borderRadius:8, background:C.raised, color:C.text, outline:"none", boxSizing:"border-box", resize:"none", fontFamily:"var(--m-font)", lineHeight:1.5 }}/>
         </div>
@@ -395,7 +405,7 @@ export default function MaintenanceRequestForm() {
             {photos.map((p,i) => (
               <div key={i} style={{ position:"relative" }}>
                 <img src={p.previewUrl} alt={`photo-${i}`} style={{ aspectRatio:"1", borderRadius:8, objectFit:"cover", width:"100%", border:`1px solid ${C.border}` }}/>
-                <button onClick={() => setPhotos(ph=>ph.filter((_,j)=>j!==i))} style={{ position:"absolute", top:4, right:4, width:20, height:20, borderRadius:"50%", background:"rgba(0,0,0,0.7)", border:"none", color:"#fff", fontSize:11, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>✕</button>
+                <button onClick={() => setPhotos(ph=>ph.filter((_,j)=>j!==i))} style={{ position:"absolute", top:4, right:4, width:20, height:20, borderRadius:"50%", background:"rgba(0,0,0,0.7)", border:"none", color:"#fff", fontSize:12, cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center" }}>✕</button>
               </div>
             ))}
           </div>
@@ -408,7 +418,7 @@ export default function MaintenanceRequestForm() {
             style={{ border:`2px dashed ${dragging?C.goldDim:C.border}`, borderRadius:10, padding:"20px 16px", textAlign:"center", background:dragging?`${C.gold}08`:C.raised, cursor:"pointer", transition:"all 0.15s" }}>
             <div style={{ fontSize:24, marginBottom:6 }}>📷</div>
             <div style={{ fontSize:13, fontWeight:500, color:C.textSub, marginBottom:3 }}>Tap to add photos</div>
-            <div style={{ fontSize:11, color:C.textMuted }}>or drag and drop · JPG, PNG up to 10MB</div>
+            <div style={{ fontSize:12, color:C.textMuted }}>or drag and drop · JPG, PNG up to 10MB</div>
             <input ref={fileRef} type="file" accept="image/*" multiple style={{ display:"none" }} onChange={e=>handleFiles(e.target.files)}/>
           </div>
         )}
@@ -422,7 +432,7 @@ export default function MaintenanceRequestForm() {
             )}
           </div>
         )}
-        {errors.photos && <div role="alert" style={{ fontSize:13, color:C.red, marginTop:8 }}>{errors.photos}</div>}
+        {errors.photos && <div data-field-error role="alert" style={{ fontSize:13, color:C.red, marginTop:8 }}>{errors.photos}</div>}
 
         {/* Submit */}
         {submitError && (

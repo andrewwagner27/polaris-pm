@@ -49,7 +49,6 @@ function Tenant({ tenant, onBack }) {
               ["Emergency contact", [tenant.emergency_contact_name, tenant.emergency_contact_phone].filter(Boolean).join(", ")],
             ]}/>
           </Card>
-          {tenant.notes && <Card title="Notes"><p className="mw-prose">{tenant.notes}</p></Card>}
         </div>
         <div>
           {rent && <Card title="Rent this month" link="Open rent" onLink={() => go("/manager/rent")}><Row title={RENT[rent.status].label} sub={rentDetail(rent)} tag={rent.autopay ? "Autopay" : "Pays manually"}/></Card>}

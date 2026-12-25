@@ -31,7 +31,7 @@ function Spinner() {
 function Input({ value, onChange, placeholder, type = "text", onKeyDown }) {
   const [focused, setFocused] = useState(false);
   return (
-    <input type={type} value={value} onChange={onChange} placeholder={placeholder} onKeyDown={onKeyDown}
+    <input type={type} aria-label="Email address" autoComplete="email" value={value} onChange={onChange} placeholder={placeholder} onKeyDown={onKeyDown}
       onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       style={{ width: "100%", padding: "11px 14px", fontSize: 14, border: `1px solid ${focused ? C.gold : C.border}`, borderRadius: 8, background: C.raised, color: C.text, outline: "none", boxSizing: "border-box", fontFamily: "var(--m-font)", boxShadow: focused ? "0 0 0 3px rgba(9,9,11,0.08)" : "none", transition: "border-color 0.15s" }}
     />

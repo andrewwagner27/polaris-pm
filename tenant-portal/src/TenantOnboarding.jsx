@@ -1,7 +1,7 @@
 import { normalizeTenantPhone, passwordIssue, savedSetupStep } from "./lib/tenantSetup";
 import { saveTenantDetails } from "./lib/onboardingSave";
 import { useState, useEffect, useId, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { supabase } from "./supabase";
 import { inviteLinkState, LINK_MESSAGES } from "./lib/onboardingLink";
 import { claimTenantRecord, CLAIM_MESSAGES } from "./lib/tenantClaim";
@@ -213,18 +213,18 @@ export default function TenantOnboarding() {
         setLinkedTenantId(invitedTenantId);
 
         // Pre-load name and unit info
-        const { data:t } = await supabase
-          .from("tenants")
-          .select("name, phone, units(unit_number, properties(name, address, city, state))")
-          .eq("id", invitedTenantId)
-          .single();
+        const [{ data:t }, { data:buildings }] = await Promise.all([
+          supabase.from("tenants").select("name, phone, units(unit_number)").eq("id", invitedTenantId).single(),
+          supabase.rpc("my_building"),
+        ]);
+        const building = buildings?.[0];
 
         if (t?.name && !nameEdited.current) setFullName(v => v || t.name);
         if (t?.phone && !phoneEdited.current) setPhone(v => v || t.phone);
         if (t?.units) {
           setFoundProperty({
-            property: t.units.properties?.name || "—",
-            address:  `${t.units.properties?.address||""}, ${t.units.properties?.city||""} ${t.units.properties?.state||""}`,
+            property: building?.name || "—",
+            address:  `${building?.address||""}, ${building?.city||""} ${building?.state||""}`,
             unit:     t.units.unit_number || "—",
           });
         }
@@ -441,7 +441,7 @@ export default function TenantOnboarding() {
       <div style={{ background:C.surface,borderBottom:`1px solid ${C.border}`,padding:"28px 24px 24px",textAlign:"center" }}>
         <div style={{ display:"flex",justifyContent:"center",marginBottom:14 }}><ModusMark size={36}/></div>
         <div style={{ fontFamily:"var(--m-font-brand)",fontSize:20,fontWeight:600,color:C.text,letterSpacing:"0.1em" }}>MODUS</div>
-        <div style={{ fontSize:9,color:C.textMuted,letterSpacing:"0.18em",marginTop:2,marginBottom:12 }}>PROPERTY MANAGEMENT</div>
+        <div style={{ fontSize:12,color:C.textMuted,letterSpacing:"0.18em",marginTop:2,marginBottom:12 }}>PROPERTY MANAGEMENT</div>
         <div style={{ fontSize:13,color:C.textSub }}>Let's get your account set up — takes about 3 minutes</div>
       </div>
 
@@ -452,7 +452,7 @@ export default function TenantOnboarding() {
         </div>
         <div style={{ display:"flex",justifyContent:"space-between" }}>
           {STEPS.map((s,i)=>(
-            <span key={i} aria-current={i === step ? "step" : undefined} style={{ fontSize:10,fontWeight:i<=step?600:400,color:i<step?C.green:i===step?C.gold:C.textMuted }}>{s}</span>
+            <span key={i} aria-current={i === step ? "step" : undefined} style={{ fontSize:12,fontWeight:i<=step?600:400,color:i<step?C.green:i===step?C.gold:C.textMuted }}>{s}</span>
           ))}
         </div>
       </div>
@@ -460,6 +460,15 @@ export default function TenantOnboarding() {
       <div style={{ flex:1,padding:"28px 24px 48px",width:"100%",maxWidth:520,margin:"0 auto",boxSizing:"border-box" }}>
 
         {error&&<div role="alert" style={{ background:"rgba(224,85,85,0.1)",border:`1px solid rgba(224,85,85,0.2)`,borderRadius:8,padding:"10px 14px",marginBottom:20,fontSize:13,color:C.red }}>{error}</div>}
+
+        {/* Setup, and its bank step, never stands between a tenant and a repair or a message (F-13). */}
+        {linkedTenantId && !["Your info", "Set password", "All set"].includes(stepName) && (
+          <div style={{ display:"flex",flexWrap:"wrap",alignItems:"center",gap:"4px 16px",marginBottom:20,fontSize:13,color:C.textSub }}>
+            <span>Need something now?</span>
+            <Link to="/maintenance" style={{ display:"inline-flex",alignItems:"center",minHeight:44,color:C.gold,fontWeight:600 }}>Report a repair</Link>
+            <Link to="/messages" style={{ display:"inline-flex",alignItems:"center",minHeight:44,color:C.gold,fontWeight:600 }}>Message management</Link>
+          </div>
+        )}
 
         {/* ── Your info ── */}
         {stepName==="Your info"&&(
@@ -546,7 +555,7 @@ export default function TenantOnboarding() {
               <label style={{ fontSize:12,fontWeight:600,color:C.textSub,display:"block",marginBottom:6 }}>Property code</label>
               <input value={code} onChange={e=>{setCode(e.target.value.toUpperCase());setError("");setFoundProperty(null);}} placeholder="e.g. CLIFTON" maxLength={10}
                 style={{ width:"100%",padding:"14px",fontSize:22,fontWeight:600,border:`1px solid ${C.border}`,borderRadius:8,textAlign:"center",outline:"none",boxSizing:"border-box",fontFamily:"var(--m-font)",color:C.gold,background:C.raised }}/>
-              <div style={{ fontSize:11,color:C.textMuted,textAlign:"center",marginTop:8 }}>Your landlord provided this code when you were added as a tenant.</div>
+              <div style={{ fontSize:12,color:C.textMuted,textAlign:"center",marginTop:8 }}>Your landlord provided this code when you were added as a tenant.</div>
             </div>
             <InputField label="Unit number" value={unitNum} onChange={v=>{setUnitNum(v);setError("");}} placeholder="e.g. 3"/>
             <ContinueBtn onClick={handlePropertyCode} loading={loading} label="Verify & continue →"/>

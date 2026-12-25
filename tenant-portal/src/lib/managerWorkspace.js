@@ -61,6 +61,7 @@ export function buildWorkspace(raw, propertyIds = []) {
     tickets: (raw.tickets || []).filter((t) => unitById.has(t.unit_id)).map((t) => ({ ...t, unit: unitById.get(t.unit_id), tenant: tenantById.get(t.tenant_id) || null })),
     messages: byTenant(raw.messages), inspections: byTenant(raw.inspections),
     payments: (raw.payments || []).filter((p) => tenantById.has(p.tenant_id) || unitById.has(p.unit_id)),
+    staffNotes: raw.staffNotes || [],
     approvals: (raw.approvals || []).filter((a) => propertyById.has(a.property_id)).map((a) => ({ ...a, property: propertyById.get(a.property_id) })),
     // A lead with no unit yet belongs to no property: show it only when nothing is filtered out.
     prospects: (raw.prospects || []).filter((p) => (p.unit_id ? unitById.has(p.unit_id) : pick.size === 0)).map((p) => ({ ...p, unit: unitById.get(p.unit_id) || null })),

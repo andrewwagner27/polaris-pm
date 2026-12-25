@@ -6,6 +6,9 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import vm from 'node:vm';
 import { stripePublishableKey } from '../src/lib/stripeConfig.js';
+import { settleSubmission, slotAmount, unconfirmedNotice } from '../supabase/functions/_shared/payment-reconcile.js';
+import { stripeGetter } from '../supabase/functions/_shared/stripe-events.js';
+import { classifyRefusal, problemNotice, tenantWords } from '../supabase/functions/_shared/payment-problems.js';
 
 const source = readFileSync(new URL('../supabase/functions/create-payment-intent/index.ts', import.meta.url), 'utf8');
 const executable = stripTypeScriptTypes(source.replace(/^import .*;\r?\n/gm, ''));
@@ -57,30 +60,36 @@ function harness(options = {}) {
     },
   };
   let handler;
+  const quiet = { error() {} };
   vm.runInNewContext(executable, {
+    settleSubmission: (slot, deps) => settleSubmission(slot, { ...deps, log: quiet }), slotAmount, unconfirmedNotice, classifyRefusal, problemNotice, tenantWords,
+    stripeGetter: (key) => stripeGetter(key, (url, init) => fakeFetch(url, init)),
     serve: fn => { handler = fn; }, adminClient: () => db,
     getCaller: async () => options.unauthenticated ? null : { user: { id: 'user-test' } },
     corsHeaders: () => ({}), json: (_req, body, status = 200) => Response.json(body, { status }),
     Response, URLSearchParams, console: { error() {} }, setTimeout: (fn) => { fn(); },
     Deno: { env: { get: () => 'test-key-not-real' } },
-    fetch: async (url, init = {}) => {
+    fetch: (url, init) => fakeFetch(url, init),
+  });
+  async function fakeFetch(url, init = {}) {
       requests.push({ url, ...init });
       const path = new URL(url).pathname;
       // Note: /v1/customers is no longer fetched — auth uses the DB record unconditionally.
       if (path === '/v1/payment_methods/pm_test') return Response.json({ type: options.card ? 'card' : 'us_bank_account', customer: options.foreignMethod ? 'cus_other' : 'cus_test', us_bank_account: options.removedMethod ? null : { last4: '6789', bank_name: 'Test Bank' } });
       if (path === '/v1/accounts/acct_test_owner') return Response.json({ id: 'acct_test_owner', details_submitted: true, charges_enabled: !options.unreadyOwner, payouts_enabled: true, capabilities: { transfers: 'active' } }, { status: options.missingOwner ? 404 : 200 });
+      if (path === '/v1/payment_intents/pi_sandbox_fixture/cancel') return Response.json({ id: 'pi_sandbox_fixture', status: 'canceled' });
       if (path === '/v1/payment_intents') {
         if (options.networkError) throw new Error('unreachable');
         const tries = requests.filter(x => x.method === 'POST').length;
         if (tries <= (options.lostAnswers || 0)) throw new Error('connection reset');
         if (tries <= (options.serverErrors || 0)) return Response.json({ error: { message: 'try again' } }, { status: 500 });
         if (options.keyMismatch) return Response.json({ error: { type: 'idempotency_error', message: 'Keys must match' } }, { status: 400 });
+        if (tries <= (options.stillRunning || 0)) return Response.json({ error: { type: 'invalid_request_error', code: options.busyCode || 'idempotency_key_in_use', message: 'in progress' } }, { status: options.busyStatus || 400 });
         if (options.stripeError) return Response.json({ error: { message: 'Bank debit was declined' } }, { status: 402 });
         return Response.json({ id: 'pi_sandbox_fixture', status: options.status || 'processing' });
       }
       throw new Error(`Unexpected network access: ${url}`);
-    },
-  });
+  }
   const run = async (body = {}, method = 'POST') => {
     const req = new Request('https://fixture.invalid', { method, ...(method === 'POST' ? { body: JSON.stringify({ tenant_id: 'tenant-test', customer_id: 'cus_test', payment_method_id: 'pm_test', purpose: 'rent', amount_cents: 150000, ...body }) } : {}) });
     const response = await handler(req);
@@ -158,7 +167,11 @@ for (const options of [{ lostAnswers: 1 }, { lostAnswers: 2 }, { serverErrors: 2
     assert.equal(h.tokenUpdates.some(u => u.status === 'failed'), false);
   });
 }
-for (const options of [{ networkError: true }, { serverErrors: 9 }, { keyMismatch: true }]) {
+test('another copy of the same request still running at Stripe is not a refusal: ask again, one payment', async () => {
+  const h = harness({ stillRunning: 2 }); const r = await h.run();
+  assert.equal(r.status, 200); assert.equal(h.records.length, 1); assert.ok(!h.tokenUpdates.some((u) => u.status === 'failed'));
+});
+for (const options of [{ networkError: true }, { serverErrors: 9 }, { keyMismatch: true }, { stillRunning: 9 }, { stillRunning: 9, busyCode: 'lock_timeout', busyStatus: 429 }]) {
   test(`Stripe outcome still unknown ${JSON.stringify(options)}: the payment slot is kept, so a retry cannot charge twice`, async () => {
     const h = harness(options); const r = await h.run();
     assert.equal(r.status, 503); assert.match(r.body.error, /won't be charged twice/); assert.equal(h.records.length, 0);

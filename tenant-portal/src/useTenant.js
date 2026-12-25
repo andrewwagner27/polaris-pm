@@ -90,7 +90,8 @@ export function useTenant() {
         // Fetch unit + all tenant-scoped data in parallel
         const [unitResult, paymentsResult, maintenanceResult, chargesResult] = await Promise.all([
           tenantData?.unit_id
-            ? supabase.from("units").select("*, properties(*)").eq("id", tenantData.unit_id).maybeSingle()
+            ? Promise.all([supabase.from("units").select("*").eq("id", tenantData.unit_id).maybeSingle(), supabase.rpc("my_building")])
+              .then(([unit, building]) => ({ ...unit, data: unit.data && { ...unit.data, properties: building?.data?.[0] || null } }))
             : Promise.resolve({ data: null }),
           supabase.from("payments").select("*").eq("tenant_id", tenantId).order("paid_at", { ascending: false }).limit(6),
           maintenanceTenantIds(supabase, tenantData?.id).then((ids) => supabase.from("maintenance_requests").select(TICKET_COLUMNS).in("tenant_id", ids.length ? ids : [tenantId]).order("created_at", { ascending: false }).limit(5)),

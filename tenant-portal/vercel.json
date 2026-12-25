@@ -2,11 +2,19 @@
   "functions": {
     "api/classify-and-route.js": { "maxDuration": 60 }
   },
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "X-Content-Type-Options", "value": "nosniff" },
+      { "key": "X-Frame-Options", "value": "DENY" },
+      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+    ] }
+  ],
   "rewrites": [
     { "source": "/api/vendor-ticket",       "destination": "/api/vendor?_route=ticket" },
     { "source": "/api/vendor-verify-pin",   "destination": "/api/vendor?_route=verify-pin" },
     { "source": "/api/dispatch-vendor",     "destination": "/api/admin?_route=dispatch-vendor" },
     { "source": "/api/integrations-status", "destination": "/api/admin?_route=integrations-status" },
+    { "source": "/api/reconcile-payment",   "destination": "/api/admin?_route=reconcile-payment" },
     { "source": "/api/send-email",          "destination": "/api/admin?_route=send-email" },
     { "source": "/api/conversation-export", "destination": "/api/admin?_route=conversation-export" },
     { "source": "/api/conversation-hold",   "destination": "/api/admin?_route=conversation-hold" },

@@ -224,6 +224,8 @@ export default function VendorAccess() {
   const [error, setError]       = useState("");
   const [checking, setChecking] = useState(true);
   const [valid, setValid]       = useState(false);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const [attempt, setAttempt]   = useState(0);
   const [ticket, setTicket]     = useState(null);
   const [showWorkOrder, setShowWorkOrder] = useState(false);
 
@@ -231,15 +233,16 @@ export default function VendorAccess() {
     clearLegacyVendorStorage();
     async function checkToken() {
       // Server-side link check; returns only { valid, title } before the PIN is entered
-      let data = null;
-      try { data = await vendorPreview(token); } catch { /* treated as invalid */ }
+      let data;
+      setCheckFailed(false); setChecking(true);
+      try { data = await vendorPreview(token); } catch { setCheckFailed(true); setChecking(false); return; }
       if (!data?.valid) { setValid(false); setChecking(false); return; }
       setTicket({ title: data.title });
       setValid(true);
       setChecking(false);
     }
     checkToken();
-  }, [token]);
+  }, [token, attempt]);
 
   async function verifyPin() {
     if (pin.length !== 4) { setError("Enter a 4-digit PIN."); return; }
@@ -247,10 +250,10 @@ export default function VendorAccess() {
 
     // PIN is checked server-side; on success the server issues a signed vendor session
     let data = null;
-    try { data = await vendorVerifyPin(token, pin); } catch { /* network error falls through */ }
+    try { data = await vendorVerifyPin(token, pin); } catch { /* no answer: said below */ }
 
     if (!data?.ok) {
-      setError(data?.error || "Incorrect PIN. Please try again.");
+      setError(!data || data.status >= 500 ? "Your PIN couldn't be checked. Check your connection and try again." : data.error || "Incorrect PIN. Please try again.");
       setLoading(false); return;
     }
 
@@ -305,7 +308,13 @@ export default function VendorAccess() {
         </div>
 
         <div style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:12, padding:"28px 28px 24px" }}>
-          {!valid ? (
+          {checkFailed ? (
+            <div role="alert" style={{ textAlign:"center" }}>
+              <div style={{ fontSize:"var(--m-fs-section)", fontWeight:600, color:C.text, marginBottom:8 }}>This page couldn't load</div>
+              <div style={{ fontSize:13, color:C.textSub, lineHeight:1.6, marginBottom:16 }}>Your link may still be fine. Check your connection and try again.</div>
+              <button type="button" onClick={() => setAttempt(a => a + 1)} style={{ minHeight:44, padding:"0 20px", borderRadius:8, border:`1px solid ${C.border}`, background:"transparent", color:C.text, font:"inherit", fontSize:14, fontWeight:600, cursor:"pointer" }}>Try again</button>
+            </div>
+          ) : !valid ? (
             <div style={{ textAlign:"center" }}>
               <div style={{ fontSize:32, marginBottom:16 }}>🔒</div>
               <div style={{ fontFamily:"var(--m-font)", fontSize:"var(--m-fs-section)", fontWeight:600, color:C.text, marginBottom:8 }}>Link expired or invalid</div>

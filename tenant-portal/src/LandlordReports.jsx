@@ -1,3 +1,4 @@
+import { withPrivateRows } from "./lib/maintenanceColumns";
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlarmClock, BookUser, CalendarClock, ChartNoAxesCombined, DoorOpen, FileSpreadsheet, Landmark, Scale, ShieldCheck, TableProperties, Wrench } from "lucide-react";
@@ -47,7 +48,7 @@ async function loadReports() {
     supabase.from("units").select("*"),
     supabase.from("tenants").select("*"),
     supabase.from("payments").select("*").order("created_at", { ascending: false }),
-    supabase.from("maintenance_requests").select("id, unit_id, category, title, status, resolved_at, updated_at, cost"),
+    supabase.from("maintenance_requests").select("id, unit_id, category, title, status, resolved_at, updated_at, maintenance_private(cost)").then(withPrivateRows),
     supabase.from("recurring_charges").select("*"),
     supabase.rpc("a2_status"),
     fetchLandlordBalances(supabase),

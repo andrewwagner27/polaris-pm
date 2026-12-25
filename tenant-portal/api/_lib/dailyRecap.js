@@ -3,6 +3,7 @@
 // Each input is an array, or null when its query failed — a failed section says "could not be loaded"
 // and the recap is never reported as all clear. Every database value is escaped.
 
+import { BANK_PAYMENT_TIME } from "../../src/lib/paymentTiming.js";
 import { escapeHtml, appLink, cleanSubject } from "../../src/lib/emailSafety.js";
 import { escalationRecapSection, olderUnresolvedSection, OLDER_UNRESOLVED_DAYS } from "./escalationNotify.js";
 
@@ -57,7 +58,7 @@ function paymentTable(list) {
   }).join(""));
 }
 
-export function buildDailyRecap({ tickets, inspections, tenants, escalationRows, messages, escalationEvents, olderEscalationRows, ticketNotes, paymentsPendingStuck, paymentsFailed, paymentsSettled, since, now = new Date() }) {
+export function buildDailyRecap({ tickets, inspections, tenants, escalationRows, messages, escalationEvents, olderEscalationRows, ticketNotes, paymentsPendingStuck, paymentsFailed, paymentsSettled, problems = [], since, now = new Date() }) {
   const failed = [];
   const ok = (name, v) => { if (!Array.isArray(v)) { failed.push(name); return []; } return v; };
   const tk = ok("maintenance tickets", tickets), ins = ok("inspections", inspections), tn = ok("leases", tenants);
@@ -98,8 +99,10 @@ export function buildDailyRecap({ tickets, inspections, tenants, escalationRows,
       table(mailFailures.map((n) => `<tr>${td(escapeHtml(String(n.body || "").slice(0, 220)))}${td(escapeHtml(n.maintenance_requests?.title || "Ticket"), "font-size:12px;color:#9095A0")}${td(shortDate(n.created_at), "font-size:11px;color:#5C6270")}</tr>`).join(""))) : "",
     unprocessed?.length ? section(`💬 TENANT MESSAGES THE ASSISTANT NEVER ANSWERED (${unprocessed.length})`, "#E05555",
       table(unprocessed.map((m) => `<tr>${td(escapeHtml(String(m.body || "").slice(0, 200)))}${td(`${escapeHtml(m.tenants?.name || "Tenant")}`, "font-size:12px;color:#9095A0")}${td(shortDate(m.created_at), "font-size:11px;color:#5C6270")}</tr>`).join(""))) : "",
+    problems.length ? section(`🔎 MODUS CHECKS THAT NEED A LOOK (${problems.length})`, "#E05555",
+      table(problems.map((p) => `<tr>${td(escapeHtml(p))}</tr>`).join(""))) : "",
     pmStuck.length   ? section(`💳 PAYMENTS STUCK — PENDING > 5 DAYS (${pmStuck.length})`, "#E05555",
-      `<p style="color:#9095A0;font-size:12px;margin:0 0 10px">ACH should settle in 3–5 business days. These haven't — check Stripe Dashboard for webhook delivery issues.</p>${paymentTable(pmStuck)}`) : "",
+      `<p style="color:#9095A0;font-size:12px;margin:0 0 10px">Bank payments usually take ${BANK_PAYMENT_TIME}. If one is still here after a week, look it up in Stripe.</p>${paymentTable(pmStuck)}`) : "",
     pmFailed.length  ? section(`❌ FAILED PAYMENTS — LAST 7 DAYS (${pmFailed.length})`, "#F0A430",
       `<p style="color:#9095A0;font-size:12px;margin:0 0 10px">Tenant has been notified by email. Follow up if they haven't retried.</p>${paymentTable(pmFailed)}`) : "",
     pmSettled.length ? section(`✅ PAYMENTS SETTLED — LAST 24 HOURS (${pmSettled.length})`, "#72B02A", paymentTable(pmSettled)) : "",
@@ -117,7 +120,7 @@ export function buildDailyRecap({ tickets, inspections, tenants, escalationRows,
     }).join(""))) : "",
   ].filter(Boolean).join("");
 
-  const allClear = !failed.length && !escalations.unavailable && !escalations.count && !older.count && !older.unknown && !older.unavailable && !mailFailures?.length && !unprocessed?.length && !urgentTickets.length
+  const allClear = !failed.length && !problems.length && !escalations.unavailable && !escalations.count && !older.count && !older.unknown && !older.unavailable && !mailFailures?.length && !unprocessed?.length && !urgentTickets.length
     && !stalledTickets.length && !openTickets.length && !awaitingTenant.length && !expiringLeases.length
     && !pmStuck.length && !pmFailed.length;
 
@@ -126,6 +129,7 @@ export function buildDailyRecap({ tickets, inspections, tenants, escalationRows,
     escalations.needsAttention && `${escalations.needsAttention} not emailed`, unprocessed?.length && `${unprocessed.length} unanswered`,
     pmStuck.length && `${pmStuck.length} payment${pmStuck.length === 1 ? "" : "s"} stuck`,
     pmFailed.length && `${pmFailed.length} payment${pmFailed.length === 1 ? "" : "s"} failed`,
+    problems.length && `${problems.length} check${problems.length === 1 ? "" : "s"} to look at`,
     urgentTickets.length && `${urgentTickets.length} urgent`, stalledTickets.length && `${stalledTickets.length} stalled`,
     expiringLeases.length && `${expiringLeases.length} leases expiring`].filter(Boolean).join(", ");
   const subject = cleanSubject(allClear ? `✅ Daily Recap — All clear · ${today}` : `📋 Daily Recap — ${summary || "open items"} · ${today}`, 200);
@@ -149,6 +153,6 @@ ${allClear ? `<div style="text-align:center;padding:32px 0"><div style="font-siz
   const text = [subject, "", failed.length ? `INCOMPLETE — could not load: ${failed.join(", ")}` : null,
     `Escalations (24h): ${escalations.unavailable ? "could not be loaded" : escalations.count}${Array.isArray(escalationEvents) ? ` (open ${escalations.open}, resolved ${escalations.resolved})` : ""}`,
     `Still unresolved from earlier: ${older.unknown || older.unavailable ? "unavailable" : older.count}`, `Ticket emails failed/unconfirmed: ${mailFailures ? mailFailures.length : "could not be loaded"}`, `Unanswered tenant messages: ${unprocessed ? unprocessed.length : "could not be loaded"}`,
-    `Open tickets: ${openTickets.length} (urgent ${urgentTickets.length}, stalled ${stalledTickets.length})`, `Leases expiring in 60 days: ${expiringLeases.length}`].filter((l) => l !== null).join("\n");
+    `Open tickets: ${openTickets.length} (urgent ${urgentTickets.length}, stalled ${stalledTickets.length})`, `Leases expiring in 60 days: ${expiringLeases.length}`, ...problems.map((p) => `CHECK: ${p}`)].filter((l) => l !== null).join("\n");
   return { subject, html, text, allClear, incomplete: failed.length > 0 };
 }

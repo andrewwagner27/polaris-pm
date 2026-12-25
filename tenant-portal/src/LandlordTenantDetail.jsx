@@ -5,7 +5,7 @@ import { usePageState, usePageLoading } from "./lib/pageState";
 import { lastUnfinished, fetchUnfinished } from "./lib/portalStatus";
 import { dateOnly, displayName } from "./lib/tenantDisplay";
 import { DOT, TENANT_CSS, TenantHeader, TenantOverview, TenantTabs } from "./TenantProfileCards";
-import { TICKET_COLUMNS } from "./lib/maintenanceColumns";
+import { STAFF_TICKET_COLUMNS, withPrivateRows } from "./lib/maintenanceColumns";
 import { functionErrorMessage } from "./lib/functionError";
 import { getSignedStorageUrl, extractStoragePath } from "./storageUtils";
 import LandlordLayout from "./LandlordLayout";
@@ -54,7 +54,7 @@ const ROOM_LABELS = {
 function Badge({ status }) {
   const cfg = STATUS[status];
   if (!cfg) return null;
-  return <span style={{ fontSize:10,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color,whiteSpace:"nowrap" }}>{cfg.label}</span>;
+  return <span style={{ fontSize:11,fontWeight:600,padding:"3px 8px",borderRadius:5,background:cfg.bg,color:cfg.color,whiteSpace:"nowrap" }}>{cfg.label}</span>;
 }
 
 
@@ -244,7 +244,7 @@ function InsuranceCard({ tenant }) {
               </div>
             </div>
           </div>
-          <span style={{ fontSize:10,fontWeight:600,padding:"3px 10px",borderRadius:5,background:cfg.bg,color:cfg.color,flexShrink:0 }}>{cfg.label}</span>
+          <span style={{ fontSize:11,fontWeight:600,padding:"3px 10px",borderRadius:5,background:cfg.bg,color:cfg.color,flexShrink:0 }}>{cfg.label}</span>
         </div>
         {url&&<a href={url} target="_blank" rel="noreferrer" style={{ display:"inline-block",marginTop:12,fontSize:12,color:C.blue,textDecoration:"none" }}>View policy document →</a>}
         {(status==="missing"||status==="expired"||status==="expiring")&&(
@@ -400,7 +400,7 @@ function RecurringChargesTab({ tenantId, unit, onChargeChanged }) {
                   <TD bold>
                     {c.category}
                     {isCoTenantCharge&&chargeHolder&&(
-                      <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>Lease charge · {chargeHolder}</div>
+                      <div style={{ fontSize:11,color:C.textMuted,marginTop:2 }}>Lease charge · {chargeHolder}</div>
                     )}
                   </TD>
                   <TD bold>${parseFloat(c.amount||0).toLocaleString("en-US",{minimumFractionDigits:2})}/mo</TD>
@@ -550,7 +550,7 @@ function LeaseTab({ tenant, unit, property, onUpdate }) {
             <div style={{ height:4,background:C.raised,borderRadius:2,overflow:"hidden",marginBottom:4 }}>
               <div style={{ height:"100%",width:`${progress}%`,background:daysLeft&&daysLeft<=30?C.red:daysLeft&&daysLeft<=90?C.amber:C.gold,borderRadius:2,transition:"width 0.3s" }}/>
             </div>
-            <div style={{ display:"flex",justifyContent:"space-between",fontSize:10,color:C.textMuted }}>
+            <div style={{ display:"flex",justifyContent:"space-between",fontSize:11,color:C.textMuted }}>
               <span>{progress}% through lease</span>
               {daysLeft!==null&&daysLeft>0&&<span>{daysLeft} days remaining</span>}
             </div>
@@ -686,6 +686,8 @@ function TenantDetail({ id }) {
   const [searchParams] = useSearchParams();
   const [activeTab,    setActiveTab]    = useState(TABS.includes(searchParams.get("tab")) ? searchParams.get("tab") : "Overview");
   const [notes,        setNotes]        = useState("");
+  const [notesReady,   setNotesReady]   = useState(false);   // false = not loaded: saving now could overwrite what is there
+  const [notesError,   setNotesError]   = useState("");
   const [noteSaved,    setNoteSaved]    = useState(false);
   const [savingNotes,  setSavingNotes]  = useState(false);
   const [inviting,     setInviting]     = useState(false);
@@ -704,8 +706,12 @@ function TenantDetail({ id }) {
     setLoading(true);
     const { data:tenantData } = await supabase.from("tenants").select("*").eq("id",id).single();
     if (!tenantData) { setLoading(false); return; }
-    setTenant(tenantData);
-    setNotes(tenantData.notes||"");
+    // Private notes and the eviction flag live in a table only the owner can read (never on the tenant's own row).
+    const { data:priv, error:privError } = await supabase.from("tenant_private").select("notes, eviction_watch").eq("tenant_id",id).maybeSingle();
+    setTenant({ ...tenantData, eviction_watch: !!priv?.eviction_watch });
+    setNotes(priv?.notes||"");
+    setNotesError(privError ? "Your notes couldn't be loaded. Refresh before you write here." : "");
+    setNotesReady(!privError);
     // A shared lease's rent may be paid by any member: show the lease's payments too, with the payer named.
     // lease_tenants doesn't exist before the lease migration (42P01): then only the tenant's own payments.
     const { data:leaseRows, error:leaseErr } = await supabase.from("lease_tenants").select("lease_id").eq("tenant_id",id);
@@ -716,7 +722,7 @@ function TenantDetail({ id }) {
     const [{ data:unitData },{ data:paymentsData, error:paymentsError },{ data:maintData },{ data:checklistData }] = await Promise.all([
       supabase.from("units").select("*, properties(*)").eq("id",tenantData.unit_id).single(),
       paymentsQuery,
-      supabase.from("maintenance_requests").select(TICKET_COLUMNS).eq("tenant_id",id).order("created_at",{ascending:false}),
+      supabase.from("maintenance_requests").select(STAFF_TICKET_COLUMNS).eq("tenant_id",id).order("created_at",{ascending:false}).then(withPrivateRows),
       supabase.from("move_in_checklist").select("*").eq("tenant_id",id).order("created_at",{ascending:true}),
     ]);
     setUnit(unitData||null);
@@ -766,8 +772,10 @@ function TenantDetail({ id }) {
 
   async function saveNotes() {
     setSavingNotes(true);
-    await supabase.from("tenants").update({notes}).eq("id",id);
+    const { error } = await supabase.from("tenant_private").upsert({ tenant_id:id, notes, updated_at:new Date().toISOString() }, { onConflict:"tenant_id" });
     setSavingNotes(false);
+    setNotesError(error ? "Your notes weren't saved. Try again." : "");
+    if (error) return;
     setNoteSaved(true);
     setTimeout(()=>setNoteSaved(false),2000);
   }
@@ -887,18 +895,18 @@ function TenantDetail({ id }) {
                           <TD>
                             {p.category||"—"}
                             {p.tenant_id && p.tenant_id!==id && (
-                              <div style={{ fontSize:10,color:C.textMuted,marginTop:2 }}>
+                              <div style={{ fontSize:11,color:C.textMuted,marginTop:2 }}>
                                 Paid by {coTenants.find(c=>c.id===p.tenant_id)?.name || "co-tenant"} · shared lease
                               </div>
                             )}
                           </TD>
                           <TD right bold>
                             {fmtCents(gross)}
-                            {refunded[p.id]>0&&<div style={{ fontSize:10,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
+                            {refunded[p.id]>0&&<div style={{ fontSize:11,fontWeight:400,color:C.blue,marginTop:2 }}>{fmtCents(refunded[p.id])} refunded</div>}
                           </TD>
                           <TD right muted={!isStripe}>
                             {feeCents != null
-                              ? <span style={{ color:C.textSub }}>{fmtCents(feeCents)} <span style={{ fontSize:10,color:C.textMuted }}>(5%)</span></span>
+                              ? <span style={{ color:C.textSub }}>{fmtCents(feeCents)} <span style={{ fontSize:11,color:C.textMuted }}>(5%)</span></span>
                               : <span style={{ color:C.textMuted,fontSize:12 }}>—</span>}
                           </TD>
                           <TD right bold={proceeds != null}>
@@ -906,7 +914,7 @@ function TenantDetail({ id }) {
                               ? <span style={{ color:C.green }}>{fmtCents(proceeds)}</span>
                               : <span style={{ color:C.textMuted,fontSize:12 }} title="Offline payment — full amount goes to landlord">—</span>}
                           </TD>
-                          <TD>{p.voided_at?<span style={{ fontSize:10,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
+                          <TD>{p.voided_at?<span style={{ fontSize:11,fontWeight:600,color:C.textSub }} title={p.void_reason}>VOID</span>:<Badge status={p.status}/>}</TD>
                           <TD>{paymentChannel(p)}</TD>
                           <TD><PaymentActions payment={p} refundedCents={refunded[p.id]||0} onDone={fetchAll}/></TD>
                         </tr>
@@ -980,8 +988,9 @@ function TenantDetail({ id }) {
                 style={{ width:"100%",minHeight:140,padding:"10px 12px",fontSize:13,border:`1px solid ${C.border}`,borderRadius:7,resize:"vertical",fontFamily:"var(--m-font)",color:C.text,background:C.raised,outline:"none",lineHeight:1.6,boxSizing:"border-box" }}
               />
               <div style={{ display:"flex",alignItems:"center",gap:12,marginTop:10 }}>
-                <PrimaryBtn onClick={saveNotes} disabled={savingNotes}>{noteSaved?"✓ Saved!":savingNotes?"Saving…":"Save notes"}</PrimaryBtn>
+                <PrimaryBtn onClick={saveNotes} disabled={savingNotes||!notesReady}>{noteSaved?"✓ Saved!":savingNotes?"Saving…":"Save notes"}</PrimaryBtn>
                 <span style={{ fontSize:11,color:C.textMuted }}>{notes.length} characters</span>
+                {notesError && <span role="alert" style={{ fontSize:12,color:C.red }}>{notesError}</span>}
               </div>
             </div>
           </div>

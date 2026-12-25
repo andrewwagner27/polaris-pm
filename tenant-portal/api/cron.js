@@ -23,8 +23,14 @@ import { runSafetySweeps } from "./_lib/safetySweep.js";
 import { sendUnpaidRentAlert } from "./_lib/unpaidRentAlert.js";
 import { createUpcomingRent } from "./_lib/upcomingRent.js";
 import { assessLateFees } from "./_lib/lateFees.js";
+import { reconcileOpenPayments } from "./_lib/paymentReconcile.js";
+import { morningChecks } from "./_lib/morningChecks.js";
+import { sendRentReminders, missedReminderEmail, heldReminderEmail } from "./_lib/rentReminder.js";
+import { recordRun, jobProblems } from "./_lib/jobRuns.js";
+import { compareWithStripe, saveComparison } from "./_lib/stripeCompare.js";
+import { finishOpenBankSetups } from "../supabase/functions/_shared/bank-setup.js";
+import { stripeGetter } from "../supabase/functions/_shared/stripe-events.js";
 import { sendPropertyBillReminders } from "./_lib/propertyBillReminders.js";
-import { escapeHtml } from "../src/lib/emailSafety.js";
 import Stripe from "stripe";
 
 // ── daily-recap ───────────────────────────────────────────────────────────
@@ -41,10 +47,25 @@ async function handleDailyRecap(req, res) {
   }
 
   // Rent charges exist before tenants can pay early, and a missed run is caught up the next morning.
+  const problems = [];
   if (hasCronSecret(req)) {
+    // First, so a payment that did go through counts before late fees are worked out.
+    await reconcileOpenPayments({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients, secretKey: process.env.STRIPE_SECRET_KEY });
+    // A bank verified on Stripe's page is saved without the tenant having to come back (F-32).
+    if (process.env.STRIPE_SECRET_KEY) {
+      try {
+        const banks = await finishOpenBankSetups({ db: supabaseAdmin, stripeGet: stripeGetter(process.env.STRIPE_SECRET_KEY) });
+        if (banks.checked) console.log("[bank-setup]", banks);
+      } catch (e) { console.error("[bank-setup] failed:", e?.message || e); }
+    }
     await createUpcomingRent({ db: supabaseAdmin, send: sendEmail, to: to.recipients });
     await assessLateFees({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
     await sendPropertyBillReminders({ db: supabaseAdmin, send: sendEmailReliably, to: to.recipients });
+    problems.push(...await jobProblems(supabaseAdmin, "daily-recap"));
+    const compared = await compareWithStripe({ db: supabaseAdmin, secretKey: process.env.STRIPE_SECRET_KEY });
+    await saveComparison(supabaseAdmin, compared);
+    problems.push(...compared.lines);
+    problems.push(...await morningChecks({ db: supabaseAdmin }));
   }
 
   try {
@@ -91,7 +112,7 @@ async function handleDailyRecap(req, res) {
     sbFetch(`payments?select=id,amount_cents,created_at,paid_at,tenants(name,units(unit_number))&status=eq.paid&paid_at=gte.${oneDayAgo}&order=paid_at.desc`),
   ]);
 
-  const recap = buildDailyRecap({ tickets, inspections, tenants, escalationRows, messages, olderEscalationRows, escalationEvents, ticketNotes, paymentsPendingStuck, paymentsFailed, paymentsSettled, since: decodeURIComponent(since), now: new Date() });
+  const recap = buildDailyRecap({ tickets, inspections, tenants, escalationRows, messages, olderEscalationRows, escalationEvents, ticketNotes, paymentsPendingStuck, paymentsFailed, paymentsSettled, problems, since: decodeURIComponent(since), now: new Date() });
   const day = new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const args = { to: to.recipients, subject: recap.subject, html: recap.html, text: recap.text };
   const key = hasCronSecret(req) ? payloadKey(`daily-recap:${day}`, args) : `daily-recap:manual:${Date.now()}`;
@@ -101,7 +122,7 @@ async function handleDailyRecap(req, res) {
     console.error(`[daily-recap] email ${r.result}:`, r.error);
     return res.status(r.status && r.status >= 400 ? r.status : 502).json({ error: r.error || "Email failed", result: r.result, attempts: r.attempts });
   }
-  return res.status(200).json({ success: true, id: r.data?.id ?? null, incomplete: recap.incomplete, attempts: r.attempts });
+  return res.status(200).json({ success: true, id: r.data?.id ?? null, incomplete: recap.incomplete, problems: problems.length, attempts: r.attempts });
 }
 
 // ── late-rent-reminder ────────────────────────────────────────────────────
@@ -119,75 +140,25 @@ async function handleLateRentReminder(req, res) {
 
   const month = new Date().toLocaleDateString("en-US", { timeZone: "America/New_York", year: "numeric", month: "2-digit" });
 
-  const { data: tenants, error: tenantsError } = await supabase
-    .from("tenants")
-    .select("id, name, email")
-    .eq("status", "active")
-    .not("email", "is", null);
-
-  if (tenantsError) {
-    console.error("[late-rent-reminder] tenants query failed:", tenantsError.message);
+  let r;
+  try {
+    r = await sendRentReminders({ db: supabase, send: sendEmailReliably });
+  } catch (e) {
+    console.error("[late-rent-reminder] failed:", e?.message || e);
+    const to = managementRecipients();
+    const text = "Modus could not read the tenant list, so no rent reminders were sent today. Please remind unpaid tenants yourself: the $50 late fee is added tomorrow, the 6th.";
+    if (to.ok) await sendEmailReliably({ to: to.recipients, subject: "Action needed: no rent reminders were sent", text, html: `<p>${text}</p>`, idempotencyKey: `reminder-failed/${month}` });
     return res.status(500).json({ error: "Failed to load tenants" });
   }
+  // errors counts everyone who was not reached for certain; the job is then recorded as failed.
+  const results = { sent: r.sent.length, already_sent: r.alreadySent, skipped: r.skipped, confirming: r.confirming, errors: r.missed.length, sms_sent: 0 };
 
-  const results = { sent: 0, skipped: 0, errors: 0, sms_sent: 0 };
-  const lateTenants = [];
-
-  for (const tenant of tenants || []) {
-    try {
-      const { data: due } = await supabase.rpc("a2_pay_rent_internal", { p_tenant: tenant.id });
-
-      if (!due?.ledger_active || !due?.online_available || !(Number(due.payable_cents) > 0)) {
-        results.skipped++;
-        continue;
-      }
-
-      const dollars = (Number(due.payable_cents) / 100).toLocaleString("en-US", { minimumFractionDigits: 2 });
-      const firstName = (tenant.name || "Resident").split(" ")[0];
-
-      await sendEmailReliably({
-        to: tenant.email,
-        subject: `Rent reminder — $${dollars} still due`,
-        idempotencyKey: `late-rent-reminder/${month}/${tenant.id}`,
-        html: `
-          <div style="background:#0A0B0D;padding:32px 20px;font-family:'Helvetica Neue',sans-serif;">
-            <div style="background:#111316;border:1px solid #252930;border-radius:12px;max-width:560px;margin:0 auto;overflow:hidden;">
-              <div style="padding:24px 32px 20px;border-bottom:1px solid #252930;">
-                <p style="margin:0;font-size:11px;font-weight:600;color:#5C6270;letter-spacing:0.16em;text-transform:uppercase;">MODUS PROPERTY MANAGEMENT</p>
-                <h2 style="margin:8px 0 0;font-size:22px;font-weight:400;color:#EDEAE2;font-family:Georgia,serif;">Rent Reminder</h2>
-              </div>
-              <div style="padding:24px 32px;">
-                <p style="color:#9095A0;font-size:14px;margin:0 0 20px;">Hi ${escapeHtml(firstName)}, this is a reminder that your rent payment hasn't been received yet this month.</p>
-                <div style="background:#181C21;border-radius:8px;padding:16px;margin-bottom:20px;">
-                  <div style="display:flex;justify-content:space-between;padding:8px 0;">
-                    <span style="font-size:13px;color:#9095A0;">Balance due</span>
-                    <span style="font-size:14px;font-weight:600;color:#E05252;">$${dollars}</span>
-                  </div>
-                </div>
-                <p style="color:#9095A0;font-size:13px;margin:0 0 24px;">If rent isn't paid in full by the end of today, the 5th, a $50 late fee is added on the 6th. Please log in to pay online, or message your property manager if you have questions or have already paid.</p>
-                <a href="https://getmodusam.com/pay" style="display:inline-block;padding:12px 24px;background:#7A5C2E;color:#C9A96E;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;">Pay rent →</a>
-              </div>
-              <div style="padding:16px 32px;border-top:1px solid #252930;">
-                <p style="margin:0;font-size:11px;color:#5C6270;">Modus Property Management · Lakewood, OH</p>
-              </div>
-            </div>
-          </div>
-        `,
-      });
-
-      results.sent++;
-      lateTenants.push({ name: tenant.name, dollars });
-    } catch (err) {
-      console.error(`[late-rent-reminder] error for tenant ${tenant.id}:`, err.message);
-      results.errors++;
-    }
-  }
-
-  if (lateTenants.length) {
-    const names = lateTenants.map((t) => `${t.name || "Tenant"} ($${t.dollars})`).join(", ");
+  if (r.sent.length || r.missed.length) {
+    const names = r.sent.map((t) => `${t.name} ($${(t.cents / 100).toLocaleString("en-US", { minimumFractionDigits: 2 })})`).join(", ");
     const body = smsBody([
-      "[Modus] Late rent reminder sent",
-      lateTenants.length === 1 ? names : `${lateTenants.length} tenants: ${names}`,
+      r.sent.length ? "[Modus] Late rent reminder sent" : "[Modus] Late rent reminder",
+      ...(r.sent.length ? [r.sent.length === 1 ? names : `${r.sent.length} tenants: ${names}`] : []),
+      ...(r.missed.length ? [`NOT delivered to ${r.missed.length}: ${r.missed.map((m) => `Unit ${m.unit}`).join(", ")}`] : []),
     ]);
     const smsResult = await sendSms({ body, env: process.env });
     if (smsResult.ok) results.sms_sent = 1;
@@ -195,13 +166,21 @@ async function handleLateRentReminder(req, res) {
       console.error("[late-rent-reminder] SMS failed:", smsResult.reason, smsResult.error || "");
     }
   }
+  for (const m of [r.missed.length && missedReminderEmail(r.missed, r.month), r.held.length && heldReminderEmail(r.held, r.month)].filter(Boolean)) {
+    const to = managementRecipients(), { key, ...mail } = m;
+    const told = to.ok ? await sendEmailReliably({ to: to.recipients, ...mail, idempotencyKey: payloadKey(key, { to: to.recipients, ...mail }) }) : { ok: false, error: to.error };
+    if (!told.ok) console.error("[late-rent-reminder] owner not told about reminders that were not sent:", told.error || told.result);
+  }
 
   // The owner and the property manager are told who is still unpaid.
   const alert = await sendUnpaidRentAlert({ db: supabase, send: sendEmail, env: process.env, month });
   results.unpaid_units = alert.units;
+  // The run is only good when the owner's list is complete and was delivered.
+  const alertOk = !alert.error && !alert.unchecked && (alert.results || []).every((x) => ["sent", "duplicate"].includes(x.status));
+  if (!alertOk) results.owner_alert = alert.unchecked ? `${alert.unchecked} not checked` : "not delivered";
 
   console.log("[late-rent-reminder]", results);
-  return res.status(200).json({ ok: true, ...results });
+  return res.status(200).json({ ok: !results.errors && alertOk, ...results });
 }
 
 // ── autopay-collect ───────────────────────────────────────────────────────
@@ -218,7 +197,7 @@ async function handleAutopayCollect(req, res) {
 
   const { data: chargeRows, error: genError } = await supabase.rpc("a2_generate_charges");
   if (genError) {
-    console.error("[autopay-collect] generate_charges failed:", genError.message);
+    console.error("[autopay-collect] generate_charges failed:", genError.message);   // the morning job creates them again and e-mails if it can't
   } else {
     const rows = Array.isArray(chargeRows) ? chargeRows : [];
     console.log("[autopay-collect] generate_charges:", {
@@ -313,7 +292,20 @@ async function handleAutopayCollect(req, res) {
       const platformFee = Math.round(payableCents * 0.05);
       const idempotencyKey = `autopay-${month}-${tenant.id}`;
 
-      const paymentIntent = await stripe.paymentIntents.create({
+      // The same slot Pay Rent uses, so autopay never debits a home whose earlier payment has no known outcome (F-02).
+      const context = [tenant.id, pm.stripe_payment_method_id, payableCents, "autopay", month].join(":");
+      const { data: slots, error: slotErr } = await supabase.rpc("acquire_payment_token", { p_tenant: tenant.id, p_context: context, ...(leaseId ? { p_lease_id: leaseId } : {}) });
+      const slot = slots?.[0];
+      if (slotErr || !slot || (!slot.is_new && slot.context !== context)) {
+        results.skipped++;
+        results.details.push({ tenant: tenant.name, result: "skipped", reason: slotErr || !slot ? "payment slot unavailable" : "an earlier payment is still being confirmed" });
+        continue;
+      }
+      const closeSlot = (fields) => supabase.from("payment_idempotency_tokens").update(fields).eq("id", slot.token).eq("status", "pending");
+
+      let paymentIntent;
+      try {
+        paymentIntent = await stripe.paymentIntents.create({
         amount: payableCents,
         currency: "usd",
         customer: pm.stripe_customer_id,
@@ -331,12 +323,17 @@ async function handleAutopayCollect(req, res) {
           platform_fee_cents: String(platformFee),
         },
       }, { idempotencyKey });
+      } catch (err) {
+        // Only a definite refusal frees the slot. Anything else is settled by the morning check.
+        if (err?.statusCode >= 400 && err.statusCode < 500 && err.statusCode !== 409) await closeSlot({ status: "failed" });
+        throw err;
+      }
 
       if (!["processing", "succeeded"].includes(paymentIntent.status)) {
         throw new Error(`Unexpected status: ${paymentIntent.status}`);
       }
 
-      await supabase.from("payments").upsert([{
+      const { error: saveErr } = await supabase.from("payments").upsert([{
         tenant_id: tenant.id,
         lease_id: leaseId,
         unit_id: tenantRow?.unit_id || null,
@@ -349,6 +346,8 @@ async function handleAutopayCollect(req, res) {
         category: "Rent",
         origin: "autopay",
       }], { onConflict: "stripe_payment_intent_id", ignoreDuplicates: true });
+      if (saveErr) throw new Error(`debited but not recorded (${paymentIntent.id}): ${saveErr.message}`);   // slot stays closed
+      await closeSlot({ status: "committed", stripe_payment_intent_id: paymentIntent.id });
 
       results.charged++;
       results.details.push({ tenant: tenant.name, result: "charged", amount_cents: payableCents, pi: paymentIntent.id });
@@ -372,8 +371,8 @@ export default async function handler(req, res) {
 
   const job = req.query.job;
   if (job === "owner-alerts") return ownerDispatch(req,res,supabaseAdmin,process.env);
-  if (job === "daily-recap")       return handleDailyRecap(req, res);
-  if (job === "late-rent-reminder") return handleLateRentReminder(req, res);
-  if (job === "autopay-collect")   return handleAutopayCollect(req, res);
+  const run = { "daily-recap": handleDailyRecap, "late-rent-reminder": handleLateRentReminder, "autopay-collect": handleAutopayCollect }[job];
+  // Scheduled runs are recorded (F-21). Anyone else, such as the owner's "send recap now", goes straight through.
+  if (run) return hasCronSecret(req) ? recordRun(supabaseAdmin, job, run, req, res) : run(req, res);
   return res.status(400).json({ error: "Unknown job. Use ?job=daily-recap|late-rent-reminder|autopay-collect" });
 }

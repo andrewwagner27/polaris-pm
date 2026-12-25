@@ -282,7 +282,7 @@ export default function MessagingScreen() {
         <div role="note" data-household-note style={{ padding:"8px 16px", fontSize:12, color:C.textSub, lineHeight:1.45, flexShrink:0, textAlign:"center" }}>
           {tabs && (audience === "household" ? <>You, {sharedWith} and management can see this chat. </> : <>Private from your household. Management can see it. </>)}
           {AI_DISCLOSURE}{" "}
-          <button type="button" aria-expanded={showInfo} onClick={() => setShowInfo(v => !v)} style={{ border:"none", background:"none", padding:"4px 2px", font:"inherit", color:C.gold, fontWeight:600, cursor:"pointer" }}>{showInfo ? "Hide" : "Details"}</button>
+          <button type="button" aria-expanded={showInfo} onClick={() => setShowInfo(v => !v)} style={{ border:"none", background:"none", padding:"12px 8px", margin:"-12px 0", font:"inherit", color:C.gold, fontWeight:600, cursor:"pointer" }}>{showInfo ? "Hide" : "Details"}</button>
           {showInfo && (
             <div aria-label="AI disclaimer" style={{ marginTop:4 }}>
               AI-generated responses are informational only and are not binding commitments. Rent adjustments, extensions, or lease changes require written management approval.{" "}
@@ -321,7 +321,7 @@ export default function MessagingScreen() {
 
           {grouped.map((item, i) => {
             if (item.type === "date") return (
-              <div key={`d-${i}`} style={{ textAlign:"center", fontSize:11, color:C.textMuted, margin:"10px 0 6px", fontWeight:500 }}>
+              <div key={`d-${i}`} style={{ textAlign:"center", fontSize:12, color:C.textMuted, margin:"10px 0 6px", fontWeight:500 }}>
                 {item.label}
               </div>
             );
@@ -335,7 +335,7 @@ export default function MessagingScreen() {
               <div key={item.id}>
                 {/* Sender label: the AI is always labelled as the AI */}
                 {fromProperty && (
-                  <div style={{ fontSize:11, color:C.textSub, marginBottom:3, paddingLeft:4, fontWeight:500 }}>
+                  <div style={{ fontSize:12, color:C.textSub, marginBottom:3, paddingLeft:4, fontWeight:500 }}>
                     {isAiMessage(item) ? `${AI_LABEL} · AI` : author.kind === "household" ? author.name : "Modus Property Management"}
                   </div>
                 )}
@@ -344,7 +344,7 @@ export default function MessagingScreen() {
                     {item.body}
                   </div>
                 </div>
-                <div style={{ fontSize:11, color:C.textMuted, textAlign:fromProperty?"left":"right", marginBottom:8, padding:"0 4px" }}>
+                <div style={{ fontSize:12, color:C.textMuted, textAlign:fromProperty?"left":"right", marginBottom:8, padding:"0 4px" }}>
                   {tabs && audience === "household" && !item.lease_id && <span data-msg-private>Only you can see this · </span>}
                   {new Date(item.created_at).toLocaleTimeString("en-US", { hour:"numeric", minute:"2-digit" })}
                 </div>
@@ -367,7 +367,7 @@ export default function MessagingScreen() {
           {/* Typing indicator — shown while AI is generating reply */}
           {awaitingReply && (
             <div>
-              <div style={{ fontSize:11, color:C.textSub, marginBottom:3, paddingLeft:4, fontWeight:500 }}>
+              <div style={{ fontSize:12, color:C.textSub, marginBottom:3, paddingLeft:4, fontWeight:500 }}>
                 {AI_LABEL} · AI
               </div>
               <div style={{ display:"flex", marginBottom:4 }}>

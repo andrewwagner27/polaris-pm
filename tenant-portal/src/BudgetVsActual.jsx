@@ -32,6 +32,7 @@ const CSS = `
   .ba-lbl { display: none; }
   .ba-cat { display: grid; grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr)); gap: 12px; padding: 10px 0; border-bottom: 1px solid ${C.border}; font-size: 13px; align-items: baseline; }
   .ba-link { background: none; border: none; color: ${C.gold}; font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+  @media (max-width: 1024px) { .ba-link { min-height: 44px; font-size: 13px; } }
   .ba-link:hover { text-decoration: underline; }
   .ba-grid td, .ba-grid th { padding: 5px 4px; white-space: nowrap; }
   .ba-grid input:focus { border-color: ${C.goldDim}; }
@@ -43,7 +44,7 @@ const CSS = `
     .ba-row > :first-child { grid-column: 1 / -1; }
     .ba-row > :last-child { display: none; }
     .ba-num { text-align: left; }
-    .ba-lbl { display: block; font-size: 10px; color: ${C.textMuted}; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
+    .ba-lbl { display: block; font-size: 11px; color: ${C.textMuted}; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 2px; }
     .ba-cat { grid-template-columns: 1fr 1fr 1fr; } .ba-cat > :nth-child(2) { display: none; }
   }
 `;

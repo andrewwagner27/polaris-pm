@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "./supabase";
 import { useTenant, clearTenantCache } from "./useTenant";
@@ -17,12 +17,12 @@ function fmtDate(d) {
   return new Date(d+"T00:00:00").toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"});
 }
 
-function InputField({ label, value, onChange, type="text", placeholder, readOnly=false }) {
-  const [focused, setFocused] = useState(false);
+function InputField({ label, value, onChange, type="text", placeholder, readOnly=false, autoComplete }) {
+  const [focused, setFocused] = useState(false), id = useId();
   return (
     <div style={{ marginBottom:16 }}>
-      <label style={{ fontSize:12,fontWeight:600,color:C.textSub,display:"block",marginBottom:6 }}>{label}</label>
-      <input type={type} value={value} onChange={e=>onChange&&onChange(e.target.value)} placeholder={placeholder} readOnly={readOnly}
+      <label htmlFor={id} style={{ fontSize:13,fontWeight:600,color:C.textSub,display:"block",marginBottom:6 }}>{label}</label>
+      <input id={id} type={type} autoComplete={autoComplete} value={value} onChange={e=>onChange&&onChange(e.target.value)} placeholder={placeholder} readOnly={readOnly}
         onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)}
         style={{ width:"100%",padding:"11px 14px",fontSize:14,border:`1px solid ${readOnly?C.border:focused?C.gold:C.border}`,borderRadius:8,background:readOnly?C.bg:C.raised,color:readOnly?C.textMuted:C.text,outline:"none",boxSizing:"border-box",fontFamily:"var(--m-font)",transition:"border-color 0.15s",cursor:readOnly?"default":"text" }}/>
     </div>
@@ -130,7 +130,7 @@ export default function AccountScreen() {
         <div style={{ display:"flex",gap:4,background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"6px",marginBottom:20,overflowX:"auto" }}>
           {VIEWS.map(v => (
             <button key={v} onClick={()=>setView(v)}
-              style={{ flex:1,padding:"10px 12px",textAlign:"center",background:view===v?`rgba(139,105,20,0.08)`:"transparent",border:`1px solid ${view===v?C.goldDim:"transparent"}`,borderRadius:7,color:view===v?C.gold:C.textSub,fontSize:13,fontWeight:view===v?500:400,cursor:"pointer",fontFamily:"var(--m-font)",transition:"all 0.12s",whiteSpace:"nowrap",minWidth:0 }}>
+              style={{ flex:"1 0 auto",minHeight:44,padding:"10px 10px",textAlign:"center",background:view===v?`rgba(139,105,20,0.08)`:"transparent",border:`1px solid ${view===v?C.goldDim:"transparent"}`,borderRadius:7,color:view===v?C.gold:C.textSub,fontSize:13,fontWeight:view===v?500:400,cursor:"pointer",fontFamily:"var(--m-font)",transition:"all 0.12s",whiteSpace:"nowrap",minWidth:0 }}>
               {v}
             </button>
           ))}
@@ -152,11 +152,11 @@ export default function AccountScreen() {
                       <div style={{ fontSize:12,color:C.textMuted,marginTop:2 }}>{tenant?.email}</div>
                     </div>
                   </div>
-                  <InputField label="Full Name" value={name} onChange={setName} placeholder="Your full name" />
-                  <InputField label="Phone" value={phone} onChange={setPhone} type="tel" placeholder="(555) 000-0000" />
+                  <InputField label="Full Name" value={name} onChange={setName} autoComplete="name" placeholder="Your full name" />
+                  <InputField label="Phone" value={phone} onChange={setPhone} type="tel" autoComplete="tel" placeholder="(555) 000-0000" />
                   <InputField label="Email" value={email} readOnly placeholder="—" />
                   <button onClick={saveProfile} disabled={saving || smsConsentSaving}
-                    style={{ padding:"10px 20px",background:C.gold,border:"none",borderRadius:8,color:"#FFFFFF",fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",opacity:saving?0.7:1 }}>
+                    style={{ minHeight:44,padding:"10px 20px",background:C.gold,border:"none",borderRadius:8,color:"#FFFFFF",fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",opacity:saving?0.7:1 }}>
                     {saving?"Saving…":saved?"Saved ✓":"Save Changes"}
                   </button>
                 </div>
@@ -164,11 +164,11 @@ export default function AccountScreen() {
                 {/* Password */}
                 <div style={{ background:C.surface,border:`1px solid ${C.border}`,borderRadius:10,padding:"24px" }}>
                   <div style={{ fontSize:13,fontWeight:600,color:C.text,marginBottom:16 }}>Change Password</div>
-                  <InputField label="New Password" value={newPw} onChange={setNewPw} type="password" placeholder="Min. 8 characters" />
-                  <InputField label="Confirm Password" value={confirmPw} onChange={setConfirmPw} type="password" placeholder="Confirm new password" />
-                  {pwMsg && <div style={{ fontSize:12,color:pwMsg.includes("Error")?C.red:C.green,marginBottom:10 }}>{pwMsg}</div>}
+                  <InputField label="New Password" value={newPw} onChange={setNewPw} autoComplete="new-password" type="password" placeholder="Min. 8 characters" />
+                  <InputField label="Confirm Password" value={confirmPw} onChange={setConfirmPw} autoComplete="new-password" type="password" placeholder="Confirm new password" />
+                  {pwMsg && <div role="status" style={{ fontSize:13,color:pwMsg.includes("successfully")?C.green:C.red,marginBottom:10 }}>{pwMsg}</div>}
                   <button onClick={changePassword} disabled={pwSaving}
-                    style={{ padding:"10px 20px",background:"transparent",border:`1px solid ${C.gold}`,borderRadius:8,color:C.gold,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",opacity:pwSaving?0.7:1 }}>
+                    style={{ minHeight:44,padding:"10px 20px",background:"transparent",border:`1px solid ${C.gold}`,borderRadius:8,color:C.gold,fontSize:13,fontWeight:500,cursor:"pointer",fontFamily:"var(--m-font)",opacity:pwSaving?0.7:1 }}>
                     {pwSaving?"Updating…":"Update Password"}
                   </button>
                 </div>
@@ -197,8 +197,10 @@ export default function AccountScreen() {
                       </div>
                     </div>
                     <button type="button" role="switch" aria-label="SMS text messages" aria-describedby="sms-details" aria-checked={smsConsent} disabled={smsDisabled} onClick={()=>toggleSmsConsent(!smsConsent)}
-                      style={{ width:40,height:22,borderRadius:11,background:smsConsent?C.gold:C.border,cursor:smsDisabled?"not-allowed":"pointer",transition:"background 0.2s",position:"relative",flexShrink:0,opacity:smsDisabled?0.6:1 }}>
-                      <span style={{ position:"absolute",top:3,left:smsConsent?20:3,width:16,height:16,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                      style={{ width:52,height:44,padding:0,border:"none",background:"none",cursor:smsDisabled?"not-allowed":"pointer",display:"flex",alignItems:"center",justifyContent:"flex-end",flexShrink:0,opacity:smsDisabled?0.6:1 }}>
+                      <span style={{ width:44,height:24,borderRadius:12,background:smsConsent?C.gold:"#A8A296",transition:"background 0.2s",position:"relative" }}>
+                        <span style={{ position:"absolute",top:3,left:smsConsent?23:3,width:18,height:18,borderRadius:"50%",background:"#fff",transition:"left 0.2s" }}/>
+                      </span>
                     </button>
                   </div>
                 </div>
